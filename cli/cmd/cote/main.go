@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	"agentcote/cli/internal/cmd"
@@ -16,72 +18,105 @@ func main() {
 }
 
 func run(args []string) int {
+	return runWithIO(args, os.Stdin, os.Stdout, os.Stderr)
+}
+
+func printRootHelp(w io.Writer) {
+	fmt.Fprintln(w, "Usage: cote [--version] <command> [args]")
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "AgentCote CLI — self-hosted, monitor-only coding-agent hub.")
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "Commands:")
+	fmt.Fprintln(w, "  init           One-command setup: login, rules, harness skill, and enroll")
+	fmt.Fprintln(w, "  login          Save AgentCote server URL for a profile")
+	fmt.Fprintln(w, "  enroll         Enroll this machine and harness with AgentCote")
+	fmt.Fprintln(w, "  rules          Initialize, add, or list workspace rules")
+	fmt.Fprintln(w, "  setup-harness  Install monitor-only skill/plugin for a harness")
+	fmt.Fprintln(w, "  doctor         Check local AgentCote readiness and node auth")
+	fmt.Fprintln(w, "  add            Register the current project with AgentCote")
+	fmt.Fprintln(w, "  projects       List active projects across enrolled workspaces")
+	fmt.Fprintln(w, "  context        Show current project summary and recent updates")
+	fmt.Fprintln(w, "  scan           Discover local git repos and optionally register them")
+	fmt.Fprintln(w, "  status         Emit a short status update for the current session")
+	fmt.Fprintln(w, "  emit           Emit a session event (monitor-only, always exits 0)")
+	fmt.Fprintln(w, "  help           Show help for cote or a specific subcommand")
+	fmt.Fprintln(w, "  version        Print version")
+	fmt.Fprintln(w, "")
+	fmt.Fprintln(w, "Examples:")
+	fmt.Fprintln(w, "  cote init --url https://cote.example.com --harness claude-code --workspaces Personal,Acme")
+	fmt.Fprintln(w, "  cote doctor --harness claude-code --json")
+	fmt.Fprintln(w, "  cote add --title \"Demo API\" --goal \"Core service\" --status \"Initial setup\"")
+	fmt.Fprintln(w, "  cote help init")
+}
+
+func runWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("cote", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(stderr)
 	showVersion := fs.Bool("version", false, "print cote version")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: cote [--version] <command> [args]")
-		fmt.Fprintln(os.Stderr, "Commands:")
-		fmt.Fprintln(os.Stderr, "  init           One-command setup: login, rules, harness skill, and enroll")
-		fmt.Fprintln(os.Stderr, "  login          Save AgentCote server URL for a profile")
-		fmt.Fprintln(os.Stderr, "  enroll         Enroll this machine and harness with AgentCote")
-		fmt.Fprintln(os.Stderr, "  rules          Initialize, add, or list workspace rules")
-		fmt.Fprintln(os.Stderr, "  setup-harness  Install monitor-only skill/plugin for a harness")
-		fmt.Fprintln(os.Stderr, "  doctor         Check local AgentCote readiness and node auth")
-		fmt.Fprintln(os.Stderr, "  add            Register the current project with AgentCote")
-		fmt.Fprintln(os.Stderr, "  projects       List active projects across enrolled workspaces")
-		fmt.Fprintln(os.Stderr, "  context        Show current project summary and recent updates")
-		fmt.Fprintln(os.Stderr, "  scan           Discover local git repos and optionally register them")
-		fmt.Fprintln(os.Stderr, "  status         Emit a short status update for the current session")
-		fmt.Fprintln(os.Stderr, "  emit           Emit a session event (monitor-only, always exits 0)")
-		fmt.Fprintln(os.Stderr, "  version        Print version")
+		printRootHelp(stdout)
 	}
 
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	if *showVersion {
-		fmt.Println(Version)
+		fmt.Fprintln(stdout, Version)
 		return 0
 	}
 
 	rest := fs.Args()
 	if len(rest) == 0 {
-		fs.Usage()
+		printRootHelp(stderr)
 		return 2
 	}
 
-	switch rest[0] {
+	if rest[0] == "help" {
+		if len(rest) == 1 {
+			printRootHelp(stdout)
+			return 0
+		}
+		return dispatch(rest[1], []string{"--help"}, stdin, stdout, stdout)
+	}
+
+	return dispatch(rest[0], rest[1:], stdin, stdout, stderr)
+}
+
+func dispatch(sub string, subArgs []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	switch sub {
 	case "init":
-		return cmd.RunInit(rest[1:], os.Stdout, os.Stderr)
+		return cmd.RunInit(subArgs, stdout, stderr)
 	case "login":
-		return cmd.RunLogin(rest[1:], os.Stdout, os.Stderr)
+		return cmd.RunLogin(subArgs, stdout, stderr)
 	case "enroll":
-		return cmd.RunEnroll(rest[1:], os.Stdout, os.Stderr)
+		return cmd.RunEnroll(subArgs, stdout, stderr)
 	case "rules":
-		return cmd.RunRules(rest[1:], os.Stdout, os.Stderr)
+		return cmd.RunRules(subArgs, stdout, stderr)
 	case "setup-harness":
-		return cmd.RunSetupHarness(rest[1:], os.Stdout, os.Stderr)
+		return cmd.RunSetupHarness(subArgs, stdout, stderr)
 	case "doctor":
-		return cmd.RunDoctor(rest[1:], os.Stdout, os.Stderr)
+		return cmd.RunDoctor(subArgs, stdout, stderr)
 	case "add":
-		return cmd.RunAdd(rest[1:], os.Stdin, os.Stdout, os.Stderr)
+		return cmd.RunAdd(subArgs, stdin, stdout, stderr)
 	case "projects":
-		return cmd.RunProjects(rest[1:], os.Stdout, os.Stderr)
+		return cmd.RunProjects(subArgs, stdout, stderr)
 	case "context":
-		return cmd.RunContext(rest[1:], os.Stdout, os.Stderr)
+		return cmd.RunContext(subArgs, stdout, stderr)
 	case "scan":
-		return cmd.RunScan(rest[1:], os.Stdout, os.Stderr)
+		return cmd.RunScan(subArgs, stdout, stderr)
 	case "status":
-		return cmd.RunStatus(rest[1:], os.Stdout, os.Stderr)
+		return cmd.RunStatus(subArgs, stdout, stderr)
 	case "emit":
-		return cmd.RunEmit(rest[1:], os.Stdin, os.Stdout)
+		return cmd.RunEmit(subArgs, stdin, stdout)
 	case "version":
-		fmt.Println(Version)
+		fmt.Fprintln(stdout, Version)
 		return 0
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command: %s\n", rest[0])
-		fs.Usage()
+		fmt.Fprintf(stderr, "unknown command: %s\n", sub)
+		printRootHelp(stderr)
 		return 2
 	}
 }

@@ -33,9 +33,14 @@ func RunContext(args []string, stdout, stderr io.Writer) int {
 	profileFlag := fs.String("profile", "", "profile name")
 	limitFlag := fs.Int("limit", 5, "maximum number of recent events")
 	jsonOut := fs.Bool("json", false, "output JSON")
+	setUsage(fs,
+		"cote context [--harness <name>] [--profile <name>] [--limit <n>] [--json]",
+		"Show the current repository's AgentCote summary and recent updates for cross-machine handoff.",
+		"  cote context --harness claude-code\n  cote context --harness antigravity --limit 10 --json",
+	)
 
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if done, code := parseFlags(fs, args); done {
+		return code
 	}
 	h := strings.TrimSpace(*harnessFlag)
 	if h == "" {

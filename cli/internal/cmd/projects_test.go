@@ -75,6 +75,70 @@ func TestEnrollPrintsPrefilledCodeURL(t *testing.T) {
 	}
 }
 
+func TestEnrollPrintsWorkspacesQueryParam(t *testing.T) {
+	origPoll := enrollPollInterval
+	enrollPollInterval = 10 * time.Millisecond
+	defer func() { enrollPollInterval = origPoll }()
+
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
+	t.Setenv("COTE_SKILLS_DIR", filepath.Join(tmp, "skills"))
+	t.Setenv("COTE_SECRETS_BACKEND", "file")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/cote/enroll/start":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"enroll_id":   "enr-ws-1",
+				"code":        "WXYZ6789",
+				"poll_secret": "poll-secret-ws",
+				"expires":     time.Now().Add(10 * time.Minute).UTC().Format(time.RFC3339),
+			})
+		case "/api/cote/enroll/poll":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "approved",
+				"credentials": []map[string]any{
+					{
+						"workspace_id":   "ws-personal",
+						"workspace_name": "Personal",
+						"node_id":        "node-ws-1",
+						"identity":       "node-ws-1@nodes.local",
+						"password":       "demo-secret-pw",
+					},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg := &config.Config{
+		Default: "prod",
+		Profiles: map[string]config.Profile{
+			"prod": {HubURL: srv.URL, ModeCap: config.ModeMonitor},
+		},
+	}
+	if err := cfg.Save(); err != nil {
+		t.Fatalf("save config: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := RunEnroll([]string{"--harness", "antigravity", "--workspaces", "Personal,Acme,Globex"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("RunEnroll failed (%d): %s", code, stderr.String())
+	}
+	out := stdout.String()
+	wantPrefix := fmt.Sprintf("Approve at %s/#/enroll?code=WXYZ-6789&workspaces=", srv.URL)
+	if !strings.Contains(out, wantPrefix) {
+		t.Fatalf("stdout %q does not contain %q", out, wantPrefix)
+	}
+	if !strings.Contains(out, "  code: WXYZ-6789") {
+		t.Fatalf("stdout %q missing '  code: WXYZ-6789'", out)
+	}
+}
+
 func TestProjectsListsEnrolledWorkspaceProjects(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))

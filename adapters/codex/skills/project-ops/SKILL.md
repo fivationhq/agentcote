@@ -11,10 +11,10 @@ Use this skill in Codex when the user asks to connect to AgentCote, check readin
 
 One-command setup:
 ```sh
-cote init --url https://cote.example.com --harness codex
+cote init --url https://cote.example.com --harness codex --workspaces Personal,Acme
 ```
 
-Or inspect readiness:
+Inspect flags and examples with `cote help <command>`, or inspect readiness:
 ```sh
 cote doctor --harness codex --json
 ```
@@ -31,7 +31,7 @@ Guide the user through any failing required check:
 1. Draft **Title**, **Goal**, and **Status** from `README.md` or `AGENTS.md` and confirm with the user.
 2. Run:
    ```sh
-   cote add --harness codex --title "<title>" --goal "<goal>" --status "<status>"
+   cote add --harness codex --title "<title>" --goal "<goal>" --status "<status>" [--workspace "<workspace>"]
    ```
 
 ## Status Updates, Handoff & Bulk Discovery

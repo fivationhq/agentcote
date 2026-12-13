@@ -16,9 +16,14 @@ func RunLogin(args []string, stdout, stderr io.Writer) int {
 	urlFlag := fs.String("url", "", "AgentCote server URL (e.g. https://cote.example.com)")
 	hubAlias := fs.String("hub", "", "alias for --url")
 	profile := fs.String("profile", "prod", "profile name")
+	setUsage(fs,
+		"cote login --url <url> [--profile <name>]",
+		"Save the AgentCote server URL for a profile (monitor-only).",
+		"  cote login --url https://cote.example.com\n  cote login --url http://127.0.0.1:8090 --profile local",
+	)
 
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if done, code := parseFlags(fs, args); done {
+		return code
 	}
 	rawURL := strings.TrimSpace(*urlFlag)
 	if rawURL == "" {

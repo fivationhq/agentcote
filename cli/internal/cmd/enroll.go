@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -24,16 +25,22 @@ var InstallHarness = harness.Install
 
 var enrollPollInterval = 2 * time.Second
 
-// RunEnroll implements `cote enroll --harness claude-code [--machine name] [--profile P]`.
+// RunEnroll implements `cote enroll --harness claude-code [--machine name] [--workspaces Personal,Acme] [--profile P]`.
 func RunEnroll(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("enroll", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	harness := fs.String("harness", "", "harness name (e.g. claude-code)")
+	harness := fs.String("harness", "", "harness name (e.g. claude-code, antigravity, codex)")
 	machine := fs.String("machine", "", "machine display name (defaults to hostname)")
+	workspacesFlag := fs.String("workspaces", "", "comma-separated workspace names to pre-select/create on approval")
 	profileFlag := fs.String("profile", "", "profile name")
+	setUsage(fs,
+		"cote enroll --harness <name> [--machine <name>] [--workspaces <ws1,ws2>] [--profile <name>]",
+		"Enroll this machine and harness with AgentCote. Prints an approval URL and 8-character code.",
+		"  cote enroll --harness claude-code\n  cote enroll --harness antigravity --workspaces Personal,Acme,Globex",
+	)
 
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if done, code := parseFlags(fs, args); done {
+		return code
 	}
 	h := strings.TrimSpace(*harness)
 	if h == "" {
@@ -77,7 +84,11 @@ func RunEnroll(args []string, stdout, stderr io.Writer) int {
 	}
 
 	formattedCode := formatEnrollCode(started.Code)
-	fmt.Fprintf(stdout, "Approve at %s/#/enroll?code=%s  code: %s\n", strings.TrimRight(profile.HubURL, "/"), formattedCode, formattedCode)
+	enrollURL := fmt.Sprintf("%s/#/enroll?code=%s", strings.TrimRight(profile.HubURL, "/"), formattedCode)
+	if wsList := parseCSVWorkspaces(*workspacesFlag); len(wsList) > 0 {
+		enrollURL += "&workspaces=" + url.QueryEscape(strings.Join(wsList, ","))
+	}
+	fmt.Fprintf(stdout, "Approve at %s  code: %s\n", enrollURL, formattedCode)
 
 	deadline := time.Now().Add(10 * time.Minute)
 	var creds []coteclient.Cred

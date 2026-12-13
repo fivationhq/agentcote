@@ -22,10 +22,10 @@ Use this skill when the user asks to set up AgentCote, check readiness, register
 
 One-command setup (login, initial rules, harness skill, and enrollment):
 ` + "```sh" + `
-cote init --url https://cote.example.com --harness <claude-code|antigravity|codex>
+cote init --url https://cote.example.com --harness <claude-code|antigravity|codex> --workspaces Personal,Acme
 ` + "```" + `
 
-Or check readiness at any time:
+Inspect flags and examples for any command with ` + "`cote help <command>`" + `, or check readiness at any time:
 ` + "```sh" + `
 cote doctor --json
 ` + "```" + `
@@ -49,7 +49,7 @@ When the user asks to register the current project with AgentCote:
    - **Status** (1-2 lines on current progress)
 2. Confirm the drafted values with the user before running:
 ` + "```sh" + `
-cote add --title "<title>" --goal "<goal>" --status "<status>"
+cote add --title "<title>" --goal "<goal>" --status "<status>" [--workspace "<workspace>"]
 ` + "```" + `
 
 ## Status Updates & Cross-Machine Handoff

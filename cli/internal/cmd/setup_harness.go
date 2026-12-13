@@ -14,9 +14,14 @@ func RunSetupHarness(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("setup-harness", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	hFlag := fs.String("harness", "", "harness to set up (antigravity, claude-code, codex, all)")
+	setUsage(fs,
+		"cote setup-harness --harness <antigravity|claude-code|codex|all>",
+		"Install the monitor-only project-ops skill or Claude Code plugin.",
+		"  cote setup-harness --harness antigravity\n  cote setup-harness --harness all",
+	)
 
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if done, code := parseFlags(fs, args); done {
+		return code
 	}
 	h := strings.TrimSpace(*hFlag)
 	if h == "" {

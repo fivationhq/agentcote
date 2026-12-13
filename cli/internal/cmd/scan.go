@@ -35,9 +35,14 @@ func RunScan(args []string, stdout, stderr io.Writer) int {
 	depthFlag := fsFlags.Int("depth", 2, "maximum directory depth to scan")
 	registerFlag := fsFlags.Bool("register", false, "register matched repositories with the hub")
 	profileFlag := fsFlags.String("profile", "", "profile name")
+	setUsage(fsFlags,
+		"cote scan [dir] [--harness <name>] [--depth <n>] [--register] [--profile <name>]",
+		"Discover local git repositories and optionally register matched ones with AgentCote.",
+		"  cote scan .\n  cote scan --harness antigravity --register ~/src",
+	)
 
-	if err := fsFlags.Parse(args); err != nil {
-		return 2
+	if done, code := parseFlags(fsFlags, args); done {
+		return code
 	}
 	h := strings.TrimSpace(*harnessFlag)
 	if h == "" {

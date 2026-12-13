@@ -24,9 +24,14 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 	sessionFlag := fs.String("session-id", "", "harness session id (defaults to last active session)")
 	harnessFlag := fs.String("harness", "", "harness name (defaults to claude-code)")
 	profileFlag := fs.String("profile", "", "profile name")
+	setUsage(fs,
+		"cote status [--session-id <id>] [--harness <name>] [--profile <name>] \"<summary>\"",
+		"Emit a concise (<= 5 lines) status update for the current session.",
+		"  cote status \"Tests passing; starting docs\"\n  cote status --harness antigravity \"Ready for review\"",
+	)
 
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if done, code := parseFlags(fs, args); done {
+		return code
 	}
 	text := strings.TrimSpace(strings.Join(fs.Args(), " "))
 	if text == "" {

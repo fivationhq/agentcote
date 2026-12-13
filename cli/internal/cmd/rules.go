@@ -16,9 +16,21 @@ import (
 
 // RunRules implements `cote rules <init|add|list> ...`.
 func RunRules(args []string, stdout, stderr io.Writer) int {
+	printHelp := func(w io.Writer) {
+		fmt.Fprintln(w, "Usage: cote rules <init|add|list> [flags]")
+		fmt.Fprintln(w, "\nManage local workspace matching rules in rules.yaml.")
+		fmt.Fprintln(w, "\nExamples:")
+		fmt.Fprintln(w, "  cote rules init --workspace ask")
+		fmt.Fprintln(w, "  cote rules add --match \"github.com/acme/*\" --workspace Acme")
+		fmt.Fprintln(w, "  cote rules list")
+	}
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "Usage: cote rules <init|add|list> [flags]")
+		printHelp(stderr)
 		return 2
+	}
+	if args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		printHelp(stdout)
+		return 0
 	}
 
 	switch args[0] {
@@ -40,9 +52,14 @@ func runRulesInit(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	ws := fs.String("workspace", "ask", "default catch-all workspace (e.g. ask or Personal)")
 	force := fs.Bool("force", false, "overwrite existing rules.yaml")
+	setUsage(fs,
+		"cote rules init [--workspace <name>] [--force]",
+		"Create an initial rules.yaml with a default catch-all rule.",
+		"  cote rules init --workspace ask\n  cote rules init --workspace Personal --force",
+	)
 
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if done, code := parseFlags(fs, args); done {
+		return code
 	}
 	w := strings.TrimSpace(*ws)
 	if w == "" {
@@ -71,9 +88,14 @@ func runRulesAdd(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	match := fs.String("match", "", "glob pattern for path or git remote")
 	ws := fs.String("workspace", "", "workspace name (or ask)")
+	setUsage(fs,
+		"cote rules add --match <glob> --workspace <name>",
+		"Add a workspace matching rule before any catch-all '*' rule.",
+		"  cote rules add --match \"github.com/acme/*\" --workspace Acme",
+	)
 
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if done, code := parseFlags(fs, args); done {
+		return code
 	}
 	m := strings.TrimSpace(*match)
 	w := strings.TrimSpace(*ws)
@@ -119,8 +141,13 @@ func runRulesAdd(args []string, stdout, stderr io.Writer) int {
 func runRulesList(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("rules list", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	if err := fs.Parse(args); err != nil {
-		return 2
+	setUsage(fs,
+		"cote rules list",
+		"Print all rules in rules.yaml in evaluation order.",
+		"  cote rules list",
+	)
+	if done, code := parseFlags(fs, args); done {
+		return code
 	}
 
 	path := filepath.Join(config.ConfigDir(), "rules.yaml")

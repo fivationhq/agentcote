@@ -157,6 +157,55 @@ func TestAddNoTTYFailsClearly(t *testing.T) {
 	}
 }
 
+func TestAddWorkspaceFlagOverridesRules(t *testing.T) {
+	var authedIdentity string
+	var gotProject coteclient.Project
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/collections/nodes/auth-with-password":
+			var req map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			authedIdentity = req["identity"]
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"token":  makeCmdTestJWT("node-acme"),
+				"record": map[string]any{"id": "node-acme"},
+			})
+		case "/api/cote/project":
+			_ = json.NewDecoder(r.Body).Decode(&gotProject)
+			_ = json.NewEncoder(w).Encode(map[string]any{"project_id": "proj-override"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	projDir := setupMultiWorkspaceEnv(t, srv.URL, "- match: \"*\"\n  workspace: ask\n")
+	origWD, _ := os.Getwd()
+	if err := os.Chdir(projDir); err != nil {
+		t.Fatalf("chdir: %v", err)
+	}
+	defer func() { _ = os.Chdir(origWD) }()
+
+	var stdout, stderr bytes.Buffer
+	code := runAddWithIO(
+		[]string{"--workspace", "Acme", "--title", "Demo", "--goal", "Override goal", "--status", "Ready"},
+		strings.NewReader(""),
+		false, // non-TTY must still succeed when --workspace is passed
+		&stdout,
+		&stderr,
+	)
+	if code != 0 {
+		t.Fatalf("expected exit 0 with --workspace flag, got %d; stderr=%q", code, stderr.String())
+	}
+	if authedIdentity != "node-acme@nodes.local" {
+		t.Fatalf("expected Acme node auth, got %q", authedIdentity)
+	}
+	if gotProject.Title != "Demo" {
+		t.Fatalf("unexpected project title: %+v", gotProject)
+	}
+}
+
 func TestHubStatusUpdatesLastStatus(t *testing.T) {
 	var gotEvent coteclient.Event
 

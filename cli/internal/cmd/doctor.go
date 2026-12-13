@@ -48,9 +48,14 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 	harnessFlag := fs.String("harness", "claude-code", "harness name (claude-code, antigravity, codex)")
 	profileFlag := fs.String("profile", "", "profile name")
 	jsonOut := fs.Bool("json", false, "output machine-readable JSON")
+	setUsage(fs,
+		"cote doctor [--harness <name>] [--profile <name>] [--json]",
+		"Check local AgentCote configuration, server reachability, rules, node auth, and harness skill.",
+		"  cote doctor --harness claude-code\n  cote doctor --harness antigravity --json",
+	)
 
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if done, code := parseFlags(fs, args); done {
+		return code
 	}
 
 	h := strings.TrimSpace(*harnessFlag)

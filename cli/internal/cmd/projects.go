@@ -32,9 +32,14 @@ func RunProjects(args []string, stdout, stderr io.Writer) int {
 	harnessFlag := fs.String("harness", "claude-code", "harness name")
 	profileFlag := fs.String("profile", "", "profile name")
 	jsonOut := fs.Bool("json", false, "output JSON")
+	setUsage(fs,
+		"cote projects [--harness <name>] [--profile <name>] [--json]",
+		"List active projects across all workspaces enrolled for this harness.",
+		"  cote projects --harness claude-code\n  cote projects --harness antigravity --json",
+	)
 
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if done, code := parseFlags(fs, args); done {
+		return code
 	}
 	h := strings.TrimSpace(*harnessFlag)
 	if h == "" {

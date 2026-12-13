@@ -14,7 +14,7 @@ import (
 	"agentcote/cli/internal/harness"
 )
 
-// RunInit implements `cote init --url <url> [--harness antigravity|claude-code|codex] [--workspace ask|Personal] [--machine name] [--profile P] [--skip-enroll]`.
+// RunInit implements `cote init --url <url> [--harness antigravity|claude-code|codex] [--workspace ask|Personal] [--workspaces Personal,Acme] [--machine name] [--profile P] [--skip-enroll]`.
 // Also accepts `--hub` as an alias for `--url`.
 func RunInit(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
@@ -23,12 +23,18 @@ func RunInit(args []string, stdout, stderr io.Writer) int {
 	hubAlias := fs.String("hub", "", "alias for --url")
 	harnessFlag := fs.String("harness", "claude-code", "harness name (antigravity, claude-code, codex)")
 	workspace := fs.String("workspace", "ask", "default workspace for initial rules.yaml if absent")
+	workspacesFlag := fs.String("workspaces", "", "comma-separated workspaces to enroll/create during approval")
 	machine := fs.String("machine", "", "machine display name (defaults to hostname)")
 	profileFlag := fs.String("profile", "prod", "profile name")
 	skipEnroll := fs.Bool("skip-enroll", false, "skip node enrollment step")
+	setUsage(fs,
+		"cote init --url <url> [--harness <name>] [--workspace <default>] [--workspaces <ws1,ws2>] [--machine <name>] [--profile <name>] [--skip-enroll]",
+		"One-command setup: saves server URL, initializes rules.yaml if absent, installs harness skill, enrolls this machine, and runs doctor.",
+		"  cote init --url https://cote.example.com --harness claude-code\n  cote init --url https://cote.example.com --harness antigravity --workspaces Personal,Acme",
+	)
 
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if done, code := parseFlags(fs, args); done {
+		return code
 	}
 	u := strings.TrimSpace(*urlFlag)
 	if u == "" {
@@ -85,16 +91,28 @@ func RunInit(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	alreadyEnrolled := false
-	prefix := h + "/"
-	for k := range profile.Nodes {
-		if strings.HasPrefix(k, prefix) {
-			alreadyEnrolled = true
-			break
+	requestedWS := parseCSVWorkspaces(*workspacesFlag)
+	needEnroll := false
+	if len(requestedWS) > 0 {
+		for _, ws := range requestedWS {
+			if _, ok := profile.FindNode(h, ws); !ok {
+				needEnroll = true
+				break
+			}
 		}
+	} else {
+		prefix := h + "/"
+		alreadyEnrolled := false
+		for k := range profile.Nodes {
+			if strings.HasPrefix(k, prefix) {
+				alreadyEnrolled = true
+				break
+			}
+		}
+		needEnroll = !alreadyEnrolled
 	}
 
-	if !*skipEnroll && !alreadyEnrolled {
+	if !*skipEnroll && needEnroll {
 		client := coteclient.New(profile.HubURL, 2*time.Second)
 		if err := client.Health(); err != nil {
 			fmt.Fprintf(stderr, "error: AgentCote unreachable at %s: %v\n", profile.HubURL, err)
@@ -104,10 +122,13 @@ func RunInit(args []string, stdout, stderr io.Writer) int {
 		if m := strings.TrimSpace(*machine); m != "" {
 			enrollArgs = append(enrollArgs, "--machine", m)
 		}
+		if len(requestedWS) > 0 {
+			enrollArgs = append(enrollArgs, "--workspaces", strings.Join(requestedWS, ","))
+		}
 		if code := RunEnroll(enrollArgs, stdout, stderr); code != 0 {
 			return code
 		}
-	} else if alreadyEnrolled {
+	} else if !needEnroll {
 		fmt.Fprintf(stdout, "Harness %q is already enrolled; skipping enrollment.\n", h)
 	}
 

@@ -39,11 +39,17 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 	title := fs.String("title", "", "project title")
 	goal := fs.String("goal", "", "project goal")
 	status := fs.String("status", "", "initial project status")
+	workspaceFlag := fs.String("workspace", "", "target workspace name (overrides rules.yaml)")
 	harness := fs.String("harness", "claude-code", "harness name")
 	profileFlag := fs.String("profile", "", "profile name")
+	setUsage(fs,
+		"cote add --title <title> [--goal <goal>] [--status <status>] [--workspace <name>] [--harness <name>] [--profile <name>]",
+		"Register the current directory as a project in AgentCote.",
+		"  cote add --title \"Demo API\" --goal \"Core service\" --status \"Initial setup\"\n  cote add --workspace Acme --harness antigravity --title \"Demo API\"",
+	)
 
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if done, code := parseFlags(fs, args); done {
+		return code
 	}
 	t := strings.TrimSpace(*title)
 	if t == "" {
@@ -78,12 +84,16 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 		return 1
 	}
 
-	ruleList, err := rules.LoadDefault()
-	if err != nil {
-		fmt.Fprintf(stderr, "error: load rules: %v\n", err)
-		return 1
+	workspace := strings.TrimSpace(*workspaceFlag)
+	ok := workspace != ""
+	if !ok {
+		ruleList, err := rules.LoadDefault()
+		if err != nil {
+			fmt.Fprintf(stderr, "error: load rules: %v\n", err)
+			return 1
+		}
+		workspace, ok = rules.Resolve(ruleList, cwd, remote)
 	}
-	workspace, ok := rules.Resolve(ruleList, cwd, remote)
 	if !ok {
 		rulesPath := filepath.Join(config.ConfigDir(), "rules.yaml")
 		if !isTTY {
@@ -116,7 +126,7 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 
 	node, ok := profile.FindNode(h, workspace)
 	if !ok {
-		enrollArgs := []string{"--harness", h}
+		enrollArgs := []string{"--harness", h, "--workspaces", workspace}
 		if *profileFlag != "" {
 			enrollArgs = append(enrollArgs, "--profile", *profileFlag)
 		}
