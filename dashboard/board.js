@@ -1,6 +1,116 @@
 const VALID_STATES = ['needs_you', 'working', 'idle', 'stale'];
 const SAFE_COLOR_RE = /^(#[0-9a-fA-F]{3,8}|rgb\(\d{1,3},\s*\d{1,3},\s*\d{1,3}\)|hsl\(\d{1,3},\s*\d{1,3}%,\s*\d{1,3}%\)|[a-zA-Z]{3,20})$/;
 
+export const DEFAULT_QUICK_PROMPTS = [
+  'Run tests',
+  'Post status',
+  'Commit & push',
+  'Pause & wait',
+];
+
+export function isSafeHttpUrl(raw) {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch (_) {
+    return false;
+  }
+}
+
+export function sanitizeLinks(links) {
+  if (!Array.isArray(links)) return [];
+  const out = [];
+  for (const item of links) {
+    if (!item || typeof item !== 'object') continue;
+    const url = typeof item.url === 'string' ? item.url.trim() : '';
+    if (!isSafeHttpUrl(url)) continue;
+    let label = typeof item.label === 'string' ? item.label.trim() : '';
+    if (!label) {
+      try {
+        label = new URL(url).hostname;
+      } catch (_) {
+        label = 'Link';
+      }
+    }
+    out.push({ label, url });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+export function sanitizeTags(tags) {
+  const rawList = Array.isArray(tags)
+    ? tags
+    : typeof tags === 'string'
+      ? tags.split(',')
+      : [];
+  const out = [];
+  const seen = new Set();
+  for (const t of rawList) {
+    const clean = String(t || '').trim().replace(/^#+/, '');
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+function isPinned(item) {
+  if (!item || typeof item !== 'object') return false;
+  if (item.pinned) return true;
+  if (item.project && typeof item.project === 'object' && item.project.pinned) return true;
+  if (item.expand && item.expand.project && item.expand.project.pinned) return true;
+  return false;
+}
+
+function getSessionHarness(s) {
+  if (!s || typeof s !== 'object') return '';
+  if (s.harness) return String(s.harness);
+  if (s.node && typeof s.node === 'object' && s.node.harness) return String(s.node.harness);
+  if (s.expand && s.expand.node && s.expand.node.harness) return String(s.expand.node.harness);
+  return '';
+}
+
+function matchesBoardQuery(item, query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return true;
+  if (!item || typeof item !== 'object') return false;
+  const proj =
+    (item.expand && item.expand.project) ||
+    (item.project && typeof item.project === 'object' ? item.project : null);
+  const node =
+    (item.expand && item.expand.node) ||
+    (item.node && typeof item.node === 'object' ? item.node : null);
+  const parts = [
+    item.title,
+    item.goal,
+    item.status,
+    item.question,
+    item.machine,
+    item.harness,
+    item.workspaceName,
+    proj && proj.title,
+    proj && proj.goal,
+    proj && proj.status,
+    proj && proj.expand && proj.expand.workspace && proj.expand.workspace.name,
+    node && node.machine,
+    node && node.label,
+    node && node.harness,
+    ...sanitizeTags(item.tags !== undefined ? item.tags : proj && proj.tags),
+  ];
+  const haystack = parts
+    .filter((p) => p !== undefined && p !== null && p !== '')
+    .map((p) => String(p).toLowerCase())
+    .join(' ');
+  return haystack.includes(q);
+}
+
 function parseTimestamp(iso) {
   if (iso === null || iso === undefined || iso === '') {
     return NaN;
@@ -52,13 +162,16 @@ function getStringRef(v) {
   return '';
 }
 
-export function columns(sessions, { workspace } = {}) {
+export function columns(sessions, { workspace, query, harness } = {}) {
   const result = {
     needs_you: [],
     working: [],
     idle: [],
     stale: [],
   };
+
+  const harnessFilter =
+    harness && harness !== 'all' ? String(harness).trim().toLowerCase() : '';
 
   const eligible = [];
   for (const s of sessions || []) {
@@ -69,6 +182,12 @@ export function columns(sessions, { workspace } = {}) {
       continue;
     }
     if (workspace && getWorkspaceId(s) !== workspace) {
+      continue;
+    }
+    if (harnessFilter && getSessionHarness(s).toLowerCase() !== harnessFilter) {
+      continue;
+    }
+    if (query && !matchesBoardQuery(s, query)) {
       continue;
     }
     eligible.push(s);
@@ -110,6 +229,8 @@ export function columns(sessions, { workspace } = {}) {
 
   for (const state of VALID_STATES) {
     result[state].sort((a, b) => {
+      const pinDiff = Number(isPinned(b)) - Number(isPinned(a));
+      if (pinDiff !== 0) return pinDiff;
       const ta = parseTimestamp(a.last_event_at);
       const tb = parseTimestamp(b.last_event_at);
       const va = Number.isNaN(ta) ? 0 : ta;
@@ -313,8 +434,13 @@ export function renderCard(doc, s, actions = {}) {
   const env = s.env !== undefined ? s.env : (proj && proj.env) || 'dev';
   const workspaceName = s.workspaceName || (proj && proj.expand && proj.expand.workspace && proj.expand.workspace.name) || '';
   const workspaceColor = s.workspaceColor || (proj && proj.expand && proj.expand.workspace && proj.expand.workspace.color) || '';
-  const machine = s.machine !== undefined ? s.machine : (node && node.machine) || '';
+  const machine = s.machine !== undefined ? s.machine : (node && (node.label || node.machine)) || '';
   const harness = s.harness !== undefined ? s.harness : (node && node.harness) || '';
+  const nodeMode = s.nodeMode !== undefined ? s.nodeMode : (node && node.mode_cap) || '';
+  const cliVersion = s.cliVersion !== undefined ? s.cliVersion : (node && node.cli_version) || '';
+  const pinned = isPinned(s);
+  const tags = sanitizeTags(s.tags !== undefined ? s.tags : proj && proj.tags);
+  const links = sanitizeLinks(s.links !== undefined ? s.links : proj && proj.links);
   const question = s.question !== undefined ? s.question : (s.requestSummary || '');
   const questionKind = s.questionKind || 'question';
   const options = Array.isArray(s.options) ? s.options : [];
@@ -357,12 +483,49 @@ export function renderCard(doc, s, actions = {}) {
     leftBadges.appendChild(envBadge);
   }
 
+  if (nodeMode === 'control') {
+    const modeBadge = doc.createElement('span');
+    modeBadge.className = 'badge badge--control';
+    modeBadge.textContent = 'control';
+    leftBadges.appendChild(modeBadge);
+  } else if (nodeMode === 'monitor') {
+    const modeBadge = doc.createElement('span');
+    modeBadge.className = 'badge badge--monitor';
+    modeBadge.textContent = 'monitor (read-only)';
+    leftBadges.appendChild(modeBadge);
+  }
+
   header.appendChild(leftBadges);
+
+  const rightHeader = doc.createElement('div');
+  rightHeader.className = 'card__header-right';
+
+  if (projectId && typeof actions.onTogglePin === 'function') {
+    const pinBtn = doc.createElement('button');
+    pinBtn.setAttribute('type', 'button');
+    pinBtn.className = `btn-icon card__pin${pinned ? ' card__pin--active' : ''}`;
+    pinBtn.setAttribute('aria-label', pinned ? 'Unpin project' : 'Pin project');
+    pinBtn.setAttribute('aria-pressed', pinned ? 'true' : 'false');
+    pinBtn.setAttribute('title', pinned ? 'Unpin project' : 'Pin project');
+    pinBtn.textContent = pinned ? '★' : '☆';
+    pinBtn.addEventListener('click', () => {
+      pinBtn.disabled = true;
+      actions.onTogglePin(String(projectId), !pinned, pinBtn);
+    });
+    rightHeader.appendChild(pinBtn);
+  } else if (pinned) {
+    const pinMark = doc.createElement('span');
+    pinMark.className = 'card__pin card__pin--active';
+    pinMark.setAttribute('aria-label', 'Pinned project');
+    pinMark.textContent = '★';
+    rightHeader.appendChild(pinMark);
+  }
 
   const age = doc.createElement('span');
   age.className = 'card__age';
   age.textContent = ageLabel(s.last_event_at, s.now !== undefined ? s.now : Date.now());
-  header.appendChild(age);
+  rightHeader.appendChild(age);
+  header.appendChild(rightHeader);
 
   card.appendChild(header);
 
@@ -394,6 +557,34 @@ export function renderCard(doc, s, actions = {}) {
     statusEl.className = 'card__status';
     statusEl.textContent = String(status);
     card.appendChild(statusEl);
+  }
+
+  // Tags & safe project links
+  if (tags.length > 0) {
+    const tagsRow = doc.createElement('div');
+    tagsRow.className = 'card__tags';
+    for (const tag of tags) {
+      const chip = doc.createElement('span');
+      chip.className = 'tag-chip';
+      chip.textContent = `#${tag}`;
+      tagsRow.appendChild(chip);
+    }
+    card.appendChild(tagsRow);
+  }
+
+  if (links.length > 0) {
+    const linksRow = doc.createElement('div');
+    linksRow.className = 'card__links';
+    for (const lnk of links) {
+      const a = doc.createElement('a');
+      a.className = 'link-chip';
+      a.setAttribute('href', lnk.url);
+      a.setAttribute('target', '_blank');
+      a.setAttribute('rel', 'noopener noreferrer');
+      a.textContent = `${lnk.label} ↗`;
+      linksRow.appendChild(a);
+    }
+    card.appendChild(linksRow);
   }
 
   // Open question or permission request
@@ -547,6 +738,7 @@ export function renderCard(doc, s, actions = {}) {
   const metaParts = [];
   if (machine) metaParts.push(String(machine));
   if (harness) metaParts.push(String(harness));
+  if (cliVersion) metaParts.push(String(cliVersion));
   if (s.extraSessions && s.extraSessions > 0) {
     metaParts.push(`+${s.extraSessions} ${s.extraSessions === 1 ? 'session' : 'sessions'}`);
   }
@@ -557,9 +749,14 @@ export function renderCard(doc, s, actions = {}) {
     card.appendChild(meta);
   }
 
-  // Compact footer actions: History + Steer
+  // Compact footer actions: History + Steer + End session (on stale/idle)
   const hasSend = Boolean(s.id && typeof actions.onSend === 'function');
-  if (projectId || hasSend) {
+  const hasEnd = Boolean(
+    (state === 'stale' || state === 'idle') &&
+      s.id &&
+      typeof actions.onEndSession === 'function'
+  );
+  if (projectId || hasSend || hasEnd) {
     const actionsRow = doc.createElement('div');
     actionsRow.className = 'card__actions';
 
@@ -634,6 +831,38 @@ export function renderCard(doc, s, actions = {}) {
       if (pendingQueueEl) {
         steerForm.appendChild(pendingQueueEl);
       }
+
+      const quickPrompts =
+        Array.isArray(actions.quickPrompts) && actions.quickPrompts.length > 0
+          ? actions.quickPrompts
+          : DEFAULT_QUICK_PROMPTS;
+      if (quickPrompts.length > 0) {
+        const quickRow = doc.createElement('div');
+        quickRow.className = 'quick-steer';
+        for (const qp of quickPrompts) {
+          const text = String(qp || '').trim();
+          if (!text) continue;
+          const qBtn = doc.createElement('button');
+          qBtn.setAttribute('type', 'button');
+          qBtn.className = 'chip chip--quick';
+          qBtn.textContent = text;
+          qBtn.addEventListener('click', () => {
+            qBtn.disabled = true;
+            actions.onSend(
+              {
+                session_id: String(s.id),
+                kind: 'instruct',
+                body: text,
+              },
+              qBtn,
+              steerInput
+            );
+          });
+          quickRow.appendChild(qBtn);
+        }
+        steerForm.appendChild(quickRow);
+      }
+
       steerForm.appendChild(steerInput);
       steerForm.appendChild(steerBtnRow);
 
@@ -653,6 +882,18 @@ export function renderCard(doc, s, actions = {}) {
         });
       }
       actionsRow.appendChild(steerToggle);
+    }
+
+    if (hasEnd) {
+      const endBtn = doc.createElement('button');
+      endBtn.setAttribute('type', 'button');
+      endBtn.className = 'btn btn--sm btn--danger';
+      endBtn.textContent = 'End session';
+      endBtn.addEventListener('click', () => {
+        endBtn.disabled = true;
+        actions.onEndSession(String(s.id), endBtn);
+      });
+      actionsRow.appendChild(endBtn);
     }
 
     card.appendChild(actionsRow);
@@ -786,7 +1027,7 @@ function getSessionProjectId(s) {
   return '';
 }
 
-export function idleProjects(projects, sessions, { workspace } = {}) {
+export function idleProjects(projects, sessions, { workspace, query } = {}) {
   const activeProjectIds = new Set();
   for (const s of sessions || []) {
     if (!s || s.state === 'ended') continue;
@@ -803,10 +1044,13 @@ export function idleProjects(projects, sessions, { workspace } = {}) {
         ? p.workspace
         : (p.expand && p.expand.workspace && p.expand.workspace.id) || '';
     if (workspace && wsId !== workspace) continue;
+    if (query && !matchesBoardQuery(p, query)) continue;
     out.push(p);
   }
 
   out.sort((a, b) => {
+    const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+    if (pinDiff !== 0) return pinDiff;
     const ta = String(a.title || '').toLowerCase();
     const tb = String(b.title || '').toLowerCase();
     return ta.localeCompare(tb);
@@ -815,7 +1059,7 @@ export function idleProjects(projects, sessions, { workspace } = {}) {
   return out;
 }
 
-export function archivedProjects(projects, { workspace } = {}) {
+export function archivedProjects(projects, { workspace, query } = {}) {
   const out = [];
   for (const p of projects || []) {
     if (!p || !p.archived) continue;
@@ -824,6 +1068,7 @@ export function archivedProjects(projects, { workspace } = {}) {
         ? p.workspace
         : (p.expand && p.expand.workspace && p.expand.workspace.id) || '';
     if (workspace && wsId !== workspace) continue;
+    if (query && !matchesBoardQuery(p, query)) continue;
     out.push(p);
   }
 
@@ -836,7 +1081,7 @@ export function archivedProjects(projects, { workspace } = {}) {
   return out;
 }
 
-export function renderIdleProjectCard(doc, project) {
+export function renderIdleProjectCard(doc, project, actions = {}) {
   const p = project || {};
   const ws = (p.expand && p.expand.workspace) || null;
   const workspaceName = p.workspaceName || (ws && ws.name) || '';
@@ -845,6 +1090,9 @@ export function renderIdleProjectCard(doc, project) {
   const goal = p.goal || '';
   const status = p.status || '';
   const env = p.env || 'dev';
+  const pinned = Boolean(p.pinned);
+  const tags = sanitizeTags(p.tags);
+  const links = sanitizeLinks(p.links);
 
   const card = doc.createElement('article');
   card.className = 'card card--idle-project';
@@ -884,6 +1132,28 @@ export function renderIdleProjectCard(doc, project) {
   }
 
   header.appendChild(leftBadges);
+
+  if (p.id && typeof actions.onTogglePin === 'function') {
+    const pinBtn = doc.createElement('button');
+    pinBtn.setAttribute('type', 'button');
+    pinBtn.className = `btn-icon card__pin${pinned ? ' card__pin--active' : ''}`;
+    pinBtn.setAttribute('aria-label', pinned ? 'Unpin project' : 'Pin project');
+    pinBtn.setAttribute('aria-pressed', pinned ? 'true' : 'false');
+    pinBtn.setAttribute('title', pinned ? 'Unpin project' : 'Pin project');
+    pinBtn.textContent = pinned ? '★' : '☆';
+    pinBtn.addEventListener('click', () => {
+      pinBtn.disabled = true;
+      actions.onTogglePin(String(p.id), !pinned, pinBtn);
+    });
+    header.appendChild(pinBtn);
+  } else if (pinned) {
+    const pinMark = doc.createElement('span');
+    pinMark.className = 'card__pin card__pin--active';
+    pinMark.setAttribute('aria-label', 'Pinned project');
+    pinMark.textContent = '★';
+    header.appendChild(pinMark);
+  }
+
   card.appendChild(header);
 
   if (p.id) {
@@ -911,6 +1181,33 @@ export function renderIdleProjectCard(doc, project) {
     statusEl.className = 'card__status';
     statusEl.textContent = String(status);
     card.appendChild(statusEl);
+  }
+
+  if (tags.length > 0) {
+    const tagsRow = doc.createElement('div');
+    tagsRow.className = 'card__tags';
+    for (const tag of tags) {
+      const chip = doc.createElement('span');
+      chip.className = 'tag-chip';
+      chip.textContent = `#${tag}`;
+      tagsRow.appendChild(chip);
+    }
+    card.appendChild(tagsRow);
+  }
+
+  if (links.length > 0) {
+    const linksRow = doc.createElement('div');
+    linksRow.className = 'card__links';
+    for (const lnk of links) {
+      const a = doc.createElement('a');
+      a.className = 'link-chip';
+      a.setAttribute('href', lnk.url);
+      a.setAttribute('target', '_blank');
+      a.setAttribute('rel', 'noopener noreferrer');
+      a.textContent = `${lnk.label} ↗`;
+      linksRow.appendChild(a);
+    }
+    card.appendChild(linksRow);
   }
 
   return card;
@@ -1012,6 +1309,9 @@ export function groupNodes(nodes, wsById = {}) {
       workspaceId: wsId,
       workspaceName,
       workspaceColor,
+      label: n.label ? String(n.label) : '',
+      mode_cap: n.mode_cap ? String(n.mode_cap) : '',
+      cli_version: n.cli_version ? String(n.cli_version) : '',
       revoked,
       last_seen: n.last_seen ? String(n.last_seen) : '',
     });
@@ -1035,7 +1335,7 @@ export function groupNodes(nodes, wsById = {}) {
   return result.map(({ _lastSeenTs, ...clean }) => clean);
 }
 
-export function renderNodeGroup(doc, group, { onRevokeNode, onRevokeAll, now } = {}) {
+export function renderNodeGroup(doc, group, { onRevokeNode, onRevokeAll, onRenameNode, now } = {}) {
   const card = doc.createElement('article');
   card.className = 'node-group';
 
@@ -1103,6 +1403,32 @@ export function renderNodeGroup(doc, group, { onRevokeNode, onRevokeAll, now } =
 
     left.appendChild(wsBadge);
 
+    if (n.label) {
+      const lblBadge = doc.createElement('span');
+      lblBadge.className = 'badge';
+      lblBadge.textContent = String(n.label);
+      left.appendChild(lblBadge);
+    }
+
+    if (n.mode_cap === 'control') {
+      const modeBadge = doc.createElement('span');
+      modeBadge.className = 'badge badge--control';
+      modeBadge.textContent = 'control';
+      left.appendChild(modeBadge);
+    } else if (n.mode_cap === 'monitor') {
+      const modeBadge = doc.createElement('span');
+      modeBadge.className = 'badge badge--monitor';
+      modeBadge.textContent = 'monitor';
+      left.appendChild(modeBadge);
+    }
+
+    if (n.cli_version) {
+      const verBadge = doc.createElement('span');
+      verBadge.className = 'badge badge--version';
+      verBadge.textContent = String(n.cli_version);
+      left.appendChild(verBadge);
+    }
+
     const statusBadge = doc.createElement('span');
     statusBadge.className = `badge ${n.revoked ? 'badge--revoked' : 'badge--active'}`;
     statusBadge.textContent = n.revoked ? 'Revoked' : 'Active';
@@ -1110,18 +1436,81 @@ export function renderNodeGroup(doc, group, { onRevokeNode, onRevokeAll, now } =
 
     row.appendChild(left);
 
+    const rightActions = doc.createElement('div');
+    rightActions.className = 'actions';
+
+    let renameForm = null;
+    if (!n.revoked && typeof onRenameNode === 'function' && n.id) {
+      renameForm = doc.createElement('form');
+      renameForm.className = 'node-rename-form';
+      renameForm.hidden = true;
+
+      const labelInput = doc.createElement('input');
+      labelInput.className = 'input input--sm';
+      labelInput.setAttribute('type', 'text');
+      labelInput.setAttribute('maxlength', '100');
+      labelInput.setAttribute('placeholder', 'Friendly label (e.g. Work MacBook)');
+      labelInput.setAttribute('aria-label', 'Node label');
+      labelInput.value = n.label || '';
+
+      const saveBtn = doc.createElement('button');
+      saveBtn.setAttribute('type', 'submit');
+      saveBtn.className = 'btn btn--primary btn--sm';
+      saveBtn.textContent = 'Save';
+
+      const cancelBtn = doc.createElement('button');
+      cancelBtn.setAttribute('type', 'button');
+      cancelBtn.className = 'btn btn--sm';
+      cancelBtn.textContent = 'Cancel';
+
+      const renameBtn = doc.createElement('button');
+      renameBtn.setAttribute('type', 'button');
+      renameBtn.className = 'btn btn--sm';
+      renameBtn.textContent = 'Rename';
+
+      renameBtn.addEventListener('click', () => {
+        labelInput.value = n.label || '';
+        renameForm.hidden = false;
+        renameBtn.hidden = true;
+        labelInput.focus();
+      });
+
+      cancelBtn.addEventListener('click', () => {
+        renameForm.hidden = true;
+        renameBtn.hidden = false;
+      });
+
+      renameForm.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        saveBtn.disabled = true;
+        onRenameNode(n, labelInput.value.trim(), saveBtn);
+      });
+
+      renameForm.appendChild(labelInput);
+      renameForm.appendChild(saveBtn);
+      renameForm.appendChild(cancelBtn);
+      rightActions.appendChild(renameBtn);
+    }
+
     if (!n.revoked) {
       const revokeBtn = doc.createElement('button');
       revokeBtn.setAttribute('type', 'button');
-      revokeBtn.className = 'btn btn--danger';
+      revokeBtn.className = 'btn btn--danger btn--sm';
       revokeBtn.textContent = 'Revoke';
       if (typeof onRevokeNode === 'function') {
         revokeBtn.addEventListener('click', () => onRevokeNode(n, group, revokeBtn));
       }
-      row.appendChild(revokeBtn);
+      rightActions.appendChild(revokeBtn);
+    }
+
+    if (rightActions.childNodes.length > 0) {
+      row.appendChild(rightActions);
     }
 
     rows.appendChild(row);
+    if (renameForm) {
+      rows.appendChild(renameForm);
+    }
   }
 
   card.appendChild(rows);
@@ -1284,4 +1673,162 @@ export function detectInstallMode({
   const isSafari = /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS/i.test(ua);
   if (isIOS && isSafari) return 'ios';
   return 'none';
+}
+
+export const FAQ_ITEMS = [
+  {
+    id: 'queued-steering',
+    category: 'Steering & Control',
+    question: 'Why are my steering messages staying "queued" instead of delivering?',
+    answer:
+      'Machines enroll in read-only monitor mode by default. To deliver queued replies and steering instructions automatically, switch the machine to control mode, reload hooks in any already-open Claude Code session, or manually inspect/drain messages with cote inbox.',
+    commands: ['cote mode set control', '/reload-plugins', 'cote inbox'],
+    links: [
+      { label: 'Check Status & Doctor', route: '#/doctor' },
+      { label: 'View Nodes', route: '#/nodes' },
+    ],
+  },
+  {
+    id: 'mobile-qr-login',
+    category: 'Mobile & Sign-in',
+    question: 'How do I sign in on my phone with QR code or the 8-character code?',
+    answer:
+      'On your signed-in computer, open Account -> "Sign in on mobile (QR code)" and generate a 90-second login QR. Scan it with your phone camera to sign in immediately with no password or MFA prompt. If you use the installed iPhone/iPad Home Screen PWA (which has separate storage from Safari), open the installed app, tap "Sign in from PC (QR / code)" on the login screen, and enter the 8-character XXXX-XXXX code.',
+    commands: [],
+    links: [{ label: 'Open Account (QR Login)', route: '#/account' }],
+  },
+  {
+    id: 'missing-updates',
+    category: 'Harnesses & Hooks',
+    question: 'Why am I not seeing automatic updates from Claude Code, Antigravity, or Codex?',
+    answer:
+      'In Claude Code, run /reload-plugins (or restart) after enrolling so hooks activate. In Antigravity, verify hooks.json was installed by cote setup-harness --harness antigravity. In local Codex CLI, approve unsandboxed/escalated execution for cote commands because the default sandbox blocks outbound network and Keychain. Make sure the repo does not contain a .cote-disable file.',
+    commands: ['cote doctor --smoke', 'cote hook-test', 'cote setup-harness --harness claude-code'],
+    links: [
+      { label: 'Enroll & Harness Setup', route: '#/enroll' },
+      { label: 'Status & Doctor', route: '#/doctor' },
+    ],
+  },
+  {
+    id: 'pwa-install',
+    category: 'Mobile & Sign-in',
+    question: 'How do I install AgentCote as a Home Screen app (PWA)?',
+    answer:
+      'On iPhone or iPad (Safari), tap the Share button and choose "Add to Home Screen". On Android (Chrome), tap the browser menu (⋮) and choose "Install app" or "Add to Home screen". On desktop Chrome or Edge, click the install icon in the address bar or use the button on the Account page.',
+    commands: [],
+    links: [{ label: 'Account & App Install', route: '#/account' }],
+  },
+  {
+    id: 'cloud-headless-tokens',
+    category: 'Cloud & Headless',
+    question: 'How do I connect Antigravity Cloud, Remote Agents, or headless Linux/GPU servers?',
+    answer:
+      'Interactive enrollment and macOS Keychain are unavailable in ephemeral cloud containers. Create a single-workspace revocable node token on the Enroll page. For Antigravity Remote Agents, add the token as a Network Secret header (X-Cote-Node-Token) with COTE_AUTH_MODE=proxy so secrets stay outside the container.',
+    commands: ['export COTE_HUB_URL=https://your-hub', 'export COTE_NODE_TOKEN=<token>'],
+    links: [
+      { label: 'Create Cloud Node Token', route: '#/enroll' },
+      { label: 'Manage & Revoke Nodes', route: '#/nodes' },
+    ],
+  },
+  {
+    id: 'archive-unregister-monitor',
+    category: 'Projects & Safety',
+    question: 'How do I archive/unregister a project or switch back to read-only monitor mode?',
+    answer:
+      'Archiving a project on its detail page ends active sessions, ignores future hook events, and preserves history. To also stop local hooks in that repo, run cote remove inside the repo folder. To disable remote steering on a machine while keeping status updates, switch back to monitor mode.',
+    commands: ['cote remove', 'cote mode set monitor'],
+    links: [{ label: 'Go to Board', route: '#/' }],
+  },
+  {
+    id: 'update-and-reset',
+    category: 'CLI Maintenance',
+    question: 'How do I update the cote CLI or reset local configuration?',
+    answer:
+      'Run cote update (or brew upgrade cote) to install the latest CLI release. If you need to clear stale local credentials, tokens, or rules and start fresh on a workstation, run cote reset and re-enroll.',
+    commands: ['cote update', 'cote reset'],
+    links: [{ label: 'Enroll Machine', route: '#/enroll' }],
+  },
+  {
+    id: 'per-repo-rules',
+    category: 'Projects & Safety',
+    question: 'How do per-repo mode rules and .cote-disable work?',
+    answer:
+      'Use cote rules init to configure default workspace mapping and per-directory mode policies (monitor vs control). Placing an empty .cote-disable file in any repository root completely silences AgentCote hooks for that repository.',
+    commands: ['cote rules init --workspace ask', 'touch .cote-disable'],
+    links: [{ label: 'Enroll & Setup Guide', route: '#/enroll' }],
+  },
+  {
+    id: 'debugging-mode',
+    category: 'Troubleshooting',
+    question: 'How do I use Debugging Mode to troubleshoot issues?',
+    answer:
+      'Enable Debugging Mode on the Status & Doctor page (#/doctor) to display a DEBUG pill in the topbar, inspect live server queue counts, recent sessions/messages, and client SSE/error logs, and copy a redacted diagnostic report. On your workstation, enable CLI debug logging and test hooks directly.',
+    commands: ['cote debug on', 'cote debug tail', 'cote hook-test', 'cote doctor --smoke --json'],
+    links: [{ label: 'Open Status & Debugging Mode', route: '#/doctor' }],
+  },
+];
+
+export function filterFaqItems(items, query) {
+  const list = Array.isArray(items) ? items : [];
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return list;
+  return list.filter((item) => {
+    if (!item || typeof item !== 'object') return false;
+    const parts = [
+      item.category,
+      item.question,
+      item.answer,
+      ...(Array.isArray(item.commands) ? item.commands : []),
+    ];
+    const haystack = parts
+      .filter(Boolean)
+      .map((p) => String(p).toLowerCase())
+      .join(' ');
+    return haystack.includes(q);
+  });
+}
+
+export function redactDebugText(text) {
+  let out = String(text ?? '');
+  if (!out) return '';
+  // Redact JWTs
+  out = out.replace(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, '[REDACTED_JWT]');
+  // Redact Bearer tokens
+  out = out.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]');
+  // Redact X-Cote-Node-Token headers and env vars
+  out = out.replace(/(X-Cote-Node-Token\s*[:=]\s*)([^\s"',;]+)/gi, '$1[REDACTED]');
+  out = out.replace(/(COTE_NODE_TOKEN\s*=\s*)([^\s"',;]+)/gi, '$1[REDACTED]');
+  // Redact query/form secrets: token=, qr=, secret=, password=, code=
+  out = out.replace(/([?&](?:token|qr|secret|password|totp_secret)=)([^&#\s]+)/gi, '$1[REDACTED]');
+  // Redact JSON sensitive string fields
+  out = out.replace(
+    /("(?:token|password|current_password|new_password|secret|totp_secret|node_token|authorization)"\s*:\s*")([^"]*)(")/gi,
+    '$1[REDACTED]$3'
+  );
+  // Redact recovery_codes arrays
+  out = out.replace(/("recovery_codes"\s*:\s*)\[[^\]]*\]/gi, '$1["[REDACTED]"]');
+  // Redact prefixed tokens (cote_*, nt_*)
+  out = out.replace(/\b(?:cote|nt)_[A-Za-z0-9_-]{16,}\b/g, '[REDACTED_TOKEN]');
+  return out;
+}
+
+export function formatDebugReport({
+  serverDebug = null,
+  clientInfo = {},
+  logs = [],
+  generatedAt = new Date().toISOString(),
+} = {}) {
+  const payload = {
+    generated_at: String(generatedAt || new Date().toISOString()),
+    client: clientInfo && typeof clientInfo === 'object' ? clientInfo : {},
+    server: serverDebug || null,
+    client_logs: Array.isArray(logs) ? logs.slice(-100) : [],
+  };
+  let raw = '';
+  try {
+    raw = JSON.stringify(payload, null, 2);
+  } catch (_) {
+    raw = String(payload);
+  }
+  return redactDebugText(raw);
 }

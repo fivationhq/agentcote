@@ -19,6 +19,13 @@ import {
   mergeTimeline,
   filterTimeline,
   detectInstallMode,
+  isSafeHttpUrl,
+  sanitizeLinks,
+  sanitizeTags,
+  FAQ_ITEMS,
+  filterFaqItems,
+  redactDebugText,
+  formatDebugReport,
 } from './board.js';
 
 test('groups by state and excludes ended/archived', () => {
@@ -735,4 +742,213 @@ test('detectInstallMode identifies standalone, native prompt, iOS Safari, and un
     }),
     'none'
   );
+});
+
+test('redactDebugText scrubs Bearer, JWT, node tokens, query secrets, and JSON passwords', () => {
+  const fakeJwt = ['eyJhbGciOi' + 'JIUzI1NiJ9', 'eyJzdWIiOi' + 'IxMjM0NTY3ODkwIn0', 'signature_part_abcdef'].join('.');
+  const fakeNodeTok = 'nt_' + 'abcdef123456' + '7890abcdef';
+  const sample = [
+    'Authorization: Bearer supersecret_bearer_token_12345',
+    `JWT ${fakeJwt}`,
+    `X-Cote-Node-Token: ${fakeNodeTok}`,
+    'COTE_NODE_TOKEN=cote_secretvalue1234567890',
+    'https://hub.example.com/#/login?qr=qr_secret_999&token=abc123',
+    '{"password":"my-password","totp_secret":"BASE32SECRET","recovery_codes":["AAAA-BBBB"]}',
+  ].join('\n');
+
+  const redacted = redactDebugText(sample);
+  assert.ok(!redacted.includes('supersecret_bearer_token_12345'));
+  assert.ok(!redacted.includes('signature_part_abcdef'));
+  assert.ok(!redacted.includes('nt_abcdef1234567890abcdef'));
+  assert.ok(!redacted.includes('cote_secretvalue1234567890'));
+  assert.ok(!redacted.includes('qr_secret_999'));
+  assert.ok(!redacted.includes('my-password'));
+  assert.ok(!redacted.includes('BASE32SECRET'));
+  assert.ok(!redacted.includes('AAAA-BBBB'));
+  assert.ok(redacted.includes('[REDACTED]'));
+  assert.ok(redacted.includes('[REDACTED_JWT]'));
+});
+
+test('formatDebugReport outputs valid redacted JSON snapshot', () => {
+  const report = formatDebugReport({
+    generatedAt: '2026-01-01T00:00:00Z',
+    clientInfo: { theme: 'dark', standalone_pwa: true },
+    serverDebug: { server_version: '1.2.3', token: 'secret-token-should-redact' },
+    logs: [{ ts: '2026-01-01T00:00:00Z', level: 'info', source: 'sse', message: 'Bearer abcdefgh12345678' }],
+  });
+  assert.ok(!report.includes('secret-token-should-redact'));
+  assert.ok(!report.includes('abcdefgh12345678'));
+  const parsed = JSON.parse(report);
+  assert.equal(parsed.generated_at, '2026-01-01T00:00:00Z');
+  assert.equal(parsed.client.theme, 'dark');
+  assert.equal(parsed.server.server_version, '1.2.3');
+  assert.equal(parsed.server.token, '[REDACTED]');
+});
+
+test('FAQ_ITEMS and filterFaqItems cover core topics and filter case-insensitively', () => {
+  assert.ok(FAQ_ITEMS.length >= 8);
+  assert.equal(filterFaqItems(FAQ_ITEMS, '').length, FAQ_ITEMS.length);
+
+  const qrMatches = filterFaqItems(FAQ_ITEMS, 'iPhone');
+  assert.ok(qrMatches.some((item) => item.id === 'mobile-qr-login'));
+
+  const queuedMatches = filterFaqItems(FAQ_ITEMS, 'cote inbox');
+  assert.ok(queuedMatches.some((item) => item.id === 'queued-steering'));
+
+  const debugMatches = filterFaqItems(FAQ_ITEMS, 'hook-test');
+  assert.ok(debugMatches.some((item) => item.id === 'debugging-mode'));
+
+  assert.equal(filterFaqItems(FAQ_ITEMS, 'nonexistent-xyz-999').length, 0);
+});
+
+test('isSafeHttpUrl, sanitizeLinks, and sanitizeTags reject unsafe schemes and deduplicate tags', () => {
+  assert.equal(isSafeHttpUrl('https://github.com/org/repo'), true);
+  assert.equal(isSafeHttpUrl('http://localhost:3000/docs'), true);
+  assert.equal(isSafeHttpUrl('javascript:alert(1)'), false);
+  assert.equal(isSafeHttpUrl('data:text/html,<script>alert(1)</script>'), false);
+  assert.equal(isSafeHttpUrl('ftp://example.com'), false);
+  assert.equal(isSafeHttpUrl(''), false);
+
+  const links = sanitizeLinks([
+    { label: 'GitHub', url: 'https://github.com/example/repo' },
+    { label: 'Bad', url: 'javascript:alert(1)' },
+    { label: '', url: 'https://docs.example.com/guide' },
+  ]);
+  assert.deepEqual(links, [
+    { label: 'GitHub', url: 'https://github.com/example/repo' },
+    { label: 'docs.example.com', url: 'https://docs.example.com/guide' },
+  ]);
+
+  assert.deepEqual(sanitizeTags(' #backend, ML, backend , , urgent '), ['backend', 'ML', 'urgent']);
+});
+
+test('columns and idleProjects sort pinned items first and filter by search query and harness', () => {
+  const sessions = [
+    {
+      id: 's1',
+      state: 'working',
+      workspace: 'ws-1',
+      harness: 'claude-code',
+      title: 'Alpha API',
+      status: 'Running tests',
+      tags: ['backend'],
+      pinned: false,
+      last_event_at: '2026-01-01T00:20:00Z',
+    },
+    {
+      id: 's2',
+      state: 'working',
+      workspace: 'ws-1',
+      harness: 'antigravity',
+      title: 'Beta Web',
+      status: 'Deploying UI',
+      tags: ['frontend', 'urgent'],
+      pinned: true,
+      last_event_at: '2026-01-01T00:10:00Z',
+    },
+    {
+      id: 's3',
+      state: 'stale',
+      workspace: 'ws-1',
+      harness: 'codex',
+      title: 'Gamma CLI',
+      status: 'Idle build',
+      tags: ['cli'],
+      pinned: false,
+      last_event_at: '2026-01-01T00:05:00Z',
+    },
+  ];
+
+  // Pinned s2 sorts ahead of newer s1
+  const all = columns(sessions, {});
+  assert.deepEqual(
+    all.working.map((s) => s.id),
+    ['s2', 's1']
+  );
+
+  // Harness filter
+  const onlyClaude = columns(sessions, { harness: 'claude-code' });
+  assert.deepEqual(
+    onlyClaude.working.map((s) => s.id),
+    ['s1']
+  );
+  assert.deepEqual(onlyClaude.stale, []);
+
+  // Search query matches tag
+  const byTag = columns(sessions, { query: 'urgent' });
+  assert.deepEqual(
+    byTag.working.map((s) => s.id),
+    ['s2']
+  );
+
+  // idleProjects sorts pinned first and respects query
+  const projects = [
+    { id: 'p1', workspace: 'ws-1', title: 'Alpha', pinned: false, tags: ['ops'] },
+    { id: 'p2', workspace: 'ws-1', title: 'Zeta', pinned: true, tags: ['ml'] },
+  ];
+  const idleAll = idleProjects(projects, [], {});
+  assert.deepEqual(
+    idleAll.map((p) => p.id),
+    ['p2', 'p1']
+  );
+  const idleFiltered = idleProjects(projects, [], { query: 'ml' });
+  assert.deepEqual(
+    idleFiltered.map((p) => p.id),
+    ['p2']
+  );
+});
+
+test('renderCard renders pin, node mode, CLI version, tags, safe links, quick-steer chips, and end session', () => {
+  const { document: doc } = parseHTML('<!doctype html><html><body></body></html>');
+  const events = [];
+  const card = renderCard(
+    doc,
+    {
+      id: 's-stale',
+      projectId: 'p1',
+      state: 'stale',
+      title: 'Demo Repo',
+      pinned: true,
+      nodeMode: 'control',
+      cliVersion: 'v0.9.0',
+      tags: ['backend'],
+      links: [
+        { label: 'Repo', url: 'https://github.com/org/repo' },
+        { label: 'Evil', url: 'javascript:alert(1)' },
+      ],
+      last_event_at: '2026-01-01T00:00:00Z',
+      now: Date.parse('2026-01-01T01:00:00Z'),
+    },
+    {
+      quickPrompts: ['Run tests', 'Post status'],
+      onTogglePin: (pid, next) => events.push(['pin', pid, next]),
+      onSend: (payload) => events.push(['send', payload.body]),
+      onEndSession: (sid) => events.push(['end', sid]),
+    }
+  );
+
+  assert.ok(card.textContent.includes('control'));
+  assert.ok(card.textContent.includes('v0.9.0'));
+  assert.ok(card.textContent.includes('#backend'));
+  const extLinks = card.querySelectorAll('a.link-chip');
+  assert.equal(extLinks.length, 1);
+  assert.equal(extLinks[0].getAttribute('href'), 'https://github.com/org/repo');
+  assert.equal(extLinks[0].getAttribute('rel'), 'noopener noreferrer');
+
+  const pinBtn = card.querySelector('button.card__pin');
+  assert.ok(pinBtn);
+  pinBtn.click();
+  assert.deepEqual(events[0], ['pin', 'p1', false]);
+
+  const quickChips = card.querySelectorAll('button.chip--quick');
+  assert.equal(quickChips.length, 2);
+  quickChips[0].click();
+  assert.deepEqual(events[1], ['send', 'Run tests']);
+
+  const endBtn = Array.from(card.querySelectorAll('button')).find(
+    (b) => b.textContent === 'End session'
+  );
+  assert.ok(endBtn);
+  endBtn.click();
+  assert.deepEqual(events[2], ['end', 's-stale']);
 });

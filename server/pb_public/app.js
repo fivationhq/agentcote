@@ -17,13 +17,111 @@ import {
   mergeTimeline,
   filterTimeline,
   detectInstallMode,
+  DEFAULT_QUICK_PROMPTS,
+  isSafeHttpUrl,
+  sanitizeLinks,
+  sanitizeTags,
+  FAQ_ITEMS,
+  filterFaqItems,
+  redactDebugText,
+  formatDebugReport,
 } from './board.js';
 
 const pb = new PocketBase(window.location.origin);
 const FOCUS_KEY = 'cote.focus';
 const PWA_DISMISS_KEY = 'cote.pwa.dismissed';
+const THEME_KEY = 'cote.theme';
+const DEBUG_KEY = 'cote.debug';
+const NOTIFY_KEY = 'cote.notify';
+const QUICK_PROMPTS_KEY = 'cote.quick_prompts';
+
 let deferredInstallPrompt = null;
 const pwaListeners = new Set();
+
+const DEBUG_LOG_MAX = 100;
+const debugLogs = [];
+let currentSseState = 'idle';
+
+function isDebugEnabled() {
+  return localStorage.getItem(DEBUG_KEY) === '1';
+}
+
+function logDebug(source, message, level = 'info') {
+  const entry = {
+    ts: new Date().toISOString(),
+    level: String(level || 'info'),
+    source: String(source || 'app'),
+    message: redactDebugText(String(message || '')),
+  };
+  debugLogs.push(entry);
+  if (debugLogs.length > DEBUG_LOG_MAX) {
+    debugLogs.splice(0, debugLogs.length - DEBUG_LOG_MAX);
+  }
+}
+
+window.addEventListener('error', (ev) => {
+  logDebug('window.error', ev && ev.message ? ev.message : 'Uncaught error', 'error');
+});
+
+window.addEventListener('unhandledrejection', (ev) => {
+  const reason = ev && ev.reason ? (ev.reason.message || String(ev.reason)) : 'Unhandled rejection';
+  logDebug('window.rejection', reason, 'error');
+});
+
+function getSavedTheme() {
+  const v = localStorage.getItem(THEME_KEY);
+  return v === 'light' || v === 'dark' || v === 'system' ? v : 'system';
+}
+
+function getQuickPrompts() {
+  try {
+    const raw = localStorage.getItem(QUICK_PROMPTS_KEY);
+    if (!raw) return DEFAULT_QUICK_PROMPTS.slice();
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const cleaned = parsed.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 10);
+      if (cleaned.length > 0) return cleaned;
+    }
+  } catch (_) {
+    // ignore malformed localStorage
+  }
+  return DEFAULT_QUICK_PROMPTS.slice();
+}
+
+function saveQuickPrompts(list) {
+  const cleaned = (Array.isArray(list) ? list : [])
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .slice(0, 10);
+  if (cleaned.length === 0) {
+    localStorage.removeItem(QUICK_PROMPTS_KEY);
+    return DEFAULT_QUICK_PROMPTS.slice();
+  }
+  localStorage.setItem(QUICK_PROMPTS_KEY, JSON.stringify(cleaned));
+  return cleaned;
+}
+
+function isNotifyEnabled() {
+  return (
+    localStorage.getItem(NOTIFY_KEY) === '1' &&
+    typeof Notification !== 'undefined' &&
+    Notification.permission === 'granted'
+  );
+}
+
+function updateAppBadge(needsYouCount) {
+  const count = Math.max(0, Number(needsYouCount) || 0);
+  document.title = count > 0 ? `(${count}) AgentCote` : 'AgentCote';
+  try {
+    if (count > 0 && typeof navigator.setAppBadge === 'function') {
+      navigator.setAppBadge(count).catch(() => {});
+    } else if (count === 0 && typeof navigator.clearAppBadge === 'function') {
+      navigator.clearAppBadge().catch(() => {});
+    }
+  } catch (_) {
+    // ignore unsupported badge API
+  }
+}
 
 function isStandalonePWA() {
   return Boolean(
@@ -85,8 +183,62 @@ const COLUMN_DEFS = [
 const appEl = document.getElementById('app');
 const topbarEl = document.getElementById('topbar');
 const signoutBtn = document.getElementById('signout-btn');
+const debugPillEl = document.getElementById('debug-pill');
+const themeToggleBtn = document.getElementById('theme-toggle-btn');
 
 let activeCleanup = null;
+
+function syncDebugPill() {
+  if (debugPillEl) {
+    debugPillEl.hidden = !isDebugEnabled();
+  }
+}
+
+function applyTheme(theme) {
+  const mode = theme === 'light' || theme === 'dark' ? theme : 'system';
+  localStorage.setItem(THEME_KEY, mode);
+  if (mode === 'system') {
+    document.documentElement.removeAttribute('data-theme');
+  } else {
+    document.documentElement.setAttribute('data-theme', mode);
+  }
+  const prefersDark =
+    window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const effectiveDark = mode === 'dark' || (mode === 'system' && prefersDark);
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', effectiveDark ? '#0F141A' : '#1F2A37');
+  }
+  if (themeToggleBtn) {
+    const label = mode === 'dark' ? 'Dark' : mode === 'light' ? 'Light' : 'Auto';
+    themeToggleBtn.textContent = label;
+    themeToggleBtn.setAttribute('title', `Theme: ${label} (click to switch)`);
+    themeToggleBtn.setAttribute('aria-label', `Theme: ${label}. Click to switch.`);
+  }
+}
+
+if (themeToggleBtn) {
+  themeToggleBtn.addEventListener('click', () => {
+    const cur = getSavedTheme();
+    const next = cur === 'system' ? 'light' : cur === 'light' ? 'dark' : 'system';
+    applyTheme(next);
+  });
+}
+
+if (window.matchMedia) {
+  const darkMq = window.matchMedia('(prefers-color-scheme: dark)');
+  const onMqChange = () => {
+    if (getSavedTheme() === 'system') {
+      applyTheme('system');
+    }
+  };
+  if (typeof darkMq.addEventListener === 'function') {
+    darkMq.addEventListener('change', onMqChange);
+  }
+}
+
+applyTheme(getSavedTheme());
+syncDebugPill();
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -225,6 +377,9 @@ function parseRoute() {
   }
   if (path === '/doctor') {
     return { name: 'doctor', path, query };
+  }
+  if (path === '/help') {
+    return { name: 'help', path, query };
   }
   if (path === '/account') {
     return { name: 'account', path, query };
@@ -641,7 +796,7 @@ function renderSetup(token) {
     });
 }
 
-function renderLogin() {
+function renderLogin(initialQrToken = '') {
   const msgBox = el('div');
   const formHost = el('div');
 
@@ -662,6 +817,113 @@ function renderLogin() {
       }
     })
     .catch(() => {});
+
+  async function redeemQr(payload, onFail) {
+    showAlert(msgBox, 'info', 'Signing in with mobile login code…');
+    try {
+      const res = await fetch('/api/cote/auth/qr/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 429 || data.error === 'qr_code_locked') {
+        logDebug('qr.redeem', 'Locked (429 qr_code_locked)', 'error');
+        showAlert(msgBox, 'error', 'Too many invalid attempts. Generate a new QR code on your computer.');
+        if (onFail) onFail();
+        return;
+      }
+      if (!res.ok || !data.token || !data.record) {
+        const errText = data.error || `HTTP ${res.status}`;
+        logDebug('qr.redeem', `Failed: ${errText}`, 'error');
+        showAlert(
+          msgBox,
+          'error',
+          errText === 'invalid_or_expired_qr'
+            ? 'This QR code or login code is invalid or expired. Generate a fresh one on your PC.'
+            : `QR sign-in failed: ${errText}`
+        );
+        if (onFail) onFail();
+        return;
+      }
+      logDebug('qr.redeem', 'Success: signed in via QR/code', 'info');
+      pb.authStore.save(data.token, data.record);
+      window.location.hash = '#/';
+    } catch (err) {
+      logDebug('qr.redeem', `Network error: ${errorMessage(err)}`, 'error');
+      showAlert(msgBox, 'error', errorMessage(err, 'QR sign-in failed'));
+      if (onFail) onFail();
+    }
+  }
+
+  function showQrCodeStep() {
+    const codeInput = el('input', {
+      className: 'input input--code',
+      type: 'text',
+      required: true,
+      autocomplete: 'off',
+      autocapitalize: 'characters',
+      spellcheck: 'false',
+      placeholder: 'XXXX-XXXX',
+      'aria-label': '8-character mobile login code',
+    });
+    codeInput.addEventListener('input', () => {
+      const pos = codeInput.selectionStart;
+      codeInput.value = codeInput.value.toUpperCase();
+      if (pos !== null) {
+        try {
+          codeInput.setSelectionRange(pos, pos);
+        } catch (_) {
+          // ignore
+        }
+      }
+    });
+
+    const submitBtn = el('button', {
+      type: 'submit',
+      className: 'btn btn--primary',
+      text: 'Sign in with code',
+    });
+    const backBtn = el('button', {
+      type: 'button',
+      className: 'btn',
+      text: 'Use email & password',
+      onClick: () => {
+        showAlert(msgBox, '', '');
+        showPasswordStep();
+      },
+    });
+
+    const form = el(
+      'form',
+      {
+        className: 'form',
+        onSubmit: async (ev) => {
+          ev.preventDefault();
+          const code = codeInput.value.trim().toUpperCase();
+          if (!code) return;
+          submitBtn.disabled = true;
+          await redeemQr({ code }, () => {
+            submitBtn.disabled = false;
+          });
+        },
+      },
+      [
+        el('p', {
+          className: 'field__hint',
+          text: 'On your signed-in computer, open Account -> "Sign in on mobile (QR code)" and enter the 8-character code shown below the QR. No password or MFA required.',
+        }),
+        el('label', { className: 'field' }, [
+          el('span', { className: 'field__label', text: '8-character login code' }),
+          codeInput,
+        ]),
+        el('div', { className: 'actions' }, [submitBtn, backBtn]),
+      ]
+    );
+
+    formHost.replaceChildren(form);
+    codeInput.focus();
+  }
 
   function showPasswordStep() {
     const emailInput = el('input', {
@@ -733,7 +995,18 @@ function renderLogin() {
           el('span', { className: 'field__label', text: 'Password' }),
           passInput,
         ]),
-        el('div', { className: 'actions' }, [submitBtn]),
+        el('div', { className: 'actions' }, [
+          submitBtn,
+          el('button', {
+            type: 'button',
+            className: 'btn',
+            text: 'Sign in from PC (QR / code)',
+            onClick: () => {
+              showAlert(msgBox, '', '');
+              showQrCodeStep();
+            },
+          }),
+        ]),
       ]
     );
 
@@ -921,12 +1194,22 @@ function renderLogin() {
     el('h1', { className: 'page-title', text: 'Sign in to AgentCote' }),
     el('p', {
       className: 'page-subtitle',
-      text: 'Sign in with your owner password (plus authenticator or email code when MFA is enabled).',
+      text: 'Sign in with your owner password, or scan/enter a one-time mobile QR code from your signed-in PC.',
     }),
     msgBox,
     formHost,
   ]);
   appEl.replaceChildren(panel);
+
+  const qrToken = String(initialQrToken || '').trim();
+  if (qrToken) {
+    try {
+      window.history.replaceState(null, '', '#/login');
+    } catch (_) {
+      // ignore
+    }
+    redeemQr({ token: qrToken });
+  }
 }
 
 function renderBoard() {
@@ -934,17 +1217,80 @@ function renderBoard() {
   const installBannerBox = el('div');
   const msgBox = el('div');
   const tabsEl = el('div', { className: 'tabs', role: 'tablist', 'aria-label': 'Workspace focus' });
+  const filterChipsEl = el('div', { className: 'board-filter-chips', role: 'group', 'aria-label': 'Harness filter' });
   const boardEl = el('div', { className: 'board' });
   const idleProjectsEl = el('section', { className: 'idle-projects', hidden: true });
   const archivedProjectsEl = el('section', { className: 'archived-projects', hidden: true });
+
+  const sseDot = el('span', { className: 'sse-dot' });
+  const sseText = el('span', { text: 'Connecting…' });
+  const sseStatusEl = el('span', { className: 'sse-status', 'aria-live': 'polite' }, [sseDot, sseText]);
 
   let workspaces = [];
   let enrichedSessions = [];
   let allProjects = [];
   let activeFocus = localStorage.getItem(FOCUS_KEY) || '';
+  let searchQuery = '';
+  let harnessFilter = 'all';
   let showArchived = false;
   let refreshTimer = null;
   let disposed = false;
+  let hasLoadedOnce = false;
+  const knownNeedsYouIds = new Set();
+
+  function setSseState(state) {
+    currentSseState = state;
+    if (state === 'live') {
+      sseDot.className = 'sse-dot sse-dot--live';
+      sseText.textContent = 'Live';
+    } else if (state === 'reconnecting') {
+      sseDot.className = 'sse-dot sse-dot--reconnecting';
+      sseText.textContent = 'Reconnecting';
+    } else {
+      sseDot.className = 'sse-dot';
+      sseText.textContent = 'Connecting…';
+    }
+  }
+
+  const searchInput = el('input', {
+    className: 'input input--sm board-search',
+    type: 'search',
+    placeholder: 'Search projects, status, or #tags…',
+    'aria-label': 'Search board',
+  });
+  searchInput.addEventListener('input', () => {
+    searchQuery = searchInput.value;
+    drawColumns();
+    drawIdleProjects();
+    drawArchivedProjects();
+  });
+
+  const BOARD_HARNESS_FILTERS = [
+    { id: 'all', label: 'All' },
+    { id: 'claude-code', label: 'claude-code' },
+    { id: 'antigravity', label: 'antigravity' },
+    { id: 'codex', label: 'codex' },
+  ];
+
+  function drawHarnessFilters() {
+    const btns = BOARD_HARNESS_FILTERS.map((h) => {
+      const active = harnessFilter === h.id;
+      return el('button', {
+        type: 'button',
+        className: `chip ${active ? 'tab--active' : ''}`,
+        'aria-pressed': active ? 'true' : 'false',
+        text: h.label,
+        onClick: () => {
+          harnessFilter = h.id;
+          drawHarnessFilters();
+          drawColumns();
+        },
+      });
+    });
+    filterChipsEl.replaceChildren(...btns);
+  }
+
+  const toolbarEl = el('div', { className: 'board-toolbar' }, [searchInput, filterChipsEl]);
 
   function drawTabs() {
     const items = [];
@@ -993,11 +1339,28 @@ function renderBoard() {
     tabsEl.replaceChildren(...items);
   }
 
+  async function handleTogglePin(projectId, nextPinned, btn) {
+    try {
+      await pb.collection('projects').update(projectId, { pinned: Boolean(nextPinned) });
+      await loadBoardData();
+    } catch (err) {
+      logDebug('board.pin', `Pin failed: ${errorMessage(err)}`, 'error');
+      showAlert(msgBox, 'error', `Pin update failed: ${errorMessage(err)}`);
+      if (btn) btn.disabled = false;
+    }
+  }
+
   function drawColumns() {
-    const grouped = columns(enrichedSessions, { workspace: activeFocus || undefined });
+    const grouped = columns(enrichedSessions, {
+      workspace: activeFocus || undefined,
+      query: searchQuery || undefined,
+      harness: harnessFilter,
+    });
     const colEls = [];
 
     const cardActions = {
+      quickPrompts: getQuickPrompts(),
+      onTogglePin: handleTogglePin,
       onAnswer: async (payload, btn, inputEl) => {
         try {
           await pb.send('/api/cote/message', { method: 'POST', body: payload });
@@ -1005,6 +1368,7 @@ function renderBoard() {
           showAlert(msgBox, 'success', 'Reply queued for the agent.');
           await loadBoardData();
         } catch (err) {
+          logDebug('board.answer', errorMessage(err), 'error');
           showAlert(msgBox, 'error', `Reply failed: ${errorMessage(err)}`);
           if (btn) btn.disabled = false;
         }
@@ -1022,6 +1386,7 @@ function renderBoard() {
           );
           await loadBoardData();
         } catch (err) {
+          logDebug('board.send', errorMessage(err), 'error');
           showAlert(msgBox, 'error', `Send failed: ${errorMessage(err)}`);
           if (btn) btn.disabled = false;
         }
@@ -1035,6 +1400,7 @@ function renderBoard() {
           showAlert(msgBox, 'success', 'Queued message updated.');
           await loadBoardData();
         } catch (err) {
+          logDebug('board.editMsg', errorMessage(err), 'error');
           showAlert(msgBox, 'error', `Edit failed: ${errorMessage(err)}`);
           if (btn) btn.disabled = false;
         }
@@ -1048,7 +1414,22 @@ function renderBoard() {
           showAlert(msgBox, 'success', 'Message cancelled.');
           await loadBoardData();
         } catch (err) {
+          logDebug('board.cancelMsg', errorMessage(err), 'error');
           showAlert(msgBox, 'error', `Cancel failed: ${errorMessage(err)}`);
+          if (btn) btn.disabled = false;
+        }
+      },
+      onEndSession: async (sessionId, btn) => {
+        try {
+          await pb.send('/api/cote/session/end', {
+            method: 'POST',
+            body: { session_id: sessionId },
+          });
+          showAlert(msgBox, 'success', 'Session ended.');
+          await loadBoardData();
+        } catch (err) {
+          logDebug('board.endSession', errorMessage(err), 'error');
+          showAlert(msgBox, 'error', `End session failed: ${errorMessage(err)}`);
           if (btn) btn.disabled = false;
         }
       },
@@ -1056,12 +1437,45 @@ function renderBoard() {
 
     for (const def of COLUMN_DEFS) {
       const list = grouped[def.key] || [];
+      const headerRightChildren = [];
+      if (def.key === 'stale' && list.length > 0) {
+        const clearStaleBtn = el('button', {
+          type: 'button',
+          className: 'btn btn--sm',
+          text: 'Clear all stale',
+          onClick: async () => {
+            clearStaleBtn.disabled = true;
+            try {
+              const body = activeFocus ? { workspace_id: activeFocus } : {};
+              const res = await pb.send('/api/cote/sessions/clear-stale', {
+                method: 'POST',
+                body,
+              });
+              showAlert(
+                msgBox,
+                'success',
+                `Cleared ${res && res.ended !== undefined ? res.ended : list.length} stale session(s).`
+              );
+              await loadBoardData();
+            } catch (err) {
+              logDebug('board.clearStale', errorMessage(err), 'error');
+              showAlert(msgBox, 'error', `Clear stale failed: ${errorMessage(err)}`);
+              clearStaleBtn.disabled = false;
+            }
+          },
+        });
+        headerRightChildren.push(clearStaleBtn);
+      }
+      headerRightChildren.push(
+        el('span', { className: 'column__count', text: String(list.length) })
+      );
+
       const header = el('div', { className: 'column__header' }, [
         el('h2', { className: 'column__title' }, [
           el('span', { className: `column__dot column__dot--${def.key}` }),
           el('span', { text: def.label }),
         ]),
-        el('span', { className: 'column__count', text: String(list.length) }),
+        el('div', { className: 'column__header-right' }, headerRightChildren),
       ]);
 
       const children = [header];
@@ -1088,6 +1502,7 @@ function renderBoard() {
   function drawIdleProjects() {
     const list = idleProjects(allProjects, enrichedSessions, {
       workspace: activeFocus || undefined,
+      query: searchQuery || undefined,
     });
     if (list.length === 0) {
       idleProjectsEl.hidden = true;
@@ -1105,7 +1520,7 @@ function renderBoard() {
     const grid = el(
       'div',
       { className: 'idle-projects__grid' },
-      list.map((p) => renderIdleProjectCard(document, p))
+      list.map((p) => renderIdleProjectCard(document, p, { onTogglePin: handleTogglePin }))
     );
     idleProjectsEl.replaceChildren(header, grid);
   }
@@ -1113,6 +1528,7 @@ function renderBoard() {
   function drawArchivedProjects() {
     const list = archivedProjects(allProjects, {
       workspace: activeFocus || undefined,
+      query: searchQuery || undefined,
     });
     if (list.length === 0) {
       archivedProjectsEl.hidden = true;
@@ -1317,6 +1733,30 @@ function renderBoard() {
         };
       });
 
+      // Update badge, title, and fire notifications for newly entered needs_you sessions
+      const allGrouped = columns(enrichedSessions, {});
+      const needsYouList = allGrouped.needs_you || [];
+      updateAppBadge(needsYouList.length);
+
+      const currentNeedsYouIds = new Set(needsYouList.map((s) => s.id).filter(Boolean));
+      if (hasLoadedOnce && isNotifyEnabled()) {
+        for (const s of needsYouList) {
+          if (s.id && !knownNeedsYouIds.has(s.id)) {
+            const proj = (s.expand && s.expand.project) || null;
+            const title = (proj && proj.title) || s.title || 'AgentCote';
+            const body = s.question || (proj && proj.status) || 'Session needs your attention.';
+            try {
+              new Notification(`Needs you: ${title}`, { body, tag: `cote-${s.id}` });
+            } catch (_) {
+              // ignore notification error
+            }
+          }
+        }
+      }
+      knownNeedsYouIds.clear();
+      for (const id of currentNeedsYouIds) knownNeedsYouIds.add(id);
+      hasLoadedOnce = true;
+
       drawSetupBanner(status);
       showAlert(msgBox, '', '');
       drawTabs();
@@ -1325,6 +1765,7 @@ function renderBoard() {
       drawArchivedProjects();
     } catch (err) {
       if (disposed) return;
+      logDebug('board.load', errorMessage(err), 'error');
       if (err && err.status === 401) {
         pb.authStore.clear();
         window.location.hash = '#/login';
@@ -1334,8 +1775,9 @@ function renderBoard() {
     }
   }
 
-  function scheduleRefresh() {
+  function scheduleRefresh(source = 'sse') {
     if (disposed) return;
+    logDebug('sse.event', `Refresh triggered (${source})`, 'info');
     if (refreshTimer) clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => {
       refreshTimer = null;
@@ -1343,16 +1785,44 @@ function renderBoard() {
     }, 200);
   }
 
+  const notifyBtn = el('button', {
+    type: 'button',
+    className: 'btn btn--sm',
+    text: isNotifyEnabled() ? 'Alerts: On' : 'Alerts: Off',
+    onClick: async () => {
+      if (typeof Notification === 'undefined') {
+        showAlert(msgBox, 'error', 'Browser notifications are not supported on this device.');
+        return;
+      }
+      if (isNotifyEnabled()) {
+        localStorage.setItem(NOTIFY_KEY, '0');
+        notifyBtn.textContent = 'Alerts: Off';
+        return;
+      }
+      let perm = Notification.permission;
+      if (perm === 'default') {
+        perm = await Notification.requestPermission().catch(() => 'denied');
+      }
+      if (perm === 'granted') {
+        localStorage.setItem(NOTIFY_KEY, '1');
+        notifyBtn.textContent = 'Alerts: On';
+        showAlert(msgBox, 'success', 'Browser alerts enabled for sessions entering "Needs you".');
+      } else {
+        showAlert(msgBox, 'error', 'Notification permission was denied in browser settings.');
+      }
+    },
+  });
+
   const refreshBtn = el('button', {
     type: 'button',
-    className: 'btn',
+    className: 'btn btn--sm',
     text: 'Refresh',
     onClick: () => loadBoardData(),
   });
 
   const header = el('div', { className: 'page-header' }, [
     el('h1', { className: 'page-title', text: 'Sessions' }),
-    refreshBtn,
+    el('div', { className: 'actions' }, [sseStatusEl, notifyBtn, refreshBtn]),
   ]);
 
   appEl.replaceChildren(
@@ -1361,21 +1831,52 @@ function renderBoard() {
     installBannerBox,
     msgBox,
     tabsEl,
+    toolbarEl,
     boardEl,
     idleProjectsEl,
     archivedProjectsEl
   );
+  drawHarnessFilters();
   drawInstallBanner();
   pwaListeners.add(drawInstallBanner);
   loadBoardData();
 
-  pb.collection('sessions').subscribe('*', scheduleRefresh).catch(() => {});
-  pb.collection('requests').subscribe('*', scheduleRefresh).catch(() => {});
-  pb.collection('projects').subscribe('*', scheduleRefresh).catch(() => {});
-  pb.collection('messages').subscribe('*', scheduleRefresh).catch(() => {});
+  const onOnline = () => {
+    logDebug('sse', 'Browser online — reconnecting', 'info');
+    setSseState('live');
+    scheduleRefresh('online');
+  };
+  const onOffline = () => {
+    logDebug('sse', 'Browser offline', 'warn');
+    setSseState('reconnecting');
+  };
+  window.addEventListener('online', onOnline);
+  window.addEventListener('offline', onOffline);
+
+  Promise.all([
+    pb.collection('sessions').subscribe('*', () => scheduleRefresh('sessions')),
+    pb.collection('requests').subscribe('*', () => scheduleRefresh('requests')),
+    pb.collection('projects').subscribe('*', () => scheduleRefresh('projects')),
+    pb.collection('messages').subscribe('*', () => scheduleRefresh('messages')),
+  ])
+    .then(() => {
+      if (!disposed) {
+        setSseState('live');
+        logDebug('sse', 'Subscribed to realtime collections', 'info');
+      }
+    })
+    .catch((err) => {
+      if (!disposed) {
+        setSseState('reconnecting');
+        logDebug('sse', `Subscribe error: ${errorMessage(err)}`, 'error');
+      }
+    });
 
   return () => {
     disposed = true;
+    currentSseState = 'idle';
+    window.removeEventListener('online', onOnline);
+    window.removeEventListener('offline', onOffline);
     pwaListeners.delete(drawInstallBanner);
     if (refreshTimer) clearTimeout(refreshTimer);
     pb.collection('sessions').unsubscribe('*').catch(() => {});
@@ -1960,6 +2461,236 @@ function renderDoctor() {
     }
   }
 
+  const debugHost = el('div');
+  const debugMsgBox = el('div');
+  let serverDebugData = null;
+
+  function buildClientInfo() {
+    return {
+      standalone_pwa: isStandalonePWA(),
+      install_mode: currentInstallMode(),
+      service_worker_active: Boolean(
+        'serviceWorker' in navigator && navigator.serviceWorker.controller
+      ),
+      online: navigator.onLine !== false,
+      theme: getSavedTheme(),
+      debug_enabled: isDebugEnabled(),
+      notifications:
+        typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
+      sse_state: currentSseState,
+      route: window.location.hash || '#/',
+    };
+  }
+
+  function renderDebugPanel() {
+    const enabled = isDebugEnabled();
+    const toggleBtn = el('button', {
+      type: 'button',
+      className: `btn ${enabled ? 'btn--danger' : 'btn--primary'}`,
+      text: enabled ? 'Turn Debugging Mode Off' : 'Turn Debugging Mode On',
+      onClick: () => {
+        const next = !isDebugEnabled();
+        localStorage.setItem(DEBUG_KEY, next ? '1' : '0');
+        syncDebugPill();
+        logDebug('debug', `Debugging mode ${next ? 'enabled' : 'disabled'}`, 'info');
+        if (next) {
+          loadDebugData();
+        } else {
+          serverDebugData = null;
+          renderDebugPanel();
+        }
+      },
+    });
+
+    const header = el('div', { className: 'page-header' }, [
+      el('div', {}, [
+        el('h2', { className: 'page-title', text: 'Debugging Mode' }),
+        el('p', {
+          className: 'page-subtitle',
+          text: 'Inspect live server queue counts, recent sessions/messages, client SSE/error logs, and copy a redacted diagnostic report.',
+        }),
+      ]),
+      el('div', { className: 'actions' }, [
+        el('span', {
+          className: `badge ${enabled ? 'badge--revoked' : ''}`,
+          text: enabled ? 'DEBUG ON' : 'OFF',
+        }),
+        toggleBtn,
+      ]),
+    ]);
+
+    const bodyChildren = [header, debugMsgBox];
+
+    if (enabled) {
+      const clientInfo = buildClientInfo();
+      const refreshDebugBtn = el('button', {
+        type: 'button',
+        className: 'btn btn--sm',
+        text: 'Refresh diagnostics',
+        onClick: () => loadDebugData(),
+      });
+      const copyReportBtn = el('button', {
+        type: 'button',
+        className: 'btn btn--primary btn--sm',
+        text: 'Copy redacted diagnostic report',
+        onClick: async () => {
+          const report = formatDebugReport({
+            serverDebug: serverDebugData,
+            clientInfo,
+            logs: debugLogs,
+          });
+          try {
+            await copyTextToClipboard(report);
+            copyReportBtn.textContent = 'Copied report';
+            setTimeout(() => {
+              copyReportBtn.textContent = 'Copy redacted diagnostic report';
+            }, 1500);
+          } catch (_) {
+            showAlert(debugMsgBox, 'error', 'Could not copy diagnostic report.');
+          }
+        },
+      });
+      const clearLogsBtn = el('button', {
+        type: 'button',
+        className: 'btn btn--sm',
+        text: 'Clear client logs',
+        onClick: () => {
+          debugLogs.length = 0;
+          renderDebugPanel();
+        },
+      });
+
+      bodyChildren.push(
+        el('div', { className: 'actions', style: { marginBottom: '14px' } }, [
+          refreshDebugBtn,
+          copyReportBtn,
+          clearLogsBtn,
+        ])
+      );
+
+      if (serverDebugData) {
+        const qc = serverDebugData.queue_counts || {};
+        bodyChildren.push(
+          el('div', { className: 'stat-grid' }, [
+            el('div', { className: 'stat-card' }, [
+              el('span', {
+                className: 'stat-card__value stat-card__value--small',
+                text: String(serverDebugData.server_version || 'unknown'),
+              }),
+              el('span', { className: 'stat-card__label', text: 'Server Version' }),
+            ]),
+            el('div', { className: 'stat-card' }, [
+              el('span', {
+                className: 'stat-card__value stat-card__value--small',
+                text: String(serverDebugData.mfa_mode || 'unknown'),
+              }),
+              el('span', { className: 'stat-card__label', text: 'MFA Mode' }),
+            ]),
+            el('div', { className: 'stat-card' }, [
+              el('span', { className: 'stat-card__value', text: String(qc.queued ?? 0) }),
+              el('span', { className: 'stat-card__label', text: 'Queued Messages' }),
+            ]),
+            el('div', { className: 'stat-card' }, [
+              el('span', { className: 'stat-card__value', text: String(qc.leased ?? 0) }),
+              el('span', { className: 'stat-card__label', text: 'Leased Messages' }),
+            ]),
+            el('div', { className: 'stat-card' }, [
+              el('span', { className: 'stat-card__value', text: String(qc.ambiguous ?? 0) }),
+              el('span', { className: 'stat-card__label', text: 'Ambiguous Messages' }),
+            ]),
+          ])
+        );
+
+        const serverSummary = {
+          now: serverDebugData.now,
+          stale_threshold_min: serverDebugData.stale_threshold_min,
+          nodes: serverDebugData.nodes || [],
+          recent_sessions: serverDebugData.recent_sessions || [],
+          recent_messages: serverDebugData.recent_messages || [],
+        };
+        bodyChildren.push(
+          el('div', { className: 'guide-step' }, [
+            el('div', {
+              className: 'guide-step__title',
+              text: 'Server snapshot (nodes, recent sessions, recent messages)',
+            }),
+            el('pre', {
+              className: 'debug-pre',
+              text: redactDebugText(JSON.stringify(serverSummary, null, 2)),
+            }),
+          ])
+        );
+      } else {
+        bodyChildren.push(
+          el('p', { className: 'field__hint', text: 'Loading server debug snapshot…' })
+        );
+      }
+
+      bodyChildren.push(
+        el('div', { className: 'guide-step', style: { marginTop: '14px' } }, [
+          el('div', { className: 'guide-step__title', text: 'Client & PWA status' }),
+          el('pre', {
+            className: 'debug-pre',
+            text: JSON.stringify(clientInfo, null, 2),
+          }),
+        ])
+      );
+
+      const logItems =
+        debugLogs.length === 0
+          ? [el('li', { className: 'field__hint', text: 'No client log entries yet.' })]
+          : debugLogs
+              .slice()
+              .reverse()
+              .map((entry) =>
+                el('li', {
+                  className: `debug-log-item${entry.level === 'error' ? ' debug-log-item--error' : ''}`,
+                  text: `[${entry.ts}] [${entry.level}] ${entry.source}: ${entry.message}`,
+                })
+              );
+
+      bodyChildren.push(
+        el('div', { className: 'guide-step', style: { marginTop: '14px' } }, [
+          el('div', {
+            className: 'guide-step__title',
+            text: `Client ring buffer (${debugLogs.length} / ${DEBUG_LOG_MAX})`,
+          }),
+          el('ul', { className: 'debug-log-list' }, logItems),
+        ])
+      );
+
+      bodyChildren.push(
+        el('div', { className: 'guide-steps', style: { marginTop: '16px' } }, [
+          el('div', { className: 'guide-step' }, [
+            el('div', { className: 'guide-step__title', text: 'CLI debug commands' }),
+            createCommandBlock('cote debug on'),
+            createCommandBlock('cote debug tail'),
+            createCommandBlock('cote hook-test'),
+            createCommandBlock('cote doctor --smoke --json'),
+          ]),
+        ])
+      );
+    }
+
+    debugHost.replaceChildren(el('section', { className: 'panel panel--wide' }, bodyChildren));
+  }
+
+  async function loadDebugData() {
+    if (!isDebugEnabled()) {
+      renderDebugPanel();
+      return;
+    }
+    renderDebugPanel();
+    try {
+      serverDebugData = await pb.send('/api/cote/debug', { method: 'GET' });
+      showAlert(debugMsgBox, '', '');
+      renderDebugPanel();
+    } catch (err) {
+      logDebug('doctor.debug', errorMessage(err), 'error');
+      showAlert(debugMsgBox, 'error', `Failed to load server debug data: ${errorMessage(err)}`);
+    }
+  }
+
   const panel = el('section', { className: 'panel panel--wide' }, [
     el('div', { className: 'page-header' }, [
       el('div', {}, [
@@ -1983,8 +2714,100 @@ function renderDoctor() {
     ]),
   ]);
 
-  appEl.replaceChildren(panel);
+  appEl.replaceChildren(panel, debugHost);
   loadStatus();
+  if (isDebugEnabled()) {
+    loadDebugData();
+  } else {
+    renderDebugPanel();
+  }
+}
+
+function renderHelp() {
+  const listHost = el('div', { className: 'faq-list' });
+  let query = '';
+
+  const searchInput = el('input', {
+    className: 'input',
+    type: 'search',
+    placeholder: 'Search FAQ (e.g. queued, QR, iPhone, hooks, cloud, debug)…',
+    'aria-label': 'Search FAQ and help',
+  });
+
+  function drawFaq() {
+    const matches = filterFaqItems(FAQ_ITEMS, query);
+    if (matches.length === 0) {
+      listHost.replaceChildren(
+        el('p', { className: 'field__hint', text: 'No matching help articles found.' })
+      );
+      return;
+    }
+
+    const items = matches.map((item, idx) => {
+      const bodyChildren = [
+        el('p', { className: 'faq-item__answer', text: item.answer }),
+      ];
+
+      if (Array.isArray(item.commands) && item.commands.length > 0) {
+        for (const cmd of item.commands) {
+          bodyChildren.push(createCommandBlock(cmd));
+        }
+      }
+
+      if (Array.isArray(item.links) && item.links.length > 0) {
+        const linkEls = item.links
+          .filter((l) => l && typeof l.route === 'string' && l.route.startsWith('#/'))
+          .map((l) =>
+            el('a', {
+              className: 'btn btn--sm',
+              href: l.route,
+              text: l.label || l.route,
+            })
+          );
+        if (linkEls.length > 0) {
+          bodyChildren.push(el('div', { className: 'actions' }, linkEls));
+        }
+      }
+
+      const details = el(
+        'details',
+        { className: 'faq-item', open: query.trim() !== '' || idx === 0 ? 'open' : undefined },
+        [
+          el('summary', { className: 'faq-item__summary' }, [
+            el('span', { className: 'badge', text: item.category || 'Help' }),
+            el('span', { text: item.question }),
+          ]),
+          el('div', { className: 'faq-item__body' }, bodyChildren),
+        ]
+      );
+      return details;
+    });
+
+    listHost.replaceChildren(...items);
+  }
+
+  searchInput.addEventListener('input', () => {
+    query = searchInput.value;
+    drawFaq();
+  });
+
+  const panel = el('section', { className: 'panel panel--wide' }, [
+    el('div', { className: 'page-header' }, [
+      el('div', {}, [
+        el('h1', { className: 'page-title', text: 'Help & FAQ' }),
+        el('p', {
+          className: 'page-subtitle',
+          text: 'Quick answers for steering, mobile QR login, harness hooks, cloud nodes, and debugging.',
+        }),
+      ]),
+      el('a', { className: 'btn btn--sm', href: '#/doctor', text: 'Status & Doctor' }),
+    ]),
+    searchInput,
+    listHost,
+  ]);
+
+  appEl.replaceChildren(panel);
+  drawFaq();
 }
 
 function renderProject(projectId) {
@@ -2023,17 +2846,62 @@ function renderProject(projectId) {
       badges.push(el('span', { className: 'badge badge--revoked', text: 'archived' }));
     }
 
+    const projTags = sanitizeTags(proj.tags);
+    const projLinks = sanitizeLinks(proj.links);
+    const pinBtn = el('button', {
+      type: 'button',
+      className: `btn btn--sm${proj.pinned ? ' btn--primary' : ''}`,
+      text: proj.pinned ? '★ Pinned' : '☆ Pin',
+      onClick: async () => {
+        pinBtn.disabled = true;
+        try {
+          const updated = await pb.collection('projects').update(proj.id, {
+            pinned: !proj.pinned,
+          });
+          renderOverview({ ...proj, ...updated }, ws);
+        } catch (err) {
+          showAlert(msgBox, 'error', `Pin failed: ${errorMessage(err)}`);
+          pinBtn.disabled = false;
+        }
+      },
+    });
+
     const overviewChildren = [
       el('div', { className: 'project-overview__top' }, [
         el('div', { className: 'project-overview__title-row' }, [
           el('h1', { className: 'page-title', text: proj.title || 'Untitled project' }),
           ...badges,
         ]),
-        el('a', { className: 'btn btn--sm', href: '#/', text: 'Back to board' }),
+        el('div', { className: 'actions' }, [
+          pinBtn,
+          el('a', { className: 'btn btn--sm', href: '#/', text: 'Back to board' }),
+        ]),
       ]),
       proj.key ? el('div', { className: 'project-overview__key', text: proj.key }) : null,
       proj.goal ? el('p', { className: 'project-overview__goal', text: proj.goal }) : null,
       proj.status ? el('p', { className: 'project-overview__status', text: proj.status }) : null,
+      projTags.length > 0
+        ? el(
+            'div',
+            { className: 'card__tags', style: { marginTop: '10px' } },
+            projTags.map((t) => el('span', { className: 'tag-chip', text: `#${t}` }))
+          )
+        : null,
+      projLinks.length > 0
+        ? el(
+            'div',
+            { className: 'card__links', style: { marginTop: '10px' } },
+            projLinks.map((lnk) =>
+              el('a', {
+                className: 'link-chip',
+                href: lnk.url,
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                text: `${lnk.label} ↗`,
+              })
+            )
+          )
+        : null,
     ];
 
     overviewHost.replaceChildren(
@@ -2425,6 +3293,64 @@ function renderProject(projectId) {
         value: proj.status_interval_min ? String(proj.status_interval_min) : '',
       });
 
+      const tagsInput = el('input', {
+        className: 'input',
+        type: 'text',
+        placeholder: 'e.g. backend, urgent, ml',
+        value: sanitizeTags(proj.tags).join(', '),
+      });
+
+      let linkRows = sanitizeLinks(proj.links).map((l) => ({ label: l.label, url: l.url }));
+      const linksListHost = el('div', { className: 'form', style: { gap: '8px' } });
+
+      function drawLinkEditor() {
+        const rows = linkRows.map((item, idx) => {
+          const lblInput = el('input', {
+            className: 'input input--sm',
+            type: 'text',
+            placeholder: 'Label (e.g. GitHub, Staging)',
+            value: item.label,
+            'aria-label': 'Link label',
+          });
+          lblInput.addEventListener('input', () => {
+            linkRows[idx].label = lblInput.value;
+          });
+          const urlInput = el('input', {
+            className: 'input input--sm',
+            type: 'url',
+            placeholder: 'https://…',
+            value: item.url,
+            'aria-label': 'Link URL',
+          });
+          urlInput.addEventListener('input', () => {
+            linkRows[idx].url = urlInput.value;
+          });
+          const removeBtn = el('button', {
+            type: 'button',
+            className: 'btn btn--sm btn--danger',
+            text: 'Remove',
+            onClick: () => {
+              linkRows.splice(idx, 1);
+              drawLinkEditor();
+            },
+          });
+          return el('div', { className: 'link-editor-row' }, [lblInput, urlInput, removeBtn]);
+        });
+        linksListHost.replaceChildren(...rows);
+      }
+      drawLinkEditor();
+
+      const addLinkBtn = el('button', {
+        type: 'button',
+        className: 'btn btn--sm',
+        text: '+ Add link',
+        onClick: () => {
+          if (linkRows.length >= 12) return;
+          linkRows.push({ label: '', url: '' });
+          drawLinkEditor();
+        },
+      });
+
       const saveBtn = el('button', {
         type: 'submit',
         className: 'btn btn--primary',
@@ -2520,12 +3446,30 @@ function renderProject(projectId) {
             saveBtn.disabled = true;
             showAlert(msgBox, 'info', 'Saving…');
             const rawInterval = intervalInput.value.trim();
+            const cleanedLinks = [];
+            for (const row of linkRows) {
+              const u = String(row.url || '').trim();
+              const l = String(row.label || '').trim();
+              if (!u && !l) continue;
+              if (!isSafeHttpUrl(u)) {
+                showAlert(
+                  msgBox,
+                  'error',
+                  `Invalid link URL "${u}". Only http:// and https:// URLs are allowed.`
+                );
+                saveBtn.disabled = false;
+                return;
+              }
+              cleanedLinks.push({ label: l || new URL(u).hostname, url: u });
+            }
             const payload = {
               title: titleInput.value.trim(),
               goal: goalInput.value,
               status: statusInput.value,
               env: envSelect.value,
               status_interval_min: rawInterval === '' ? null : Number(rawInterval),
+              tags: sanitizeTags(tagsInput.value),
+              links: cleanedLinks,
             };
             try {
               const updated = await pb.collection('projects').update(proj.id, payload);
@@ -2565,6 +3509,15 @@ function renderProject(projectId) {
           el('label', { className: 'field' }, [
             el('span', { className: 'field__label', text: 'Status interval (minutes, 5–60)' }),
             intervalInput,
+          ]),
+          el('label', { className: 'field' }, [
+            el('span', { className: 'field__label', text: 'Tags (comma-separated)' }),
+            tagsInput,
+          ]),
+          el('div', { className: 'field' }, [
+            el('span', { className: 'field__label', text: 'Project links (http:// or https://)' }),
+            linksListHost,
+            el('div', { className: 'actions' }, [addLinkBtn]),
           ]),
           el('div', { className: 'actions' }, [
             saveBtn,
@@ -2621,6 +3574,19 @@ function renderNodes() {
       const groups = groupNodes(nodes, wsById);
       const items = groups.map((group) =>
         renderNodeGroup(document, group, {
+          onRenameNode: async (n, newLabel, btn) => {
+            try {
+              await pb.send('/api/cote/node/update', {
+                method: 'POST',
+                body: { node_id: n.id, label: newLabel },
+              });
+              showAlert(msgBox, 'success', newLabel ? `Renamed node to "${newLabel}".` : 'Cleared node label.');
+              loadNodes();
+            } catch (err) {
+              showAlert(msgBox, 'error', `Rename failed: ${errorMessage(err)}`);
+              btn.disabled = false;
+            }
+          },
           onRevokeNode: async (n, g, btn) => {
             btn.disabled = true;
             try {
@@ -2665,10 +3631,32 @@ function renderNodes() {
     }
   }
 
+  const pruneBtn = el('button', {
+    type: 'button',
+    className: 'btn',
+    text: 'Prune revoked',
+    onClick: async () => {
+      pruneBtn.disabled = true;
+      try {
+        const res = await pb.send('/api/cote/nodes/prune-revoked', { method: 'POST', body: {} });
+        const count = res && res.pruned !== undefined ? res.pruned : 0;
+        showAlert(msgBox, 'success', `Pruned ${count} revoked node(s).`);
+        loadNodes();
+      } catch (err) {
+        showAlert(msgBox, 'error', `Prune failed: ${errorMessage(err)}`);
+      } finally {
+        pruneBtn.disabled = false;
+      }
+    },
+  });
+
   const panel = el('section', { className: 'panel panel--wide' }, [
     el('div', { className: 'page-header' }, [
       el('h1', { className: 'page-title', text: 'Enrolled nodes' }),
-      el('a', { className: 'btn btn--primary', href: '#/enroll', text: 'Enroll node' }),
+      el('div', { className: 'actions' }, [
+        pruneBtn,
+        el('a', { className: 'btn btn--primary', href: '#/enroll', text: 'Enroll node' }),
+      ]),
     ]),
     msgBox,
     listEl,
@@ -2771,6 +3759,97 @@ function renderWorkspaces() {
           text: 'Save',
         });
 
+        const deleteConfirmBox = el('div', {
+          className: 'danger-confirm',
+          hidden: true,
+          style: { width: '100%' },
+        });
+        const deleteToggleBtn = el('button', {
+          type: 'button',
+          className: 'btn btn--danger',
+          text: 'Delete',
+          onClick: () => {
+            deleteConfirmBox.hidden = !deleteConfirmBox.hidden;
+          },
+        });
+
+        const confirmNameInput = el('input', {
+          className: 'input input--sm',
+          type: 'text',
+          placeholder: `Type "${ws.name}" to confirm`,
+          'aria-label': `Confirm workspace name ${ws.name}`,
+          style: { flex: '1 1 180px' },
+        });
+        const forceCheckbox = el('input', { type: 'checkbox' });
+        const forceWrap = el(
+          'label',
+          { className: 'actions', style: { fontSize: '13px', gap: '6px' }, hidden: true },
+          [forceCheckbox, el('span', { text: 'Force delete with active projects' })]
+        );
+        const confirmDeleteBtn = el('button', {
+          type: 'button',
+          className: 'btn btn--sm btn--danger',
+          text: 'Confirm delete',
+          onClick: async () => {
+            const typed = confirmNameInput.value.trim();
+            if (typed !== ws.name) {
+              showAlert(msgBox, 'error', `Type "${ws.name}" exactly to confirm deletion.`);
+              return;
+            }
+            confirmDeleteBtn.disabled = true;
+            try {
+              await pb.send('/api/cote/workspace/delete', {
+                method: 'POST',
+                body: {
+                  workspace_id: ws.id,
+                  confirm_name: typed,
+                  force: Boolean(forceCheckbox.checked),
+                },
+              });
+              showAlert(msgBox, 'success', `Deleted workspace "${ws.name}".`);
+              loadWorkspaces();
+            } catch (err) {
+              const msg = errorMessage(err);
+              if (
+                (err && err.status === 409) ||
+                msg.includes('workspace_has_active_projects')
+              ) {
+                forceWrap.hidden = false;
+                showAlert(
+                  msgBox,
+                  'error',
+                  `Workspace "${ws.name}" still has active projects. Check "Force delete with active projects" to confirm.`
+                );
+              } else {
+                showAlert(msgBox, 'error', `Delete failed: ${msg}`);
+              }
+              confirmDeleteBtn.disabled = false;
+            }
+          },
+        });
+        const cancelDeleteBtn = el('button', {
+          type: 'button',
+          className: 'btn btn--sm',
+          text: 'Cancel',
+          onClick: () => {
+            deleteConfirmBox.hidden = true;
+            confirmNameInput.value = '';
+            forceCheckbox.checked = false;
+            forceWrap.hidden = true;
+          },
+        });
+
+        deleteConfirmBox.replaceChildren(
+          el('span', {
+            className: 'danger-confirm__text',
+            text: `Delete workspace "${ws.name}"?`,
+          }),
+          confirmNameInput,
+          forceWrap,
+          confirmDeleteBtn,
+          cancelDeleteBtn
+        );
+
         const form = el(
           'form',
           {
@@ -2792,10 +3871,10 @@ function renderWorkspaces() {
               }
             },
           },
-          [nameInput, colorInput, intervalInput, saveBtn]
+          [nameInput, colorInput, intervalInput, saveBtn, deleteToggleBtn]
         );
 
-        return el('div', { className: 'list-item' }, [form]);
+        return el('div', { className: 'list-item' }, [form, deleteConfirmBox]);
       });
 
       listEl.replaceChildren(...items);
@@ -2821,11 +3900,30 @@ function renderWorkspaces() {
 function renderAccount() {
   const pageMsg = el('div');
   const summaryHost = el('div');
+  const qrLoginHost = el('div');
+  const prefsHost = el('div');
+  const webhooksHost = el('div');
   const passwordHost = el('div');
   const totpHost = el('div');
   const recoveryHost = el('div');
+  const opsHost = el('div');
+  const pwaHost = el('div');
 
   let accountData = null;
+  let disposed = false;
+  let qrCountdownTimer = null;
+  let qrPollTimer = null;
+
+  function stopQrTimers() {
+    if (qrCountdownTimer) {
+      clearInterval(qrCountdownTimer);
+      qrCountdownTimer = null;
+    }
+    if (qrPollTimer) {
+      clearInterval(qrPollTimer);
+      qrPollTimer = null;
+    }
+  }
 
   async function authedPost(url, body) {
     const res = await fetch(url, {
@@ -2838,6 +3936,655 @@ function renderAccount() {
     });
     const data = await res.json().catch(() => ({}));
     return { res, data };
+  }
+
+  function drawQrLoginCard() {
+    const msgBox = el('div');
+    const activeHost = el('div');
+
+    const generateBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--primary',
+      text: 'Generate 90-second login QR',
+      onClick: async () => {
+        generateBtn.disabled = true;
+        stopQrTimers();
+        showAlert(msgBox, 'info', 'Generating one-time login QR…');
+        try {
+          const { res, data } = await authedPost('/api/cote/auth/qr/create', {});
+          if (!res.ok) {
+            showAlert(msgBox, 'error', `Could not generate QR: ${data.error || res.status}`);
+            generateBtn.disabled = false;
+            return;
+          }
+          if (disposed) return;
+          showAlert(msgBox, '', '');
+          renderActiveQr(data);
+        } catch (err) {
+          showAlert(msgBox, 'error', errorMessage(err, 'Could not generate QR'));
+        } finally {
+          generateBtn.disabled = false;
+        }
+      },
+    });
+
+    function clearActiveQr() {
+      stopQrTimers();
+      activeHost.replaceChildren();
+    }
+
+    function renderActiveQr(qrData) {
+      stopQrTimers();
+      const qrId = String(qrData.id || '');
+      const codeText = String(qrData.code || '');
+      const expiresMs = qrData.expires_at
+        ? Date.parse(qrData.expires_at)
+        : Date.now() + Number(qrData.ttl_sec || 90) * 1000;
+
+      const countdownBadge = el('span', { className: 'badge badge--warn qr-countdown' });
+      function updateCountdown() {
+        const secs = Math.max(0, Math.ceil((expiresMs - Date.now()) / 1000));
+        countdownBadge.textContent = secs > 0 ? `Expires in ${secs}s` : 'Expired';
+        if (secs <= 0) {
+          clearActiveQr();
+          showAlert(msgBox, 'info', 'QR login code expired. Generate a new one to try again.');
+        }
+      }
+      updateCountdown();
+      qrCountdownTimer = setInterval(updateCountdown, 1000);
+
+      const revokeBtn = el('button', {
+        type: 'button',
+        className: 'btn btn--danger btn--sm',
+        text: 'Revoke QR',
+        onClick: async () => {
+          revokeBtn.disabled = true;
+          try {
+            await authedPost('/api/cote/auth/qr/revoke', { id: qrId });
+            clearActiveQr();
+            showAlert(msgBox, 'info', 'QR login code revoked.');
+          } catch (err) {
+            showAlert(msgBox, 'error', `Revoke failed: ${errorMessage(err)}`);
+            revokeBtn.disabled = false;
+          }
+        },
+      });
+
+      const qrChildren = [countdownBadge];
+      if (qrData.qr_svg_data_url) {
+        qrChildren.push(
+          el('img', {
+            className: 'qr-img',
+            src: qrData.qr_svg_data_url,
+            alt: 'Mobile login QR code',
+            width: '220',
+            height: '220',
+          })
+        );
+      }
+      qrChildren.push(revokeBtn);
+
+      activeHost.replaceChildren(
+        el('div', { className: 'form', style: { marginTop: '14px' } }, [
+          el('div', { className: 'qr-box' }, qrChildren),
+          codeText
+            ? el('div', { className: 'field' }, [
+                el('span', {
+                  className: 'field__label',
+                  text: '8-character code (for installed iPhone/iPad Home Screen PWA)',
+                }),
+                createCommandBlock(codeText),
+                el('span', {
+                  className: 'field__hint',
+                  text: 'Tip: Scanning with the iOS Camera opens Safari. If you already installed AgentCote to your iPhone/iPad Home Screen, open the installed app, tap "Sign in from PC (QR / code)", and enter this 8-character code instead.',
+                }),
+              ])
+            : null,
+        ])
+      );
+
+      if (qrId) {
+        qrPollTimer = setInterval(async () => {
+          if (disposed) {
+            stopQrTimers();
+            return;
+          }
+          try {
+            const res = await fetch(
+              `/api/cote/auth/qr/status?id=${encodeURIComponent(qrId)}`,
+              {
+                method: 'GET',
+                headers: { Authorization: `Bearer ${pb.authStore.token}` },
+              }
+            );
+            if (!res.ok) return;
+            const st = await res.json().catch(() => ({}));
+            if (st.status === 'used') {
+              clearActiveQr();
+              showAlert(msgBox, 'success', 'Mobile device signed in.');
+            } else if (st.status === 'expired') {
+              clearActiveQr();
+              showAlert(msgBox, 'info', 'QR login code expired.');
+            } else if (st.status === 'revoked') {
+              clearActiveQr();
+              showAlert(msgBox, 'info', 'QR login code revoked.');
+            }
+          } catch (_) {
+            // transient poll error; keep trying until expiry
+          }
+        }, 2000);
+      }
+    }
+
+    qrLoginHost.replaceChildren(
+      el('section', { className: 'panel panel--wide' }, [
+        el('h2', { className: 'page-title', text: 'Sign in on mobile (QR code)' }),
+        el('p', {
+          className: 'page-subtitle',
+          text: 'Generate a single-use 90-second QR code or 8-character code to sign in on your phone or tablet without typing your password or MFA.',
+        }),
+        msgBox,
+        el('div', { className: 'actions' }, [generateBtn]),
+        activeHost,
+      ])
+    );
+  }
+
+  function drawPreferencesCard() {
+    const msgBox = el('div');
+    const curTheme = getSavedTheme();
+    const themeBtns = [
+      { id: 'system', label: 'System' },
+      { id: 'light', label: 'Light' },
+      { id: 'dark', label: 'Dark' },
+    ].map((t) =>
+      el('button', {
+        type: 'button',
+        className: `tab ${curTheme === t.id ? 'tab--active' : ''}`,
+        'aria-pressed': curTheme === t.id ? 'true' : 'false',
+        text: t.label,
+        onClick: () => {
+          applyTheme(t.id);
+          drawPreferencesCard();
+        },
+      })
+    );
+
+    const notifyEnabled = isNotifyEnabled();
+    const notifyBtn = el('button', {
+      type: 'button',
+      className: `btn ${notifyEnabled ? 'btn--primary' : ''}`,
+      text: notifyEnabled ? 'Browser notifications: On' : 'Enable browser notifications',
+      onClick: async () => {
+        if (typeof Notification === 'undefined') {
+          showAlert(msgBox, 'error', 'Browser notifications are not supported on this device.');
+          return;
+        }
+        if (isNotifyEnabled()) {
+          localStorage.setItem(NOTIFY_KEY, '0');
+          drawPreferencesCard();
+          return;
+        }
+        let perm = Notification.permission;
+        if (perm === 'default') {
+          perm = await Notification.requestPermission().catch(() => 'denied');
+        }
+        if (perm === 'granted') {
+          localStorage.setItem(NOTIFY_KEY, '1');
+          showAlert(msgBox, 'success', 'Browser notifications enabled for "Needs you" sessions.');
+          drawPreferencesCard();
+        } else {
+          showAlert(msgBox, 'error', 'Notification permission was denied in browser settings.');
+        }
+      },
+    });
+
+    const promptsInput = el('textarea', {
+      className: 'textarea',
+      rows: '3',
+      value: getQuickPrompts().join('\n'),
+      placeholder: DEFAULT_QUICK_PROMPTS.join('\n'),
+      'aria-label': 'Quick-steer prompts (one per line)',
+    });
+    const savePromptsBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--sm btn--primary',
+      text: 'Save quick-steer chips',
+      onClick: () => {
+        const list = promptsInput.value
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const saved = saveQuickPrompts(list);
+        promptsInput.value = saved.join('\n');
+        showAlert(msgBox, 'success', 'Quick-steer chips saved.');
+      },
+    });
+    const resetPromptsBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--sm',
+      text: 'Reset defaults',
+      onClick: () => {
+        localStorage.removeItem(QUICK_PROMPTS_KEY);
+        promptsInput.value = DEFAULT_QUICK_PROMPTS.join('\n');
+        showAlert(msgBox, 'info', 'Quick-steer chips reset to defaults.');
+      },
+    });
+
+    prefsHost.replaceChildren(
+      el('section', { className: 'panel panel--wide' }, [
+        el('h2', { className: 'page-title', text: 'Appearance, Notifications & Quick-Steer' }),
+        msgBox,
+        el('div', { className: 'form' }, [
+          el('div', { className: 'field' }, [
+            el('span', { className: 'field__label', text: 'Color theme' }),
+            el('div', { className: 'actions' }, themeBtns),
+          ]),
+          el('div', { className: 'field' }, [
+            el('span', { className: 'field__label', text: 'Browser notifications' }),
+            el('span', {
+              className: 'field__hint',
+              text: 'Receive a desktop/browser alert when a session newly enters "Needs you".',
+            }),
+            el('div', { className: 'actions' }, [notifyBtn]),
+          ]),
+          el('label', { className: 'field' }, [
+            el('span', { className: 'field__label', text: 'Quick-steer chips (one per line)' }),
+            promptsInput,
+            el('div', { className: 'actions' }, [savePromptsBtn, resetPromptsBtn]),
+          ]),
+        ]),
+      ])
+    );
+  }
+
+  function drawWebhooksCard() {
+    const msgBox = el('div');
+    const listHost = el('div', { className: 'list' });
+    let workspacesList = [];
+
+    const nameInput = el('input', {
+      className: 'input',
+      type: 'text',
+      required: true,
+      placeholder: 'e.g. Personal ntfy or Team Slack',
+    });
+    const kindSelect = el('select', { className: 'select' }, [
+      el('option', { value: 'generic', text: 'Generic JSON webhook' }),
+      el('option', { value: 'slack', text: 'Slack incoming webhook' }),
+      el('option', { value: 'discord', text: 'Discord webhook' }),
+      el('option', { value: 'ntfy', text: 'ntfy.sh topic URL' }),
+    ]);
+    const wsSelect = el('select', { className: 'select' }, [
+      el('option', { value: '', text: 'All workspaces' }),
+    ]);
+    const urlInput = el('input', {
+      className: 'input',
+      type: 'url',
+      required: true,
+      placeholder: 'https://hooks.slack.com/services/…',
+    });
+    const evNeedsYou = el('input', { type: 'checkbox', checked: true });
+    const evStale = el('input', { type: 'checkbox', checked: false });
+    const evError = el('input', { type: 'checkbox', checked: true });
+    const addBtn = el('button', {
+      type: 'submit',
+      className: 'btn btn--primary',
+      text: 'Add webhook',
+    });
+
+    async function loadWebhooks() {
+      try {
+        const [hooks, wsList] = await Promise.all([
+          pb.collection('alert_webhooks').getFullList({ sort: 'name' }),
+          pb.collection('workspaces').getFullList({ sort: 'name' }).catch(() => []),
+        ]);
+        if (disposed) return;
+        workspacesList = wsList;
+        const prevWs = wsSelect.value;
+        wsSelect.replaceChildren(
+          el('option', { value: '', text: 'All workspaces' }),
+          ...wsList.map((w) => el('option', { value: w.id, text: w.name }))
+        );
+        if (prevWs && wsList.some((w) => w.id === prevWs)) {
+          wsSelect.value = prevWs;
+        }
+
+        const wsNameById = new Map(wsList.map((w) => [w.id, w.name]));
+        if (hooks.length === 0) {
+          listHost.replaceChildren(
+            el('p', { className: 'field__hint', text: 'No alert webhooks configured yet.' })
+          );
+          return;
+        }
+
+        const rows = hooks.map((wh) => {
+          const toggleBtn = el('button', {
+            type: 'button',
+            className: 'btn btn--sm',
+            text: wh.enabled ? 'Disable' : 'Enable',
+            onClick: async () => {
+              toggleBtn.disabled = true;
+              try {
+                await pb.collection('alert_webhooks').update(wh.id, { enabled: !wh.enabled });
+                loadWebhooks();
+              } catch (err) {
+                showAlert(msgBox, 'error', `Toggle failed: ${errorMessage(err)}`);
+                toggleBtn.disabled = false;
+              }
+            },
+          });
+          const testBtn = el('button', {
+            type: 'button',
+            className: 'btn btn--sm',
+            text: 'Test',
+            onClick: async () => {
+              testBtn.disabled = true;
+              showAlert(msgBox, 'info', `Testing webhook "${wh.name}"…`);
+              try {
+                const { res, data } = await authedPost('/api/cote/webhooks/test', {
+                  webhook_id: wh.id,
+                });
+                if (!res.ok || !data.ok) {
+                  showAlert(
+                    msgBox,
+                    'error',
+                    `Webhook test failed (${data.status_code || res.status}): ${data.detail || data.error || 'error'}`
+                  );
+                } else {
+                  showAlert(
+                    msgBox,
+                    'success',
+                    `Webhook test delivered (HTTP ${data.status_code || 200}).`
+                  );
+                }
+                loadWebhooks();
+              } catch (err) {
+                showAlert(msgBox, 'error', `Webhook test failed: ${errorMessage(err)}`);
+              } finally {
+                testBtn.disabled = false;
+              }
+            },
+          });
+          const delBtn = el('button', {
+            type: 'button',
+            className: 'btn btn--sm btn--danger',
+            text: 'Delete',
+            onClick: async () => {
+              delBtn.disabled = true;
+              try {
+                await pb.collection('alert_webhooks').delete(wh.id);
+                showAlert(msgBox, 'success', `Deleted webhook "${wh.name}".`);
+                loadWebhooks();
+              } catch (err) {
+                showAlert(msgBox, 'error', `Delete failed: ${errorMessage(err)}`);
+                delBtn.disabled = false;
+              }
+            },
+          });
+
+          const evList = Array.isArray(wh.events) ? wh.events.join(', ') : '';
+          const scopeLabel = wh.workspace
+            ? wsNameById.get(wh.workspace) || wh.workspace
+            : 'All workspaces';
+          const statusParts = [
+            wh.kind || 'generic',
+            scopeLabel,
+            evList ? `events: ${evList}` : '',
+            wh.last_status ? `last: ${wh.last_status}` : '',
+            wh.last_sent_at ? `sent ${ageLabel(wh.last_sent_at)} ago` : '',
+          ].filter(Boolean);
+
+          return el('div', { className: 'webhook-item' }, [
+            el('div', { className: 'webhook-item__header' }, [
+              el('div', { className: 'card__badges' }, [
+                el('span', { className: 'list-item__title', text: wh.name || 'Webhook' }),
+                el('span', {
+                  className: `badge ${wh.enabled ? 'badge--active' : 'badge--revoked'}`,
+                  text: wh.enabled ? 'Enabled' : 'Disabled',
+                }),
+              ]),
+              el('div', { className: 'actions' }, [testBtn, toggleBtn, delBtn]),
+            ]),
+            el('div', { className: 'list-item__meta', text: statusParts.join(' · ') }),
+          ]);
+        });
+        listHost.replaceChildren(...rows);
+      } catch (err) {
+        if (!disposed) {
+          listHost.replaceChildren(
+            el('p', {
+              className: 'field__hint',
+              text: `Alert webhooks unavailable: ${errorMessage(err)}`,
+            })
+          );
+        }
+      }
+    }
+
+    const addForm = el(
+      'form',
+      {
+        className: 'form',
+        style: { marginTop: '14px' },
+        onSubmit: async (ev) => {
+          ev.preventDefault();
+          const url = urlInput.value.trim();
+          if (!isSafeHttpUrl(url)) {
+            showAlert(msgBox, 'error', 'Webhook URL must start with http:// or https://.');
+            return;
+          }
+          const events = [];
+          if (evNeedsYou.checked) events.push('needs_you');
+          if (evStale.checked) events.push('stale');
+          if (evError.checked) events.push('error');
+          if (events.length === 0) {
+            showAlert(msgBox, 'error', 'Select at least one trigger event.');
+            return;
+          }
+          addBtn.disabled = true;
+          try {
+            await pb.collection('alert_webhooks').create({
+              name: nameInput.value.trim(),
+              kind: kindSelect.value,
+              workspace: wsSelect.value || '',
+              url,
+              events,
+              enabled: true,
+            });
+            nameInput.value = '';
+            urlInput.value = '';
+            showAlert(msgBox, 'success', 'Alert webhook added.');
+            loadWebhooks();
+          } catch (err) {
+            showAlert(msgBox, 'error', `Add webhook failed: ${errorMessage(err)}`);
+          } finally {
+            addBtn.disabled = false;
+          }
+        },
+      },
+      [
+        el('label', { className: 'field' }, [
+          el('span', { className: 'field__label', text: 'Webhook name' }),
+          nameInput,
+        ]),
+        el('label', { className: 'field' }, [
+          el('span', { className: 'field__label', text: 'Target type' }),
+          kindSelect,
+        ]),
+        el('label', { className: 'field' }, [
+          el('span', { className: 'field__label', text: 'Workspace scope' }),
+          wsSelect,
+        ]),
+        el('label', { className: 'field' }, [
+          el('span', { className: 'field__label', text: 'Webhook URL' }),
+          urlInput,
+        ]),
+        el('div', { className: 'field' }, [
+          el('span', { className: 'field__label', text: 'Trigger events' }),
+          el('div', { className: 'actions' }, [
+            el('label', { className: 'checkbox-row' }, [evNeedsYou, el('span', { text: 'needs_you' })]),
+            el('label', { className: 'checkbox-row' }, [evStale, el('span', { text: 'stale' })]),
+            el('label', { className: 'checkbox-row' }, [evError, el('span', { text: 'error' })]),
+          ]),
+        ]),
+        el('div', { className: 'actions' }, [addBtn]),
+      ]
+    );
+
+    webhooksHost.replaceChildren(
+      el('section', { className: 'panel panel--wide' }, [
+        el('h2', { className: 'page-title', text: 'Alert Webhooks' }),
+        el('p', {
+          className: 'page-subtitle',
+          text: 'Send push alerts to Slack, Discord, ntfy, or a generic webhook when sessions need you, go stale, or error.',
+        }),
+        msgBox,
+        listHost,
+        addForm,
+      ])
+    );
+    loadWebhooks();
+  }
+
+  function drawOpsCard() {
+    const msgBox = el('div');
+    const auditHost = el('div');
+
+    const revokeOthersBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--danger',
+      text: 'Sign out all other devices',
+      onClick: async () => {
+        revokeOthersBtn.disabled = true;
+        showAlert(msgBox, 'info', 'Revoking other browser sessions…');
+        try {
+          const { res, data } = await authedPost('/api/cote/account/sessions/revoke-others', {});
+          if (!res.ok) {
+            showAlert(msgBox, 'error', `Revoke failed: ${data.error || res.status}`);
+            return;
+          }
+          if (data.token && data.record) {
+            pb.authStore.save(data.token, data.record);
+          }
+          showAlert(
+            msgBox,
+            'success',
+            data.message || 'All other devices have been signed out.'
+          );
+        } catch (err) {
+          showAlert(msgBox, 'error', errorMessage(err, 'Revoke failed'));
+        } finally {
+          revokeOthersBtn.disabled = false;
+        }
+      },
+    });
+
+    const exportBtn = el('button', {
+      type: 'button',
+      className: 'btn',
+      text: 'Export Data (JSON)',
+      onClick: async () => {
+        exportBtn.disabled = true;
+        try {
+          const res = await fetch('/api/cote/export', {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${pb.authStore.token}` },
+          });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            showAlert(msgBox, 'error', `Export failed: ${errData.error || res.status}`);
+            return;
+          }
+          const data = await res.json();
+          const blob = new Blob([JSON.stringify(data, null, 2)], {
+            type: 'application/json;charset=utf-8',
+          });
+          const url = URL.createObjectURL(blob);
+          const a = el('a', { href: url, download: 'agentcote-export.json' });
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showAlert(msgBox, 'success', 'Redacted JSON export downloaded.');
+        } catch (err) {
+          showAlert(msgBox, 'error', `Export failed: ${errorMessage(err)}`);
+        } finally {
+          exportBtn.disabled = false;
+        }
+      },
+    });
+
+    let auditLoaded = false;
+    async function loadAuditLogs() {
+      if (auditLoaded) return;
+      auditLoaded = true;
+      auditHost.replaceChildren(el('p', { className: 'field__hint', text: 'Loading audit log…' }));
+      try {
+        const page = await pb.collection('audit_logs').getList(1, 50, { sort: '-at' });
+        const items = (page && page.items) || [];
+        if (items.length === 0) {
+          auditHost.replaceChildren(
+            el('p', { className: 'field__hint', text: 'No audit log entries yet.' })
+          );
+          return;
+        }
+        const rows = items.map((entry) =>
+          el('li', { className: 'timeline__item' }, [
+            el('div', { className: 'timeline__header' }, [
+              el('div', { className: 'card__badges' }, [
+                el('span', { className: 'badge', text: String(entry.action || 'event') }),
+                entry.actor
+                  ? el('span', { className: 'timeline__meta', text: String(entry.actor) })
+                  : null,
+                entry.target
+                  ? el('span', { className: 'timeline__meta', text: String(entry.target) })
+                  : null,
+              ]),
+              el('span', {
+                className: 'card__age',
+                text: entry.at ? `${ageLabel(entry.at)} ago · ${entry.at}` : '—',
+              }),
+            ]),
+            entry.detail
+              ? el('p', { className: 'timeline__text', text: String(entry.detail) })
+              : null,
+          ])
+        );
+        auditHost.replaceChildren(el('ul', { className: 'timeline', style: { marginTop: '8px' } }, rows));
+      } catch (err) {
+        auditLoaded = false;
+        auditHost.replaceChildren(
+          el('p', { className: 'field__hint', text: `Could not load audit log: ${errorMessage(err)}` })
+        );
+      }
+    }
+
+    const auditDetails = el('details', { className: 'audit-details' }, [
+      el('summary', { text: 'Recent Audit Log' }),
+      auditHost,
+    ]);
+    auditDetails.addEventListener('toggle', () => {
+      if (auditDetails.open) {
+        loadAuditLogs();
+      }
+    });
+
+    opsHost.replaceChildren(
+      el('section', { className: 'panel panel--wide' }, [
+        el('h2', { className: 'page-title', text: 'Sessions, Data Export & Audit Log' }),
+        el('p', {
+          className: 'page-subtitle',
+          text: 'Sign out other browsers, download a redacted JSON snapshot of your hub data, or inspect recent security events.',
+        }),
+        msgBox,
+        el('div', { className: 'actions', style: { marginBottom: '12px' } }, [
+          revokeOthersBtn,
+          exportBtn,
+        ]),
+        auditDetails,
+      ])
+    );
   }
 
   function createRecoveryDisplay(codes, alertContainer) {
@@ -3273,8 +5020,6 @@ function renderAccount() {
     }
   }
 
-  const pwaHost = el('div');
-
   function drawPwaCard() {
     const mode = currentInstallMode();
     const children = [
@@ -3323,16 +5068,36 @@ function renderAccount() {
   }
 
   async function initAccountPage() {
+    drawQrLoginCard();
+    drawPreferencesCard();
+    drawWebhooksCard();
+    drawOpsCard();
     drawPwaCard();
     await refreshAccountSummary();
-    if (!accountData) return;
+    if (!accountData || disposed) return;
     drawPasswordCard();
     drawTotpCard();
     drawRecoveryCard();
   }
 
-  appEl.replaceChildren(pageMsg, summaryHost, passwordHost, totpHost, recoveryHost, pwaHost);
+  appEl.replaceChildren(
+    pageMsg,
+    summaryHost,
+    qrLoginHost,
+    prefsHost,
+    webhooksHost,
+    passwordHost,
+    totpHost,
+    recoveryHost,
+    opsHost,
+    pwaHost
+  );
   initAccountPage();
+
+  return () => {
+    disposed = true;
+    stopQrTimers();
+  };
 }
 
 function renderRoute() {
@@ -3342,6 +5107,8 @@ function renderRoute() {
   }
 
   const route = parseRoute();
+  logDebug('route', `Navigate -> ${route.path}`, 'info');
+  syncDebugPill();
   const isPublic = route.name === 'setup' || route.name === 'login';
 
   if (!isPublic && !pb.authStore.isValid) {
@@ -3359,7 +5126,7 @@ function renderRoute() {
   if (route.name === 'setup') {
     renderSetup(route.token);
   } else if (route.name === 'login') {
-    renderLogin();
+    renderLogin(route.query && route.query.qr ? route.query.qr : '');
   } else if (route.name === 'enroll') {
     renderEnroll(
       route.query && route.query.code ? route.query.code : '',
@@ -3373,8 +5140,10 @@ function renderRoute() {
     renderWorkspaces();
   } else if (route.name === 'doctor') {
     renderDoctor();
+  } else if (route.name === 'help') {
+    renderHelp();
   } else if (route.name === 'account') {
-    renderAccount();
+    activeCleanup = renderAccount();
   } else {
     activeCleanup = renderBoard();
   }
