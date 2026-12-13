@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/secrets"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/secrets"
 )
 
 func setupEmitEnv(t *testing.T, hubURL, rulesYAML string, enrolled bool) (projDir string) {
@@ -20,7 +20,7 @@ func setupEmitEnv(t *testing.T, hubURL, rulesYAML string, enrolled bool) (projDi
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
-	t.Setenv("HUB_SECRETS_BACKEND", "file")
+	t.Setenv("COTE_SECRETS_BACKEND", "file")
 
 	nodes := map[string]config.NodeRef{}
 	if enrolled {

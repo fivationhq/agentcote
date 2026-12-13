@@ -13,14 +13,14 @@ import (
 	"strings"
 	"time"
 
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/hubclient"
-	"agent-hub/cli/internal/projectkey"
-	"agent-hub/cli/internal/rules"
-	"agent-hub/cli/internal/secrets"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/projectkey"
+	"agentcote/cli/internal/rules"
+	"agentcote/cli/internal/secrets"
 )
 
-// RunAdd implements `hub add --title T --goal G --status S [--harness claude-code] [--profile P]`.
+// RunAdd implements `cote add --title T --goal G --status S [--harness claude-code] [--profile P]`.
 func RunAdd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return runAddWithIO(args, stdin, stdinIsTTY(), stdout, stderr)
 }
@@ -92,7 +92,7 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 		}
 		choices := enrolledWorkspaces(profile, h)
 		if len(choices) == 0 {
-			fmt.Fprintf(stderr, "error: no enrolled workspaces found; run `hub enroll --harness %s` or configure %s\n", h, rulesPath)
+			fmt.Fprintf(stderr, "error: no enrolled workspaces found; run `cote enroll --harness %s` or configure %s\n", h, rulesPath)
 			return 1
 		}
 		fmt.Fprintln(stdout, "Select workspace:")
@@ -146,21 +146,21 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 		return 1
 	}
 
-	client := hubclient.New(profile.HubURL, 2*time.Second)
+	client := coteclient.New(profile.HubURL, 2*time.Second)
 	token, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: authenticate node: %v\n", err)
 		return 1
 	}
 
-	proj := hubclient.Project{
+	proj := coteclient.Project{
 		Key:    key,
 		Title:  t,
 		Goal:   strings.TrimSpace(*goal),
 		Status: strings.TrimSpace(*status),
 	}
 	_, err = client.UpsertProject(token, proj)
-	if errors.Is(err, hubclient.ErrUnauthorized) {
+	if errors.Is(err, coteclient.ErrUnauthorized) {
 		client.InvalidateToken(node.NodeID)
 		token, err = client.AuthNodeFor(node.NodeID, node.Identity, pw)
 		if err == nil {

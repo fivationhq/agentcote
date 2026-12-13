@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "hub emit --harness claude-code --from-hook SessionStart",
+            "command": "cote emit --harness claude-code --from-hook SessionStart",
             "timeout": 5
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "hub emit --harness claude-code --from-hook Stop",
+            "command": "cote emit --harness claude-code --from-hook Stop",
             "timeout": 5
           }
         ]
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "hub emit --harness claude-code --from-hook SessionEnd",
+            "command": "cote emit --harness claude-code --from-hook SessionEnd",
             "timeout": 5
           }
         ]
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "hub emit --harness claude-code --from-hook PreToolUse",
+            "command": "cote emit --harness claude-code --from-hook PreToolUse",
             "timeout": 5
           }
         ]
@@ -50,7 +50,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "hub emit --harness claude-code --from-hook PermissionRequest",
+            "command": "cote emit --harness claude-code --from-hook PermissionRequest",
             "timeout": 5
           }
         ]
@@ -61,7 +61,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "hub emit --harness claude-code --from-hook Notification",
+            "command": "cote emit --harness claude-code --from-hook Notification",
             "timeout": 5
           }
         ]
@@ -72,7 +72,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "hub emit --harness claude-code --from-hook PostToolUse",
+            "command": "cote emit --harness claude-code --from-hook PostToolUse",
             "timeout": 5
           }
         ]

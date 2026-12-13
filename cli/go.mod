@@ -1,4 +1,4 @@
-module agent-hub/cli
+module agentcote/cli
 
 go 1.27
 

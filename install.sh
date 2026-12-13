@@ -3,15 +3,16 @@ set -eu
 
 VERSION="latest"
 PREFIX="${HOME}/.local/bin"
-REPO="${HUB_REPO:-example-org/agent-hub}"
+REPO="${COTE_REPO:-${HUB_REPO:-example-org/agentcote}}"
+RELEASE_BASE="${COTE_RELEASE_BASE:-${HUB_RELEASE_BASE:-}}"
 
 usage() {
   cat <<EOF
 Usage: install.sh [--version vX.Y.Z] [--prefix ~/.local/bin]
 
 Environment overrides:
-  HUB_RELEASE_BASE   Override release base URL (used for local testing)
-  HUB_REPO           GitHub owner/repo (default: example-org/agent-hub)
+  COTE_RELEASE_BASE  Override release base URL (used for local testing)
+  COTE_REPO          GitHub owner/repo (default: example-org/agentcote)
 EOF
 }
 
@@ -59,10 +60,10 @@ case "$ARCH_RAW" in
     ;;
 esac
 
-BIN_NAME="hub-${OS}-${ARCH}"
+ARCHIVE_NAME="cote_${OS}_${ARCH}.tar.gz"
 
-if [ -n "${HUB_RELEASE_BASE:-}" ]; then
-  BASE="${HUB_RELEASE_BASE%/}/${VERSION}"
+if [ -n "$RELEASE_BASE" ]; then
+  BASE="${RELEASE_BASE%/}/${VERSION}"
 else
   if [ "$VERSION" = "latest" ]; then
     BASE="https://github.com/${REPO}/releases/latest/download"
@@ -102,25 +103,34 @@ sha256_file() {
   fi
 }
 
-download "${BASE}/${BIN_NAME}" "${TMP_DIR}/${BIN_NAME}"
+download "${BASE}/${ARCHIVE_NAME}" "${TMP_DIR}/${ARCHIVE_NAME}"
 download "${BASE}/SHA256SUMS" "${TMP_DIR}/SHA256SUMS"
 
-EXPECTED="$(awk -v name="$BIN_NAME" '($2 == name || $2 == ("*" name)) { print $1; exit }' "${TMP_DIR}/SHA256SUMS")"
+EXPECTED="$(awk -v name="$ARCHIVE_NAME" '($2 == name || $2 == ("*" name)) { print $1; exit }' "${TMP_DIR}/SHA256SUMS")"
 if [ -z "$EXPECTED" ]; then
-  echo "error: checksum entry for ${BIN_NAME} not found in SHA256SUMS" >&2
+  echo "error: checksum entry for ${ARCHIVE_NAME} not found in SHA256SUMS" >&2
   exit 1
 fi
 
-ACTUAL="$(sha256_file "${TMP_DIR}/${BIN_NAME}")"
+ACTUAL="$(sha256_file "${TMP_DIR}/${ARCHIVE_NAME}")"
 if [ "$ACTUAL" != "$EXPECTED" ]; then
-  echo "error: checksum mismatch for ${BIN_NAME} (expected ${EXPECTED}, got ${ACTUAL})" >&2
+  echo "error: checksum mismatch for ${ARCHIVE_NAME} (expected ${EXPECTED}, got ${ACTUAL})" >&2
+  exit 1
+fi
+
+EXTRACT_DIR="${TMP_DIR}/extract"
+mkdir -p "$EXTRACT_DIR"
+tar -xzf "${TMP_DIR}/${ARCHIVE_NAME}" -C "$EXTRACT_DIR"
+
+if [ ! -f "${EXTRACT_DIR}/cote" ]; then
+  echo "error: cote binary not found inside ${ARCHIVE_NAME}" >&2
   exit 1
 fi
 
 mkdir -p "$PREFIX"
-STAGE_TARGET="${PREFIX}/.hub.tmp.$$"
-cp "${TMP_DIR}/${BIN_NAME}" "$STAGE_TARGET"
+STAGE_TARGET="${PREFIX}/.cote.tmp.$$"
+cp "${EXTRACT_DIR}/cote" "$STAGE_TARGET"
 chmod 0755 "$STAGE_TARGET"
-mv "$STAGE_TARGET" "${PREFIX}/hub"
+mv "$STAGE_TARGET" "${PREFIX}/cote"
 
-echo "Installed hub (${VERSION}, ${OS}/${ARCH}) to ${PREFIX}/hub"
+echo "Installed cote (${VERSION}, ${OS}/${ARCH}) to ${PREFIX}/cote"

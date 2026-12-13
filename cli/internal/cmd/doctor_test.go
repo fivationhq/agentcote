@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/harness"
-	"agent-hub/cli/internal/secrets"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/harness"
+	"agentcote/cli/internal/secrets"
 )
 
 func findCheck(checks []DoctorCheck, id string) (DoctorCheck, bool) {
@@ -28,8 +28,8 @@ func TestDoctorReportsMissingAndReady(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
-	t.Setenv("AGENT_HUB_SKILLS_DIR", filepath.Join(tmp, "skills"))
-	t.Setenv("HUB_SECRETS_BACKEND", "file")
+	t.Setenv("COTE_SKILLS_DIR", filepath.Join(tmp, "skills"))
+	t.Setenv("COTE_SECRETS_BACKEND", "file")
 
 	var stdout, stderr bytes.Buffer
 	code := RunDoctor([]string{"--harness", "antigravity", "--json"}, &stdout, &stderr)
@@ -67,7 +67,7 @@ func TestDoctorReportsMissingAndReady(t *testing.T) {
 				"token":  makeCmdTestJWT("node-agy"),
 				"record": map[string]any{"id": "node-agy"},
 			})
-		case "/api/hub/me":
+		case "/api/cote/me":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"node_id":   "node-agy",
 				"workspace": "ws-personal",
@@ -133,8 +133,8 @@ func TestDoctorDetectsRevokedNode(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
-	t.Setenv("AGENT_HUB_SKILLS_DIR", filepath.Join(tmp, "skills"))
-	t.Setenv("HUB_SECRETS_BACKEND", "file")
+	t.Setenv("COTE_SKILLS_DIR", filepath.Join(tmp, "skills"))
+	t.Setenv("COTE_SECRETS_BACKEND", "file")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -145,7 +145,7 @@ func TestDoctorDetectsRevokedNode(t *testing.T) {
 				"token":  makeCmdTestJWT("node-revoked"),
 				"record": map[string]any{"id": "node-revoked"},
 			})
-		case "/api/hub/me":
+		case "/api/cote/me":
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"error":"revoked"}`))
 		default:

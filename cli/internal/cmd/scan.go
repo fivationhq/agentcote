@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/hubclient"
-	"agent-hub/cli/internal/projectkey"
-	"agent-hub/cli/internal/rules"
-	"agent-hub/cli/internal/secrets"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/projectkey"
+	"agentcote/cli/internal/rules"
+	"agentcote/cli/internal/secrets"
 )
 
 type scannedRepo struct {
@@ -27,7 +27,7 @@ type scannedRepo struct {
 	Matched   bool
 }
 
-// RunScan implements `hub scan [dir] [--harness H] [--depth 2] [--register] [--profile P]`.
+// RunScan implements `cote scan [dir] [--harness H] [--depth 2] [--register] [--profile P]`.
 func RunScan(args []string, stdout, stderr io.Writer) int {
 	fsFlags := flag.NewFlagSet("scan", flag.ContinueOnError)
 	fsFlags.SetOutput(stderr)
@@ -96,7 +96,7 @@ func RunScan(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
-	client := hubclient.New(profile.HubURL, 2*time.Second)
+	client := coteclient.New(profile.HubURL, 2*time.Second)
 
 	registered := 0
 	skipped := 0
@@ -122,13 +122,13 @@ func RunScan(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "error: auth %s: %v\n", r.Workspace, err)
 			return 1
 		}
-		proj := hubclient.Project{
+		proj := coteclient.Project{
 			Key:    r.Key,
 			Title:  r.Name,
-			Status: "Registered via hub scan",
+			Status: "Registered via cote scan",
 		}
 		_, err = client.UpsertProject(tok, proj)
-		if errors.Is(err, hubclient.ErrUnauthorized) {
+		if errors.Is(err, coteclient.ErrUnauthorized) {
 			client.InvalidateToken(node.NodeID)
 			tok, err = client.AuthNodeFor(node.NodeID, node.Identity, pw)
 			if err == nil {

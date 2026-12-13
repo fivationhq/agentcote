@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/secrets"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/secrets"
 )
 
 func TestEnrollPrintsPrefilledCodeURL(t *testing.T) {
@@ -23,19 +23,19 @@ func TestEnrollPrintsPrefilledCodeURL(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
-	t.Setenv("AGENT_HUB_SKILLS_DIR", filepath.Join(tmp, "skills"))
-	t.Setenv("HUB_SECRETS_BACKEND", "file")
+	t.Setenv("COTE_SKILLS_DIR", filepath.Join(tmp, "skills"))
+	t.Setenv("COTE_SECRETS_BACKEND", "file")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/hub/enroll/start":
+		case "/api/cote/enroll/start":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"enroll_id":   "enr-url-1",
 				"code":        "ABCD2345",
 				"poll_secret": "poll-secret-url",
 				"expires":     time.Now().Add(10 * time.Minute).UTC().Format(time.RFC3339),
 			})
-		case "/api/hub/enroll/poll":
+		case "/api/cote/enroll/poll":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"status": "approved",
 				"credentials": []map[string]any{
@@ -79,7 +79,7 @@ func TestProjectsListsEnrolledWorkspaceProjects(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
-	t.Setenv("HUB_SECRETS_BACKEND", "file")
+	t.Setenv("COTE_SECRETS_BACKEND", "file")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

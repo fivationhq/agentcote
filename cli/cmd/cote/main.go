@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"agent-hub/cli/internal/cmd"
+	"agentcote/cli/internal/cmd"
 )
 
 // Version is overridden at build time via -ldflags "-X main.Version=vX.Y.Z".
@@ -16,19 +16,19 @@ func main() {
 }
 
 func run(args []string) int {
-	fs := flag.NewFlagSet("hub", flag.ContinueOnError)
+	fs := flag.NewFlagSet("cote", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	showVersion := fs.Bool("version", false, "print hub version")
+	showVersion := fs.Bool("version", false, "print cote version")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: hub [--version] <command> [args]")
+		fmt.Fprintln(os.Stderr, "Usage: cote [--version] <command> [args]")
 		fmt.Fprintln(os.Stderr, "Commands:")
 		fmt.Fprintln(os.Stderr, "  init           One-command setup: login, rules, harness skill, and enroll")
-		fmt.Fprintln(os.Stderr, "  login          Save hub URL for a profile")
-		fmt.Fprintln(os.Stderr, "  enroll         Enroll this machine and harness with the hub")
+		fmt.Fprintln(os.Stderr, "  login          Save AgentCote server URL for a profile")
+		fmt.Fprintln(os.Stderr, "  enroll         Enroll this machine and harness with AgentCote")
 		fmt.Fprintln(os.Stderr, "  rules          Initialize, add, or list workspace rules")
 		fmt.Fprintln(os.Stderr, "  setup-harness  Install monitor-only skill/plugin for a harness")
-		fmt.Fprintln(os.Stderr, "  doctor         Check local hub readiness and node auth")
-		fmt.Fprintln(os.Stderr, "  add            Register the current project with the hub")
+		fmt.Fprintln(os.Stderr, "  doctor         Check local AgentCote readiness and node auth")
+		fmt.Fprintln(os.Stderr, "  add            Register the current project with AgentCote")
 		fmt.Fprintln(os.Stderr, "  projects       List active projects across enrolled workspaces")
 		fmt.Fprintln(os.Stderr, "  context        Show current project summary and recent updates")
 		fmt.Fprintln(os.Stderr, "  scan           Discover local git repos and optionally register them")

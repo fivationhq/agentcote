@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/hubclient"
-	"agent-hub/cli/internal/projectkey"
-	"agent-hub/cli/internal/secrets"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/projectkey"
+	"agentcote/cli/internal/secrets"
 )
 
 func makeCmdTestJWT(nodeID string) string {
@@ -30,7 +30,7 @@ func setupMultiWorkspaceEnv(t *testing.T, hubURL, rulesYAML string) string {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
-	t.Setenv("HUB_SECRETS_BACKEND", "file")
+	t.Setenv("COTE_SECRETS_BACKEND", "file")
 
 	if err := secrets.Store("claude-code/node-acme", "pw-acme"); err != nil {
 		t.Fatalf("store acme secret: %v", err)
@@ -78,7 +78,7 @@ func setupMultiWorkspaceEnv(t *testing.T, hubURL, rulesYAML string) string {
 
 func TestAddAsksWhenRuleSaysAsk(t *testing.T) {
 	var authedIdentity string
-	var gotProject hubclient.Project
+	var gotProject coteclient.Project
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -94,7 +94,7 @@ func TestAddAsksWhenRuleSaysAsk(t *testing.T) {
 				"token":  makeCmdTestJWT(nodeID),
 				"record": map[string]any{"id": nodeID},
 			})
-		case "/api/hub/project":
+		case "/api/cote/project":
 			_ = json.NewDecoder(r.Body).Decode(&gotProject)
 			_ = json.NewEncoder(w).Encode(map[string]any{"project_id": "proj-1"})
 		default:
@@ -158,7 +158,7 @@ func TestAddNoTTYFailsClearly(t *testing.T) {
 }
 
 func TestHubStatusUpdatesLastStatus(t *testing.T) {
-	var gotEvent hubclient.Event
+	var gotEvent coteclient.Event
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -167,7 +167,7 @@ func TestHubStatusUpdatesLastStatus(t *testing.T) {
 				"token":  makeCmdTestJWT("node-acme"),
 				"record": map[string]any{"id": "node-acme"},
 			})
-		case "/api/hub/event":
+		case "/api/cote/event":
 			_ = json.NewDecoder(r.Body).Decode(&gotEvent)
 			_, _ = w.Write([]byte(`{"ok":true}`))
 		default:

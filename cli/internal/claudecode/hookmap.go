@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/hubclient"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/coteclient"
 )
 
 // ReminderJSON is the fixed, locally generated PostToolUse stdout reminder.
-// It never includes hub-sourced or tool-sourced text.
-const ReminderJSON = `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"agent-hub: a status update is due — run ` + "`hub status \"<≤5 lines>\"`" + `."}}`
+// It never includes server-sourced or tool-sourced text.
+const ReminderJSON = `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"agentcote: a status update is due — run ` + "`cote status \"<≤5 lines>\"`" + `."}}`
 
 const (
 	defaultStatusInterval = 30 * time.Minute
@@ -32,7 +32,7 @@ type hookInput struct {
 // Map translates a Claude Code hook event and its stdin JSON into a hub event
 // and an optional fixed stdout reminder. No hook other than an overdue
 // PostToolUse ever produces stdout.
-func Map(event string, stdin []byte) (ev hubclient.Event, stdout string, ok bool) {
+func Map(event string, stdin []byte) (ev coteclient.Event, stdout string, ok bool) {
 	var in hookInput
 	if len(stdin) > 0 {
 		_ = json.Unmarshal(stdin, &in)
@@ -45,33 +45,33 @@ func Map(event string, stdin []byte) (ev hubclient.Event, stdout string, ok bool
 				_ = TouchLastStatus(in.SessionID, time.Now())
 			}
 		}
-		return hubclient.Event{
+		return coteclient.Event{
 			HarnessSessionID: in.SessionID,
 			Type:             "session.start",
 		}, "", true
 
 	case "Stop":
-		return hubclient.Event{
+		return coteclient.Event{
 			HarnessSessionID: in.SessionID,
 			Type:             "turn.end",
 		}, "", true
 
 	case "SessionEnd":
-		return hubclient.Event{
+		return coteclient.Event{
 			HarnessSessionID: in.SessionID,
 			Type:             "session.end",
 		}, "", true
 
 	case "PreToolUse":
 		if in.ToolName != "AskUserQuestion" {
-			return hubclient.Event{}, "", false
+			return coteclient.Event{}, "", false
 		}
 		text, opts := extractQuestion(in.ToolInput)
 		payload := map[string]any{
 			"text":    text,
 			"options": opts,
 		}
-		return hubclient.Event{
+		return coteclient.Event{
 			HarnessSessionID: in.SessionID,
 			Type:             "question",
 			Payload:          payload,
@@ -86,26 +86,26 @@ func Map(event string, stdin []byte) (ev hubclient.Event, stdout string, ok bool
 				summary = short
 			}
 		}
-		return hubclient.Event{
+		return coteclient.Event{
 			HarnessSessionID: in.SessionID,
 			Type:             "permission.request",
 			Payload:          map[string]any{"text": summary},
 		}, "", true
 
 	case "Notification":
-		return hubclient.Event{
+		return coteclient.Event{
 			HarnessSessionID: in.SessionID,
 			Type:             "heartbeat",
 		}, "", true
 
 	case "PostToolUse":
 		if in.SessionID != "" && statusDue(in.SessionID, statusInterval()) {
-			return hubclient.Event{}, ReminderJSON, false
+			return coteclient.Event{}, ReminderJSON, false
 		}
-		return hubclient.Event{}, "", false
+		return coteclient.Event{}, "", false
 
 	default:
-		return hubclient.Event{}, "", false
+		return coteclient.Event{}, "", false
 	}
 }
 
@@ -170,7 +170,11 @@ func shortenJSON(raw json.RawMessage, maxLen int) string {
 }
 
 func statusInterval() time.Duration {
-	if raw := strings.TrimSpace(os.Getenv("HUB_STATUS_INTERVAL_MIN")); raw != "" {
+	raw := strings.TrimSpace(os.Getenv("COTE_STATUS_INTERVAL_MIN"))
+	if raw == "" {
+		raw = strings.TrimSpace(os.Getenv("HUB_STATUS_INTERVAL_MIN"))
+	}
+	if raw != "" {
 		if mins, err := strconv.Atoi(raw); err == nil {
 			if mins < minStatusIntervalMin {
 				mins = minStatusIntervalMin

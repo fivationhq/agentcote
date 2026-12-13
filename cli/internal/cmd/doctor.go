@@ -12,15 +12,15 @@ import (
 	"strings"
 	"time"
 
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/harness"
-	"agent-hub/cli/internal/hubclient"
-	"agent-hub/cli/internal/projectkey"
-	"agent-hub/cli/internal/rules"
-	"agent-hub/cli/internal/secrets"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/harness"
+	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/projectkey"
+	"agentcote/cli/internal/rules"
+	"agentcote/cli/internal/secrets"
 )
 
-// DoctorCheck represents a single readiness check in `hub doctor`.
+// DoctorCheck represents a single readiness check in `cote doctor`.
 type DoctorCheck struct {
 	ID       string `json:"id"`
 	Label    string `json:"label"`
@@ -30,7 +30,7 @@ type DoctorCheck struct {
 	Fix      string `json:"fix,omitempty"`
 }
 
-// DoctorReport is the structured output of `hub doctor --json`.
+// DoctorReport is the structured output of `cote doctor --json`.
 type DoctorReport struct {
 	Ready      bool          `json:"ready"`
 	Harness    string        `json:"harness"`
@@ -41,7 +41,7 @@ type DoctorReport struct {
 	Checks     []DoctorCheck `json:"checks"`
 }
 
-// RunDoctor implements `hub doctor [--harness claude-code|antigravity|codex] [--profile P] [--json]`.
+// RunDoctor implements `cote doctor [--harness claude-code|antigravity|codex] [--profile P] [--json]`.
 func RunDoctor(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -73,7 +73,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 			OK:       false,
 			Required: true,
 			Detail:   cfgErr.Error(),
-			Fix:      "hub login --hub https://hub.example.com",
+			Fix:      "cote login --url https://cote.example.com",
 		})
 	} else {
 		pName := *profileFlag
@@ -92,7 +92,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 				OK:       false,
 				Required: true,
 				Detail:   detail,
-				Fix:      "hub login --hub https://hub.example.com",
+				Fix:      "cote login --url https://cote.example.com",
 			})
 		} else {
 			profile = p
@@ -109,7 +109,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 	}
 
 	// 2. hub_reachable
-	var client *hubclient.Client
+	var client *coteclient.Client
 	if profile == nil {
 		report.Checks = append(report.Checks, DoctorCheck{
 			ID:       "hub_reachable",
@@ -117,10 +117,10 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 			OK:       false,
 			Required: true,
 			Detail:   "skipped (hub not configured)",
-			Fix:      "hub login --hub https://hub.example.com",
+			Fix:      "cote login --url https://cote.example.com",
 		})
 	} else {
-		client = hubclient.New(profile.HubURL, 2*time.Second)
+		client = coteclient.New(profile.HubURL, 2*time.Second)
 		if err := client.Health(); err != nil {
 			report.Checks = append(report.Checks, DoctorCheck{
 				ID:       "hub_reachable",
@@ -151,7 +151,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 			OK:       false,
 			Required: true,
 			Detail:   fmt.Sprintf("%s not found", rulesPath),
-			Fix:      "hub rules init --workspace ask",
+			Fix:      "cote rules init --workspace ask",
 		})
 	} else {
 		loaded, err := rules.Load(rulesPath)
@@ -166,7 +166,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 				OK:       false,
 				Required: true,
 				Detail:   detail,
-				Fix:      "hub rules init --workspace ask",
+				Fix:      "cote rules init --workspace ask",
 			})
 		} else {
 			ruleList = loaded
@@ -202,7 +202,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 			OK:       false,
 			Required: true,
 			Detail:   fmt.Sprintf("no enrolled nodes for harness %q", h),
-			Fix:      fmt.Sprintf("hub enroll --harness %s", h),
+			Fix:      fmt.Sprintf("cote enroll --harness %s", h),
 		})
 	} else {
 		wsNames := make([]string, 0, len(enrolledNodes))
@@ -226,7 +226,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 			OK:       false,
 			Required: true,
 			Detail:   "skipped (hub or enrolled node missing)",
-			Fix:      fmt.Sprintf("hub enroll --harness %s", h),
+			Fix:      fmt.Sprintf("cote enroll --harness %s", h),
 		})
 	} else {
 		var authErr error
@@ -243,7 +243,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 				break
 			}
 			_, _, err = client.Me(tok)
-			if errors.Is(err, hubclient.ErrUnauthorized) {
+			if errors.Is(err, coteclient.ErrUnauthorized) {
 				client.InvalidateToken(n.NodeID)
 				tok, err = client.AuthNodeFor(n.NodeID, n.Identity, pw)
 				if err == nil {
@@ -263,7 +263,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 				OK:       false,
 				Required: true,
 				Detail:   authErr.Error(),
-				Fix:      fmt.Sprintf("hub enroll --harness %s", h),
+				Fix:      fmt.Sprintf("cote enroll --harness %s", h),
 			})
 		} else {
 			report.Checks = append(report.Checks, DoctorCheck{
@@ -271,7 +271,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 				Label:    "Node authentication",
 				OK:       true,
 				Required: true,
-				Detail:   fmt.Sprintf("%d/%d node(s) verified via /api/hub/me", verifiedCount, len(enrolledNodes)),
+				Detail:   fmt.Sprintf("%d/%d node(s) verified via /api/cote/me", verifiedCount, len(enrolledNodes)),
 			})
 		}
 	}
@@ -292,7 +292,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 			OK:       false,
 			Required: false,
 			Detail:   "project-ops skill not found",
-			Fix:      fmt.Sprintf("hub setup-harness --harness %s", h),
+			Fix:      fmt.Sprintf("cote setup-harness --harness %s", h),
 		})
 	}
 
@@ -319,7 +319,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 				OK:       false,
 				Required: false,
 				Detail:   fmt.Sprintf("%s -> ask (no rule matched)", key),
-				Fix:      "hub rules add --match \"*\" --workspace Personal",
+				Fix:      "cote rules add --match \"*\" --workspace Personal",
 			})
 		}
 	}
@@ -359,7 +359,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 		if report.Ready {
 			fmt.Fprintln(stdout, "\nReady: all required checks passed.")
 		} else {
-			fmt.Fprintln(stdout, "\nNot ready: resolve the ✗ items above and re-run `hub doctor`.")
+			fmt.Fprintln(stdout, "\nNot ready: resolve the ✗ items above and re-run `cote doctor`.")
 		}
 	}
 

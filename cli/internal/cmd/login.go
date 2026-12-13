@@ -6,22 +6,27 @@ import (
 	"io"
 	"strings"
 
-	"agent-hub/cli/internal/config"
+	"agentcote/cli/internal/config"
 )
 
-// RunLogin implements `hub login --hub URL [--profile prod]`.
+// RunLogin implements `cote login --url URL [--profile prod]` (also accepts `--hub` alias).
 func RunLogin(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	hubURL := fs.String("hub", "", "hub base URL (e.g. https://hub.example.com)")
+	urlFlag := fs.String("url", "", "AgentCote server URL (e.g. https://cote.example.com)")
+	hubAlias := fs.String("hub", "", "alias for --url")
 	profile := fs.String("profile", "prod", "profile name")
 
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	u := strings.TrimRight(strings.TrimSpace(*hubURL), "/")
+	rawURL := strings.TrimSpace(*urlFlag)
+	if rawURL == "" {
+		rawURL = strings.TrimSpace(*hubAlias)
+	}
+	u := strings.TrimRight(rawURL, "/")
 	if u == "" || (!strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://")) {
-		fmt.Fprintln(stderr, "error: --hub must be an http:// or https:// URL")
+		fmt.Fprintln(stderr, "error: --url must be an http:// or https:// URL")
 		return 2
 	}
 
@@ -44,6 +49,6 @@ func RunLogin(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: save config: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "Saved hub %s (profile %q, mode %s)\n", u, *profile, p.ModeCap)
+	fmt.Fprintf(stdout, "Saved AgentCote %s (profile %q, mode %s)\n", u, *profile, p.ModeCap)
 	return 0
 }

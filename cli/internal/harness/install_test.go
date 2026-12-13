@@ -9,7 +9,7 @@ import (
 
 func TestHarnessInstallAntigravityAndCodex(t *testing.T) {
 	skillsDir := filepath.Join(t.TempDir(), "skills")
-	t.Setenv("AGENT_HUB_SKILLS_DIR", skillsDir)
+	t.Setenv("COTE_SKILLS_DIR", skillsDir)
 
 	if IsInstalled("antigravity") {
 		t.Fatal("expected antigravity skill not installed initially")
@@ -30,8 +30,8 @@ func TestHarnessInstallAntigravityAndCodex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read installed SKILL.md: %v", err)
 	}
-	if !strings.Contains(string(data), "hub doctor --json") {
-		t.Fatalf("installed SKILL.md missing hub doctor --json guidance")
+	if !strings.Contains(string(data), "cote doctor --json") {
+		t.Fatalf("installed SKILL.md missing cote doctor --json guidance")
 	}
 
 	// Idempotent install for codex.

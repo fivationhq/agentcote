@@ -9,15 +9,15 @@ import (
 	"path/filepath"
 	"strings"
 
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/rules"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/rules"
 	"gopkg.in/yaml.v3"
 )
 
-// RunRules implements `hub rules <init|add|list> ...`.
+// RunRules implements `cote rules <init|add|list> ...`.
 func RunRules(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "Usage: hub rules <init|add|list> [flags]")
+		fmt.Fprintln(stderr, "Usage: cote rules <init|add|list> [flags]")
 		return 2
 	}
 
@@ -30,7 +30,7 @@ func RunRules(args []string, stdout, stderr io.Writer) int {
 		return runRulesList(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "unknown rules subcommand: %s\n", args[0])
-		fmt.Fprintln(stderr, "Usage: hub rules <init|add|list> [flags]")
+		fmt.Fprintln(stderr, "Usage: cote rules <init|add|list> [flags]")
 		return 2
 	}
 }
@@ -127,7 +127,7 @@ func runRulesList(args []string, stdout, stderr io.Writer) int {
 	list, err := rules.Load(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintf(stdout, "No rules file at %s (run `hub rules init`).\n", path)
+			fmt.Fprintf(stdout, "No rules file at %s (run `cote rules init`).\n", path)
 			return 0
 		}
 		fmt.Fprintf(stderr, "error: load %s: %v\n", path, err)

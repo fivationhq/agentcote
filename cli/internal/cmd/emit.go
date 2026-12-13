@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"agent-hub/cli/internal/claudecode"
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/hubclient"
-	"agent-hub/cli/internal/projectkey"
-	"agent-hub/cli/internal/rules"
-	"agent-hub/cli/internal/secrets"
+	"agentcote/cli/internal/claudecode"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/projectkey"
+	"agentcote/cli/internal/rules"
+	"agentcote/cli/internal/secrets"
 )
 
 const (
@@ -27,7 +27,7 @@ const (
 )
 
 // MapClaudeCodeHook maps a Claude Code hook event and its stdin payload into a
-// hubclient.Event and optional fixed stdout reminder.
+// coteclient.Event and optional fixed stdout reminder.
 var MapClaudeCodeHook = claudecode.Map
 
 // RecordLastSession stores the latest active session ID for a project key in
@@ -63,7 +63,7 @@ func lastSessionPath(projectKey string) string {
 	return filepath.Join(config.StateDir(), "last-session-"+hex.EncodeToString(sum[:8]))
 }
 
-// RunEmit implements `hub emit`. In P0 monitor-only mode it ALWAYS returns 0
+// RunEmit implements `cote emit`. In P0 monitor-only mode it ALWAYS returns 0
 // and never writes anything to stdout except a fixed local reminder from a hook.
 func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 	start := time.Now()
@@ -82,7 +82,7 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 		return 0
 	}
 
-	var ev hubclient.Event
+	var ev coteclient.Event
 	if *fromHook != "" {
 		rawIn, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
 		if err != nil {
@@ -106,7 +106,7 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 			logEmitError("missing --type")
 			return 0
 		}
-		ev = hubclient.Event{
+		ev = coteclient.Event{
 			HarnessSessionID: *sessionID,
 			Type:             *evType,
 		}
@@ -180,7 +180,7 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 		return 0
 	}
 
-	client := hubclient.New(profile.HubURL, emitHTTPTimeout)
+	client := coteclient.New(profile.HubURL, emitHTTPTimeout)
 	token, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
 	if err != nil {
 		logEmitError("auth node %s: %v", node.NodeID, err)
@@ -188,7 +188,7 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 	}
 
 	err = client.Event(token, ev)
-	if errors.Is(err, hubclient.ErrUnauthorized) && time.Since(start) < 1500*time.Millisecond {
+	if errors.Is(err, coteclient.ErrUnauthorized) && time.Since(start) < 1500*time.Millisecond {
 		client.InvalidateToken(node.NodeID)
 		token, err = client.AuthNodeFor(node.NodeID, node.Identity, pw)
 		if err == nil {

@@ -10,12 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/hubclient"
-	"agent-hub/cli/internal/secrets"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/secrets"
 )
 
-// ProjectSummary is a workspace-annotated project entry for `hub projects`.
+// ProjectSummary is a workspace-annotated project entry for `cote projects`.
 type ProjectSummary struct {
 	Workspace string `json:"workspace"`
 	Key       string `json:"key"`
@@ -25,7 +25,7 @@ type ProjectSummary struct {
 	Env       string `json:"env,omitempty"`
 }
 
-// RunProjects implements `hub projects [--harness H] [--profile P] [--json]`.
+// RunProjects implements `cote projects [--harness H] [--profile P] [--json]`.
 func RunProjects(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("projects", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -60,14 +60,14 @@ func RunProjects(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if len(nodes) == 0 {
-		fmt.Fprintf(stderr, "error: no enrolled workspaces for harness %q (run `hub enroll --harness %s`)\n", h, h)
+		fmt.Fprintf(stderr, "error: no enrolled workspaces for harness %q (run `cote enroll --harness %s`)\n", h, h)
 		return 1
 	}
 	sort.Slice(nodes, func(i, j int) bool {
 		return nodes[i].WorkspaceName < nodes[j].WorkspaceName
 	})
 
-	client := hubclient.New(profile.HubURL, 2*time.Second)
+	client := coteclient.New(profile.HubURL, 2*time.Second)
 	var summaries []ProjectSummary
 
 	for _, node := range nodes {
@@ -82,7 +82,7 @@ func RunProjects(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		records, err := client.ListProjects(tok)
-		if errors.Is(err, hubclient.ErrUnauthorized) {
+		if errors.Is(err, coteclient.ErrUnauthorized) {
 			client.InvalidateToken(node.NodeID)
 			tok, err = client.AuthNodeFor(node.NodeID, node.Identity, pw)
 			if err == nil {

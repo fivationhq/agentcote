@@ -11,23 +11,23 @@ import (
 	"sync"
 	"testing"
 
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/hubclient"
-	"agent-hub/cli/internal/secrets"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/secrets"
 )
 
 func TestScanDiscoversGitReposAndRegisters(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
-	t.Setenv("HUB_SECRETS_BACKEND", "file")
+	t.Setenv("COTE_SECRETS_BACKEND", "file")
 
 	wsRoot := filepath.Join(tmp, "projects")
 	initTestGitRepo(t, filepath.Join(wsRoot, "demo-api"), "git@github.com:Acme/demo-api.git")
 	initTestGitRepo(t, filepath.Join(wsRoot, "demo-web"), "git@github.com:Personal/demo-web.git")
 
 	var mu sync.Mutex
-	var upserted []hubclient.Project
+	var upserted []coteclient.Project
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/collections/nodes/auth-with-password":
@@ -35,8 +35,8 @@ func TestScanDiscoversGitReposAndRegisters(t *testing.T) {
 				"token":  makeCmdTestJWT("node-acme"),
 				"record": map[string]any{"id": "node-acme"},
 			})
-		case "/api/hub/project":
-			var p hubclient.Project
+		case "/api/cote/project":
+			var p coteclient.Project
 			_ = json.NewDecoder(r.Body).Decode(&p)
 			mu.Lock()
 			upserted = append(upserted, p)

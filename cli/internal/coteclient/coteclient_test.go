@@ -1,4 +1,4 @@
-package hubclient
+package coteclient
 
 import (
 	"encoding/base64"
@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"agent-hub/cli/internal/config"
+	"agentcote/cli/internal/config"
 )
 
 func makeTestJWT(exp time.Time) string {
@@ -48,7 +48,7 @@ func TestTokenCachedAndRefreshed(t *testing.T) {
 				},
 				"call": n,
 			})
-		case "/api/hub/event":
+		case "/api/cote/event":
 			eventCalls.Add(1)
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"ok":true}`))
@@ -121,7 +121,7 @@ func TestTokenCachedAndRefreshed(t *testing.T) {
 	}
 }
 
-func TestOnlyHubclientImportsNetHTTP(t *testing.T) {
+func TestOnlyCoteclientImportsNetHTTP(t *testing.T) {
 	cliRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("abs cli root: %v", err)
@@ -143,7 +143,7 @@ func TestOnlyHubclientImportsNetHTTP(t *testing.T) {
 			return err
 		}
 		relSlash := filepath.ToSlash(rel)
-		if strings.HasPrefix(relSlash, "internal/hubclient/") {
+		if strings.HasPrefix(relSlash, "internal/coteclient/") {
 			return nil
 		}
 
@@ -158,7 +158,7 @@ func TestOnlyHubclientImportsNetHTTP(t *testing.T) {
 				continue
 			}
 			if unq == "net/http" || strings.HasPrefix(unq, "net/http/") {
-				t.Errorf("non-hubclient file %s imports %q", relSlash, unq)
+				t.Errorf("non-coteclient file %s imports %q", relSlash, unq)
 			}
 		}
 		return nil

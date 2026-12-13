@@ -11,13 +11,17 @@ import (
 	"runtime"
 	"strings"
 
-	"agent-hub/cli/internal/config"
+	"agentcote/cli/internal/config"
 )
 
-const keychainService = "agent-hub"
+const keychainService = "agentcote"
 
 func useFileBackend() bool {
-	if strings.EqualFold(os.Getenv("HUB_SECRETS_BACKEND"), "file") {
+	backend := os.Getenv("COTE_SECRETS_BACKEND")
+	if backend == "" {
+		backend = os.Getenv("HUB_SECRETS_BACKEND")
+	}
+	if strings.EqualFold(backend, "file") {
 		return true
 	}
 	return runtime.GOOS != "darwin"

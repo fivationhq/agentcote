@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"agent-hub/cli/internal/config"
+	"agentcote/cli/internal/config"
 	"gopkg.in/yaml.v3"
 )
 

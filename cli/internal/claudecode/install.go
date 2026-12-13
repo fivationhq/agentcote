@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const pluginRef = "agent-hub@agent-hub-local"
+const pluginRef = "agentcote@agentcote-local"
 
 // Install registers the local Claude Code plugin marketplace and installs the
 // monitor-only agent-hub plugin. It is idempotent; if the `claude` CLI is not
@@ -47,6 +47,9 @@ func InstallWith(
 }
 
 func defaultPluginDir() string {
+	if env := strings.TrimSpace(os.Getenv("COTE_CLAUDE_PLUGIN_DIR")); env != "" {
+		return env
+	}
 	if env := strings.TrimSpace(os.Getenv("HUB_CLAUDE_PLUGIN_DIR")); env != "" {
 		return env
 	}

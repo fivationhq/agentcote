@@ -1,13 +1,13 @@
 {
-  "name": "agent-hub-local",
+  "name": "agentcote-local",
   "owner": {
-    "name": "Agent Hub"
+    "name": "AgentCote"
   },
   "plugins": [
     {
-      "name": "agent-hub",
+      "name": "agentcote",
       "source": "./",
-      "description": "Monitor-only Agent Hub adapter for Claude Code (status, questions, and project registration).",
+      "description": "Monitor-only AgentCote adapter for Claude Code (status, questions, and project registration).",
       "version": "0.1.0"
     }
   ]

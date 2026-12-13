@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/secrets"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/secrets"
 )
 
 func initTestGitRepo(t *testing.T, dir, remote string) {
@@ -37,7 +37,7 @@ func TestContextFetchesCurrentRepoSummary(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
-	t.Setenv("HUB_SECRETS_BACKEND", "file")
+	t.Setenv("COTE_SECRETS_BACKEND", "file")
 
 	repoDir := filepath.Join(tmp, "demo-api")
 	initTestGitRepo(t, repoDir, "git@github.com:Acme/demo-api.git")

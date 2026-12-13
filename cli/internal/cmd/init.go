@@ -9,16 +9,18 @@ import (
 	"strings"
 	"time"
 
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/harness"
-	"agent-hub/cli/internal/hubclient"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/harness"
 )
 
-// RunInit implements `hub init --hub <url> [--harness antigravity|claude-code|codex] [--workspace ask|Personal] [--machine name] [--profile P] [--skip-enroll]`.
+// RunInit implements `cote init --url <url> [--harness antigravity|claude-code|codex] [--workspace ask|Personal] [--machine name] [--profile P] [--skip-enroll]`.
+// Also accepts `--hub` as an alias for `--url`.
 func RunInit(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	hubURL := fs.String("hub", "", "hub base URL (e.g. https://hub.example.com)")
+	urlFlag := fs.String("url", "", "AgentCote server URL (e.g. https://cote.example.com)")
+	hubAlias := fs.String("hub", "", "alias for --url")
 	harnessFlag := fs.String("harness", "claude-code", "harness name (antigravity, claude-code, codex)")
 	workspace := fs.String("workspace", "ask", "default workspace for initial rules.yaml if absent")
 	machine := fs.String("machine", "", "machine display name (defaults to hostname)")
@@ -28,9 +30,12 @@ func RunInit(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	u := strings.TrimSpace(*hubURL)
+	u := strings.TrimSpace(*urlFlag)
 	if u == "" {
-		fmt.Fprintln(stderr, "error: --hub is required")
+		u = strings.TrimSpace(*hubAlias)
+	}
+	if u == "" {
+		fmt.Fprintln(stderr, "error: --url is required")
 		return 2
 	}
 	h := strings.TrimSpace(*harnessFlag)
@@ -42,8 +47,8 @@ func RunInit(args []string, stdout, stderr io.Writer) int {
 		pName = "prod"
 	}
 
-	// 1. Save hub URL (monitor-only).
-	if code := RunLogin([]string{"--hub", u, "--profile", pName}, stdout, stderr); code != 0 {
+	// 1. Save AgentCote URL (monitor-only).
+	if code := RunLogin([]string{"--url", u, "--profile", pName}, stdout, stderr); code != 0 {
 		return code
 	}
 
@@ -90,9 +95,9 @@ func RunInit(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if !*skipEnroll && !alreadyEnrolled {
-		client := hubclient.New(profile.HubURL, 2*time.Second)
+		client := coteclient.New(profile.HubURL, 2*time.Second)
 		if err := client.Health(); err != nil {
-			fmt.Fprintf(stderr, "error: hub unreachable at %s: %v\n", profile.HubURL, err)
+			fmt.Fprintf(stderr, "error: AgentCote unreachable at %s: %v\n", profile.HubURL, err)
 			return 1
 		}
 		enrollArgs := []string{"--harness", h, "--profile", pName}

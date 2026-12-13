@@ -9,15 +9,15 @@ import (
 	"strings"
 	"time"
 
-	"agent-hub/cli/internal/claudecode"
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/hubclient"
-	"agent-hub/cli/internal/projectkey"
-	"agent-hub/cli/internal/rules"
-	"agent-hub/cli/internal/secrets"
+	"agentcote/cli/internal/claudecode"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/projectkey"
+	"agentcote/cli/internal/rules"
+	"agentcote/cli/internal/secrets"
 )
 
-// RunStatus implements `hub status "<text>" [--session-id S] [--harness H] [--profile P]`.
+// RunStatus implements `cote status "<text>" [--session-id S] [--harness H] [--profile P]`.
 func RunStatus(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -92,21 +92,21 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	client := hubclient.New(profile.HubURL, 2*time.Second)
+	client := coteclient.New(profile.HubURL, 2*time.Second)
 	token, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: authenticate node: %v\n", err)
 		return 1
 	}
 
-	ev := hubclient.Event{
+	ev := coteclient.Event{
 		HarnessSessionID: sessionID,
 		ProjectKey:       key,
 		Type:             "status",
 		Payload:          map[string]any{"text": text},
 	}
 	err = client.Event(token, ev)
-	if errors.Is(err, hubclient.ErrUnauthorized) {
+	if errors.Is(err, coteclient.ErrUnauthorized) {
 		client.InvalidateToken(node.NodeID)
 		token, err = client.AuthNodeFor(node.NodeID, node.Identity, pw)
 		if err == nil {

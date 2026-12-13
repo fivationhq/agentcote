@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"agent-hub/cli/internal/claudecode"
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/harness"
-	"agent-hub/cli/internal/hubclient"
-	"agent-hub/cli/internal/secrets"
+	"agentcote/cli/internal/claudecode"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/harness"
+	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/secrets"
 )
 
 // InstallClaudeCode is invoked after enrolling a claude-code harness.
@@ -24,7 +24,7 @@ var InstallHarness = harness.Install
 
 var enrollPollInterval = 2 * time.Second
 
-// RunEnroll implements `hub enroll --harness claude-code [--machine name] [--profile P]`.
+// RunEnroll implements `cote enroll --harness claude-code [--machine name] [--profile P]`.
 func RunEnroll(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("enroll", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -69,7 +69,7 @@ func RunEnroll(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	client := hubclient.New(profile.HubURL, 2*time.Second)
+	client := coteclient.New(profile.HubURL, 2*time.Second)
 	started, err := client.EnrollStart(m, h)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: enroll start: %v\n", err)
@@ -80,7 +80,7 @@ func RunEnroll(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "Approve at %s/#/enroll?code=%s  code: %s\n", strings.TrimRight(profile.HubURL, "/"), formattedCode, formattedCode)
 
 	deadline := time.Now().Add(10 * time.Minute)
-	var creds []hubclient.Cred
+	var creds []coteclient.Cred
 	for {
 		if time.Now().After(deadline) {
 			fmt.Fprintln(stderr, "error: enrollment timed out after 10 minutes")
@@ -89,7 +89,7 @@ func RunEnroll(args []string, stdout, stderr io.Writer) int {
 		time.Sleep(enrollPollInterval)
 		status, c, err := client.EnrollPoll(started.EnrollID, started.PollSecret)
 		if err != nil {
-			if errors.Is(err, hubclient.ErrGone) {
+			if errors.Is(err, coteclient.ErrGone) {
 				fmt.Fprintln(stderr, "error: enrollment expired or already collected")
 				return 1
 			}

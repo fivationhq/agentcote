@@ -10,22 +10,22 @@ import (
 	"strings"
 	"time"
 
-	"agent-hub/cli/internal/config"
-	"agent-hub/cli/internal/hubclient"
-	"agent-hub/cli/internal/projectkey"
-	"agent-hub/cli/internal/rules"
-	"agent-hub/cli/internal/secrets"
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/projectkey"
+	"agentcote/cli/internal/rules"
+	"agentcote/cli/internal/secrets"
 )
 
-// ContextReport is the structured output of `hub context --json`.
+// ContextReport is the structured output of `cote context --json`.
 type ContextReport struct {
 	ProjectKey string                   `json:"project_key"`
 	Workspace  string                   `json:"workspace"`
-	Project    *hubclient.ProjectRecord `json:"project"`
-	Events     []hubclient.EventRecord  `json:"events"`
+	Project    *coteclient.ProjectRecord `json:"project"`
+	Events     []coteclient.EventRecord  `json:"events"`
 }
 
-// RunContext implements `hub context [--harness H] [--profile P] [--limit 5] [--json]`.
+// RunContext implements `cote context [--harness H] [--profile P] [--limit 5] [--json]`.
 func RunContext(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("context", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -87,7 +87,7 @@ func RunContext(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	client := hubclient.New(profile.HubURL, 2*time.Second)
+	client := coteclient.New(profile.HubURL, 2*time.Second)
 	tok, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: authenticate node: %v\n", err)
@@ -95,7 +95,7 @@ func RunContext(args []string, stdout, stderr io.Writer) int {
 	}
 
 	proj, err := client.ProjectByKey(tok, key)
-	if errors.Is(err, hubclient.ErrUnauthorized) {
+	if errors.Is(err, coteclient.ErrUnauthorized) {
 		client.InvalidateToken(node.NodeID)
 		tok, err = client.AuthNodeFor(node.NodeID, node.Identity, pw)
 		if err == nil {
@@ -107,7 +107,7 @@ func RunContext(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if proj == nil {
-		fmt.Fprintf(stderr, "project %q not found in workspace %s (run `hub add` to register it)\n", key, workspace)
+		fmt.Fprintf(stderr, "project %q not found in workspace %s (run `cote add` to register it)\n", key, workspace)
 		return 1
 	}
 
@@ -124,7 +124,7 @@ func RunContext(args []string, stdout, stderr io.Writer) int {
 		Events:     events,
 	}
 	if report.Events == nil {
-		report.Events = []hubclient.EventRecord{}
+		report.Events = []coteclient.EventRecord{}
 	}
 
 	if *jsonOut {

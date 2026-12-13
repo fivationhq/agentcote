@@ -5,13 +5,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"agent-hub/cli/internal/config"
+	"agentcote/cli/internal/config"
 )
 
 func TestSecretsFileFallback0600(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", tmp)
-	t.Setenv("HUB_SECRETS_BACKEND", "file")
+	t.Setenv("COTE_SECRETS_BACKEND", "file")
 
 	const id = "claude-code/node-1"
 	const secret = "demo-secret-value-40chars-xxxxxxxxxxxxxx"

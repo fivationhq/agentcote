@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"agent-hub/cli/internal/rules"
+	"agentcote/cli/internal/rules"
 )
 
 func TestRulesInitAddList(t *testing.T) {

@@ -1,4 +1,4 @@
-package hubclient
+package coteclient
 
 import (
 	"bytes"
@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"agent-hub/cli/internal/config"
+	"agentcote/cli/internal/config"
 )
 
 const tokenRefreshSkew = 5 * time.Minute
@@ -109,7 +109,7 @@ func (c *Client) EnrollStart(machine, harness string) (EnrollStart, error) {
 		"machine": machine,
 		"harness": harness,
 	}
-	status, raw, err := c.postJSON("/api/hub/enroll/start", "", body)
+	status, raw, err := c.postJSON("/api/cote/enroll/start", "", body)
 	if err != nil {
 		return out, err
 	}
@@ -128,7 +128,7 @@ func (c *Client) EnrollPoll(id, pollSecret string) (string, []Cred, error) {
 		"enroll_id":   id,
 		"poll_secret": pollSecret,
 	}
-	status, raw, err := c.postJSON("/api/hub/enroll/poll", "", body)
+	status, raw, err := c.postJSON("/api/cote/enroll/poll", "", body)
 	if err != nil {
 		return "", nil, err
 	}
@@ -237,7 +237,7 @@ func (c *Client) InvalidateToken(nodeID string) {
 
 // Event sends a session event to POST /api/hub/event.
 func (c *Client) Event(token string, ev Event) error {
-	status, raw, err := c.postJSON("/api/hub/event", token, ev)
+	status, raw, err := c.postJSON("/api/cote/event", token, ev)
 	if err != nil {
 		return err
 	}
@@ -252,7 +252,7 @@ func (c *Client) Event(token string, ev Event) error {
 
 // UpsertProject creates or updates a project via POST /api/hub/project.
 func (c *Client) UpsertProject(token string, p Project) (string, error) {
-	status, raw, err := c.postJSON("/api/hub/project", token, p)
+	status, raw, err := c.postJSON("/api/cote/project", token, p)
 	if err != nil {
 		return "", err
 	}
@@ -285,7 +285,7 @@ func (c *Client) Health() error {
 
 // Me verifies a node token against GET /api/hub/me and returns its node_id and workspace.
 func (c *Client) Me(token string) (nodeID, workspaceID string, err error) {
-	status, raw, err := c.getJSON("/api/hub/me", token)
+	status, raw, err := c.getJSON("/api/cote/me", token)
 	if err != nil {
 		return "", "", err
 	}

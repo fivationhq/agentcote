@@ -6,10 +6,10 @@ import (
 	"io"
 	"strings"
 
-	"agent-hub/cli/internal/harness"
+	"agentcote/cli/internal/harness"
 )
 
-// RunSetupHarness implements `hub setup-harness --harness <antigravity|claude-code|codex|all>`.
+// RunSetupHarness implements `cote setup-harness --harness <antigravity|claude-code|codex|all>`.
 func RunSetupHarness(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("setup-harness", flag.ContinueOnError)
 	fs.SetOutput(stderr)
