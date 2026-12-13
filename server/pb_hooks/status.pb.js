@@ -25,9 +25,21 @@ routerAdd("GET", "/api/cote/status", (e) => {
   harnessesEnrolled.sort();
 
   const localNoMFA = util.isLocalNoMFA($app);
-  const mfaMode = localNoMFA ? "local_password_only" : "mfa_otp";
   const settings = $app.settings();
   const smtpConfigured = Boolean(settings.smtp && settings.smtp.enabled && settings.smtp.host);
+  let totpConfigured = false;
+  try {
+    totpConfigured = $app.countRecords("totp_secrets") > 0;
+  } catch (_) {
+    totpConfigured = false;
+  }
+  const mfaMode = localNoMFA
+    ? "local_password_only"
+    : totpConfigured && smtpConfigured
+      ? "mfa_totp_and_otp"
+      : totpConfigured
+        ? "mfa_totp"
+        : "mfa_otp";
   const backupsS3Configured = Boolean(
     settings.backups &&
       settings.backups.s3 &&
@@ -47,13 +59,17 @@ routerAdd("GET", "/api/cote/status", (e) => {
     {
       id: "auth_mode",
       label: "Authentication mode",
-      ok: localNoMFA || smtpConfigured,
+      ok: localNoMFA || totpConfigured || smtpConfigured,
       required: true,
       detail: localNoMFA
         ? "Local loopback password-only mode"
-        : smtpConfigured
-          ? "Password + email OTP MFA enabled"
-          : "SMTP is not configured for MFA OTP",
+        : totpConfigured && smtpConfigured
+          ? "Password + Authenticator TOTP MFA (email OTP fallback enabled)"
+          : totpConfigured
+            ? "Password + Authenticator TOTP MFA enabled"
+            : smtpConfigured
+              ? "Password + email OTP MFA enabled"
+              : "Configure Authenticator TOTP or SMTP for MFA",
       action: null,
     },
     {
@@ -123,6 +139,7 @@ routerAdd("GET", "/api/cote/status", (e) => {
   return e.json(200, {
     ready: ready,
     mfa_mode: mfaMode,
+    totp_configured: totpConfigured,
     smtp_configured: smtpConfigured,
     backups_s3_configured: backupsS3Configured,
     counts: {

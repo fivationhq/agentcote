@@ -162,6 +162,22 @@ func TestTOTPZeroSMTPSetupLoginRecoveryAndLockout(t *testing.T) {
 	if statusSt != http.StatusOK {
 		t.Fatalf("JWT from TOTP auth failed /api/cote/status: %d %v", statusSt, statusBody)
 	}
+	if statusBody["totp_configured"] != true || statusBody["mfa_mode"] != "mfa_totp" {
+		t.Fatalf("expected totp_configured=true and mfa_mode=mfa_totp in /api/cote/status, got: %v", statusBody)
+	}
+	authModeOK := false
+	if checks, ok := statusBody["checks"].([]any); ok {
+		for _, item := range checks {
+			if m, ok := item.(map[string]any); ok && m["id"] == "auth_mode" {
+				if m["ok"] == true && strings.Contains(m["detail"].(string), "Authenticator TOTP") {
+					authModeOK = true
+				}
+			}
+		}
+	}
+	if !authModeOK {
+		t.Fatalf("expected auth_mode check ok=true with Authenticator TOTP detail, got checks=%v", statusBody["checks"])
+	}
 
 	// 7. Replaying the same 6-digit TOTP code in the same step fails (401)
 	_, pwBody2 := hub.Anon.Do(http.MethodPost, "/api/collections/users/auth-with-password", map[string]any{
