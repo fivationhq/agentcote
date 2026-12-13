@@ -1,0 +1,176 @@
+package cmd
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"agent-hub/cli/internal/config"
+	"agent-hub/cli/internal/hubclient"
+	"agent-hub/cli/internal/projectkey"
+	"agent-hub/cli/internal/rules"
+	"agent-hub/cli/internal/secrets"
+)
+
+const (
+	emitHTTPTimeout = 2 * time.Second
+	emitMaxLogBytes = 1 << 20 // 1 MB
+)
+
+// MapClaudeCodeHook maps a Claude Code hook event and its stdin payload into a
+// hubclient.Event and optional fixed stdout reminder. Wired in Task 9.
+var MapClaudeCodeHook func(event string, stdin []byte) (hubclient.Event, string, bool)
+
+// RunEmit implements `hub emit`. In P0 monitor-only mode it ALWAYS returns 0
+// and never writes anything to stdout except a fixed local reminder from a hook.
+func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
+	start := time.Now()
+
+	fs := flag.NewFlagSet("emit", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	harness := fs.String("harness", "", "harness name")
+	evType := fs.String("type", "", "event type")
+	sessionID := fs.String("session-id", "", "harness session id")
+	payloadJSON := fs.String("payload-json", "", "JSON object payload")
+	fromHook := fs.String("from-hook", "", "Claude Code hook event name")
+	profileFlag := fs.String("profile", "", "profile name")
+
+	if err := fs.Parse(args); err != nil {
+		logEmitError("parse flags: %v", err)
+		return 0
+	}
+
+	var ev hubclient.Event
+	if *fromHook != "" {
+		rawIn, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
+		if err != nil {
+			logEmitError("read hook stdin: %v", err)
+			return 0
+		}
+		if MapClaudeCodeHook == nil {
+			logEmitError("hook mapper not configured for %q", *fromHook)
+			return 0
+		}
+		mapped, hookOut, ok := MapClaudeCodeHook(*fromHook, rawIn)
+		if hookOut != "" {
+			_, _ = io.WriteString(stdout, hookOut)
+		}
+		if !ok {
+			return 0
+		}
+		ev = mapped
+	} else {
+		if *evType == "" {
+			logEmitError("missing --type")
+			return 0
+		}
+		ev = hubclient.Event{
+			HarnessSessionID: *sessionID,
+			Type:             *evType,
+		}
+		if strings.TrimSpace(*payloadJSON) != "" {
+			var p map[string]any
+			if err := json.Unmarshal([]byte(*payloadJSON), &p); err != nil {
+				logEmitError("invalid --payload-json: %v", err)
+				return 0
+			}
+			ev.Payload = p
+		}
+	}
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		logEmitError("getwd: %v", err)
+		return 0
+	}
+	if ev.ProjectKey == "" {
+		key, err := projectkey.Key(cwd)
+		if err != nil {
+			logEmitError("project key: %v", err)
+			return 0
+		}
+		ev.ProjectKey = key
+	}
+	remote := projectkey.Remote(cwd)
+
+	ruleList, err := rules.LoadDefault()
+	if err != nil {
+		logEmitError("load rules: %v", err)
+		return 0
+	}
+	workspace, ok := rules.Resolve(ruleList, cwd, remote)
+	if !ok {
+		logEmitError("not enrolled for workspace (rules returned no workspace for %s)", cwd)
+		return 0
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		logEmitError("load config: %v", err)
+		return 0
+	}
+	profile, err := cfg.Active(*profileFlag)
+	if err != nil {
+		logEmitError("active profile: %v", err)
+		return 0
+	}
+
+	h := strings.TrimSpace(*harness)
+	if h == "" {
+		h = "claude-code"
+	}
+	node, ok := profile.FindNode(h, workspace)
+	if !ok {
+		logEmitError("not enrolled for workspace %q (harness %q)", workspace, h)
+		return 0
+	}
+
+	pw, err := secrets.Load(h + "/" + node.NodeID)
+	if err != nil {
+		logEmitError("load secret for %s/%s: %v", h, node.NodeID, err)
+		return 0
+	}
+
+	client := hubclient.New(profile.HubURL, emitHTTPTimeout)
+	token, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
+	if err != nil {
+		logEmitError("auth node %s: %v", node.NodeID, err)
+		return 0
+	}
+
+	err = client.Event(token, ev)
+	if errors.Is(err, hubclient.ErrUnauthorized) && time.Since(start) < 1500*time.Millisecond {
+		client.InvalidateToken(node.NodeID)
+		token, err = client.AuthNodeFor(node.NodeID, node.Identity, pw)
+		if err == nil {
+			err = client.Event(token, ev)
+		}
+	}
+	if err != nil {
+		logEmitError("emit event %s: %v", ev.Type, err)
+	}
+	return 0
+}
+
+func logEmitError(format string, args ...any) {
+	dir := config.StateDir()
+	logPath := filepath.Join(dir, "emit-errors.log")
+
+	if info, err := os.Stat(logPath); err == nil && info.Size() >= emitMaxLogBytes {
+		_ = os.Rename(logPath, logPath+".1")
+	}
+
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	line := fmt.Sprintf("%s %s\n", time.Now().UTC().Format(time.RFC3339), fmt.Sprintf(format, args...))
+	_, _ = f.WriteString(line)
+}

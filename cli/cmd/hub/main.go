@@ -4,6 +4,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+
+	"agent-hub/cli/internal/cmd"
 )
 
 // Version is overridden at build time via -ldflags "-X main.Version=vX.Y.Z".
@@ -20,6 +22,9 @@ func run(args []string) int {
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage: hub [--version] <command> [args]")
 		fmt.Fprintln(os.Stderr, "Commands:")
+		fmt.Fprintln(os.Stderr, "  login     Save hub URL for a profile")
+		fmt.Fprintln(os.Stderr, "  enroll    Enroll this machine and harness with the hub")
+		fmt.Fprintln(os.Stderr, "  emit      Emit a session event (monitor-only, always exits 0)")
 		fmt.Fprintln(os.Stderr, "  version   Print version")
 	}
 
@@ -38,6 +43,12 @@ func run(args []string) int {
 	}
 
 	switch rest[0] {
+	case "login":
+		return cmd.RunLogin(rest[1:], os.Stdout, os.Stderr)
+	case "enroll":
+		return cmd.RunEnroll(rest[1:], os.Stdout, os.Stderr)
+	case "emit":
+		return cmd.RunEmit(rest[1:], os.Stdin, os.Stdout)
 	case "version":
 		fmt.Println(Version)
 		return 0

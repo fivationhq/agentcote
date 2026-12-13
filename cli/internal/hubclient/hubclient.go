@@ -1,0 +1,345 @@
+package hubclient
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"agent-hub/cli/internal/config"
+)
+
+const tokenRefreshSkew = 5 * time.Minute
+
+var (
+	// ErrUnauthorized is returned when the hub responds with HTTP 401.
+	ErrUnauthorized = errors.New("hub unauthorized")
+	// ErrGone is returned when an enrollment has expired or was already collected.
+	ErrGone = errors.New("enrollment expired or already collected")
+)
+
+// EnrollStart is the response from POST /api/hub/enroll/start.
+type EnrollStart struct {
+	EnrollID   string `json:"enroll_id"`
+	Code       string `json:"code"`
+	PollSecret string `json:"poll_secret"`
+	Expires    string `json:"expires"`
+}
+
+// Cred is a single per-workspace node credential returned by EnrollPoll.
+type Cred struct {
+	WorkspaceID   string `json:"workspace_id"`
+	WorkspaceName string `json:"workspace_name"`
+	NodeID        string `json:"node_id"`
+	Identity      string `json:"identity"`
+	Password      string `json:"password"`
+}
+
+// Event is the payload sent to POST /api/hub/event.
+type Event struct {
+	HarnessSessionID string         `json:"harness_session_id"`
+	ProjectKey       string         `json:"project_key"`
+	Type             string         `json:"type"`
+	Payload          map[string]any `json:"payload,omitempty"`
+}
+
+// Project is the payload sent to POST /api/hub/project.
+type Project struct {
+	Key    string `json:"key"`
+	Title  string `json:"title,omitempty"`
+	Goal   string `json:"goal,omitempty"`
+	Status string `json:"status,omitempty"`
+}
+
+// Client is the sole HTTP client for the CLI.
+type Client struct {
+	baseURL    string
+	httpClient *http.Client
+
+	mu        sync.Mutex
+	memTokens map[string]string
+}
+
+// New constructs a Client whose every HTTP call enforces timeout.
+func New(baseURL string, timeout time.Duration) *Client {
+	if timeout <= 0 {
+		timeout = 2 * time.Second
+	}
+	return &Client{
+		baseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		httpClient: &http.Client{Timeout: timeout},
+		memTokens:  map[string]string{},
+	}
+}
+
+// EnrollStart initiates node enrollment for (machine, harness).
+func (c *Client) EnrollStart(machine, harness string) (EnrollStart, error) {
+	var out EnrollStart
+	body := map[string]string{
+		"machine": machine,
+		"harness": harness,
+	}
+	status, raw, err := c.postJSON("/api/hub/enroll/start", "", body)
+	if err != nil {
+		return out, err
+	}
+	if status < 200 || status >= 300 {
+		return out, fmt.Errorf("enroll start: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return out, fmt.Errorf("enroll start decode: %w", err)
+	}
+	return out, nil
+}
+
+// EnrollPoll polls for enrollment approval and credentials.
+func (c *Client) EnrollPoll(id, pollSecret string) (string, []Cred, error) {
+	body := map[string]string{
+		"enroll_id":   id,
+		"poll_secret": pollSecret,
+	}
+	status, raw, err := c.postJSON("/api/hub/enroll/poll", "", body)
+	if err != nil {
+		return "", nil, err
+	}
+	if status == http.StatusGone {
+		return "", nil, ErrGone
+	}
+	if status < 200 || status >= 300 {
+		return "", nil, fmt.Errorf("enroll poll: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	var resp struct {
+		Status      string `json:"status"`
+		Credentials []Cred `json:"credentials"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return "", nil, fmt.Errorf("enroll poll decode: %w", err)
+	}
+	return resp.Status, resp.Credentials, nil
+}
+
+// AuthNode authenticates a node with identity and password, using memory and
+// disk token caching when available.
+func (c *Client) AuthNode(identity, password string) (string, error) {
+	return c.AuthNodeFor("", identity, password)
+}
+
+// AuthNodeFor authenticates a node, checking memory and <StateDir>/token-<nodeID>
+// before calling /api/collections/nodes/auth-with-password.
+func (c *Client) AuthNodeFor(nodeID, identity, password string) (string, error) {
+	cacheKey := nodeID
+	if cacheKey == "" {
+		cacheKey = identity
+	}
+
+	c.mu.Lock()
+	if tok, ok := c.memTokens[cacheKey]; ok && jwtValidFor(tok, tokenRefreshSkew) {
+		c.mu.Unlock()
+		return tok, nil
+	}
+	c.mu.Unlock()
+
+	if nodeID != "" {
+		if tok, ok := readCachedToken(nodeID); ok && jwtValidFor(tok, tokenRefreshSkew) {
+			c.mu.Lock()
+			c.memTokens[cacheKey] = tok
+			c.mu.Unlock()
+			return tok, nil
+		}
+	}
+
+	body := map[string]string{
+		"identity": identity,
+		"password": password,
+	}
+	status, raw, err := c.postJSON("/api/collections/nodes/auth-with-password", "", body)
+	if err != nil {
+		return "", err
+	}
+	if status == http.StatusUnauthorized || status == http.StatusBadRequest {
+		return "", fmt.Errorf("%w: status %d", ErrUnauthorized, status)
+	}
+	if status < 200 || status >= 300 {
+		return "", fmt.Errorf("auth node: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+
+	var resp struct {
+		Token  string `json:"token"`
+		Record struct {
+			ID string `json:"id"`
+		} `json:"record"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return "", fmt.Errorf("auth node decode: %w", err)
+	}
+	if resp.Token == "" {
+		return "", errors.New("auth node: empty token in response")
+	}
+
+	diskID := nodeID
+	if diskID == "" {
+		diskID = resp.Record.ID
+	}
+
+	c.mu.Lock()
+	c.memTokens[cacheKey] = resp.Token
+	if diskID != "" {
+		c.memTokens[diskID] = resp.Token
+	}
+	c.mu.Unlock()
+
+	if diskID != "" {
+		_ = writeCachedToken(diskID, resp.Token)
+	}
+	return resp.Token, nil
+}
+
+// InvalidateToken clears both the in-memory and on-disk cached token for nodeID.
+func (c *Client) InvalidateToken(nodeID string) {
+	if nodeID == "" {
+		return
+	}
+	c.mu.Lock()
+	delete(c.memTokens, nodeID)
+	c.mu.Unlock()
+	_ = os.Remove(tokenFilePath(nodeID))
+}
+
+// Event sends a session event to POST /api/hub/event.
+func (c *Client) Event(token string, ev Event) error {
+	status, raw, err := c.postJSON("/api/hub/event", token, ev)
+	if err != nil {
+		return err
+	}
+	if status == http.StatusUnauthorized {
+		return ErrUnauthorized
+	}
+	if status < 200 || status >= 300 {
+		return fmt.Errorf("event: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	return nil
+}
+
+// UpsertProject creates or updates a project via POST /api/hub/project.
+func (c *Client) UpsertProject(token string, p Project) (string, error) {
+	status, raw, err := c.postJSON("/api/hub/project", token, p)
+	if err != nil {
+		return "", err
+	}
+	if status == http.StatusUnauthorized {
+		return "", ErrUnauthorized
+	}
+	if status < 200 || status >= 300 {
+		return "", fmt.Errorf("upsert project: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	var resp struct {
+		ProjectID string `json:"project_id"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return "", fmt.Errorf("upsert project decode: %w", err)
+	}
+	return resp.ProjectID, nil
+}
+
+func (c *Client) postJSON(path, token string, payload any) (int, []byte, error) {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return 0, nil, err
+	}
+	req, err := http.NewRequest(http.MethodPost, c.baseURL+path, bytes.NewReader(encoded))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return resp.StatusCode, nil, err
+	}
+	return resp.StatusCode, raw, nil
+}
+
+func tokenFilePath(nodeID string) string {
+	safe := strings.ReplaceAll(nodeID, "/", "_")
+	return filepath.Join(config.StateDir(), "token-"+safe)
+}
+
+func readCachedToken(nodeID string) (string, bool) {
+	data, err := os.ReadFile(tokenFilePath(nodeID))
+	if err != nil {
+		return "", false
+	}
+	tok := strings.TrimSpace(string(data))
+	if tok == "" {
+		return "", false
+	}
+	return tok, true
+}
+
+func writeCachedToken(nodeID, tok string) error {
+	dir := config.StateDir()
+	tmp, err := os.CreateTemp(dir, "token-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.WriteString(tok); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, tokenFilePath(nodeID)); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+func jwtValidFor(tok string, minRemaining time.Duration) bool {
+	parts := strings.Split(tok, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return false
+	}
+	var claims struct {
+		Exp float64 `json:"exp"`
+	}
+	if err := json.Unmarshal(payloadBytes, &claims); err != nil || claims.Exp <= 0 {
+		return false
+	}
+	expTime := time.Unix(int64(claims.Exp), 0)
+	return time.Until(expTime) > minRemaining
+}
