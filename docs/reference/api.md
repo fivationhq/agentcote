@@ -25,22 +25,39 @@ Errors are JSON: `{"error": "<code>"}`, sometimes with `detail`.
 | `POST /api/cote/setup` | setup token | Create the owner account, MFA secret + 8 recovery codes (if TOTP), and starter workspaces (once) |
 | `GET /api/cote/auth/mfa-methods` | anonymous | Report hub-level active MFA methods (`totp`, `email_otp`, `local_no_mfa`) without leaking user info |
 | `POST /api/cote/auth/totp` | pending `mfaId` | Complete owner MFA using a 6-digit TOTP code or one-time recovery code |
+| `POST /api/cote/auth/qr/create` | owner | Create a single-use 90 s mobile QR login session + 8-char code (`Cache-Control: no-store`) |
+| `GET /api/cote/auth/qr/status` | owner | Poll QR login session status (`pending`, `used`, `revoked`, `expired`) |
+| `POST /api/cote/auth/qr/revoke` | owner | Revoke one (`id`) or all pending QR login sessions for the owner |
+| `POST /api/cote/auth/qr/redeem` | public (single-use) | Redeem a QR `token` or 8-char `code` for a fresh owner JWT (`Cache-Control: no-store`) |
 | `POST /api/cote/enroll/start` | anonymous | Start enrollment; returns a code and a poll secret |
 | `POST /api/cote/enroll/approve` | owner | Approve a code for chosen workspaces |
 | `POST /api/cote/enroll/poll` | holder of the poll secret | Collect credentials (once) after approval |
 | `POST /api/cote/node/revoke` | owner | Revoke a node immediately |
-| `GET /api/cote/me` | node | Who am I: node ID and workspace |
+| `POST /api/cote/node/token` | owner | Create a workspace-scoped node with a revocable `cote_nt_…` API token |
+| `POST /api/cote/node/update` | owner | Rename a node's display `label` |
+| `POST /api/cote/nodes/prune-revoked` | owner | Delete revoked nodes that have no active sessions |
+| `GET /api/cote/me` | node | Who am I: node ID and workspace (also ingests `X-Cote-Mode` / `X-Cote-Version`) |
 | `POST /api/cote/project` | node | Create or update a project in the node's workspace |
-| `POST /api/cote/event` | node | Report a session event |
+| `POST /api/cote/project/archive` | owner or node | Archive (or owner-unarchive) a project and end its active sessions |
+| `POST /api/cote/project/delete` | owner | Permanently delete a project and all its sessions, events, requests, and messages |
+| `POST /api/cote/workspace/delete` | owner | Delete a workspace (exact `confirm_name`, 409 guard unless `force: true`) |
+| `POST /api/cote/event` | node | Report a session event (also ingests `X-Cote-Mode` / `X-Cote-Version`) |
+| `GET /api/cote/sessions` | owner or node | List active sessions (owner: all or `?workspace=`; node: strictly own workspace) |
 | `GET /api/cote/status` | owner | Readiness and counts, for the dashboard's Doctor page |
+| `GET /api/cote/debug` | owner | Redacted hub diagnostic snapshot (`queue_counts`, recent sessions/messages, nodes; `no-store`) |
+| `GET /api/cote/export` | owner | Redacted JSON export of workspaces, projects, sessions, nodes, webhooks, and audit logs (`no-store`) |
+| `POST /api/cote/webhooks/test` | owner | Send a test alert to a configured `alert_webhooks` record |
 | `GET /api/cote/account` | owner | Owner account profile, MFA status, and remaining recovery codes (`Cache-Control: no-store`) |
 | `POST /api/cote/account/password` | owner | Change owner password, invalidate other sessions, and return a fresh token (`Cache-Control: no-store`) |
+| `POST /api/cote/account/sessions/revoke-others` | owner | Rotate owner `tokenKey`, revoke pending QR sessions, and return a fresh JWT (`Cache-Control: no-store`) |
 | `POST /api/cote/account/totp/init` | owner | Generate a new candidate TOTP secret + SVG QR without replacing the active secret (`Cache-Control: no-store`) |
 | `POST /api/cote/account/totp/confirm` | owner | Verify a 6-digit code for the new secret, replace/enable TOTP, and issue 8 new recovery codes (`Cache-Control: no-store`) |
 | `POST /api/cote/account/totp/recovery-codes` | owner | Regenerate 8 single-use recovery codes, invalidating previous ones (`Cache-Control: no-store`) |
 | `POST /api/cote/message` | owner | Queue an `instruct`, `answer`, or `stop` message for an active session |
+| `POST /api/cote/message/update` | owner | Edit a `queued` message before a node leases it |
 | `POST /api/cote/message/cancel` | owner | Cancel a `queued` or `ambiguous` owner message |
 | `POST /api/cote/session/end` | owner | Mark an active session `ended` and close any open requests |
+| `POST /api/cote/sessions/clear-stale` | owner | End all stale sessions (optional `workspace_id`) and close open requests |
 | `POST /api/cote/lease` | node | Atomically lease due queued messages for a session (`stop`-first, 60 s `lease_gen`) |
 | `POST /api/cote/ack` | node | Acknowledge leased messages with exact `lease_gen` match |
 
@@ -93,6 +110,35 @@ Returns `200 {"totp": true, "email_otp": false, "local_no_mfa": false}` so `#/lo
 Accepts either a 6-digit RFC 6238 TOTP code (±1 30-second window, with `last_used_step` replay protection) or one of the 8 single-use recovery codes (`XXXX-XXXX`). On success, delegates to PocketBase's native `RecordAuthResponse` to complete MFA and return `200 {"token": "…", "record": {…}, "meta": {…}}` (`meta.recovery_used` and `meta.recovery_codes_remaining` are included when a recovery code is consumed). Five failed attempts against an `mfaId` invalidate that MFA session and return `429 mfa_locked`.
 
 Errors: `400 mfa_and_code_required`, `401 invalid_or_expired_mfa`, `401 invalid_totp_code`, `429 mfa_locked`.
+
+### `POST /api/cote/auth/qr/create` (owner)
+
+Creates a single-use, short-lived (default 90 s, override with `COTE_QR_LOGIN_TTL_SEC` up to 600 s) QR login session bound to the owner's current `tokenKey` (at most 5 concurrent pending sessions per user; oldest is evicted). Returns `200` (`Cache-Control: no-store`):
+
+```json
+{ "id": "…", "code": "ABCD-EFGH", "login_url": "https://hub/#/login?qr=…",
+  "qr_svg_data_url": "data:image/svg+xml;base64,…", "expires_at": "…", "ttl_sec": 90 }
+```
+
+### `GET /api/cote/auth/qr/status?id=<id>` (owner)
+
+Returns `200` (`Cache-Control: no-store`) with `{"id": "…", "status": "pending|used|revoked|expired", "expires_at": "…"}`. Errors: `400 id_required`, `404 not_found`.
+
+### `POST /api/cote/auth/qr/revoke` (owner)
+
+Body: `{"id": "<id>"}` (or `{}` to revoke all pending QR sessions for the owner). Returns `200 {"ok": true, "revoked": 1}` (`Cache-Control: no-store`).
+
+### `POST /api/cote/auth/qr/redeem` (public, single-use)
+
+```json
+{ "token": "<from QR login_url>" }
+```
+or
+```json
+{ "code": "ABCD-EFGH" }
+```
+
+Atomically consumes the pending QR session (constant-time hash comparison) and issues a fresh owner JWT (`200 {"ok": true, "token": "…", "record": {…}}`, `Cache-Control: no-store`). Fails if the owner's `tokenKey` changed after creation. Five failed code attempts revoke all pending QR sessions and return `429 qr_code_locked`. Errors: `400 token_or_code_required`, `401 invalid_or_expired_qr`, `429 qr_code_locked`.
 
 ### `POST /api/cote/enroll/start`
 
@@ -147,6 +193,18 @@ The node is refused by every route from its next call, and live updates to it st
 ```
 
 Creates a workspace-scoped node with a SHA-256-hashed revocable API token (`cote_nt_…`) for cloud sandboxes (Antigravity Remote Agents Network Secrets, Claude/Codex Cloud) and headless Linux/GPU servers. Returns `200` (`Cache-Control: no-store`) with `{"node_id", "workspace_id", "workspace_name", "machine", "harness", "token"}` **once**. Authenticate node calls via `X-Cote-Node-Token: cote_nt_…` (or `Authorization: Bearer cote_nt_…`). Revoking the node via `POST /api/cote/node/revoke` clears the token hash and invalidates it immediately.
+
+### `POST /api/cote/node/update` (owner)
+
+```json
+{ "node_id": "…", "label": "Work MacBook" }
+```
+
+Updates a node's display `label` (max 100 chars; empty string clears it). Returns `200 {"ok": true, "node_id": "…", "label": "Work MacBook"}`.
+
+### `POST /api/cote/nodes/prune-revoked` (owner)
+
+Deletes all revoked nodes that have no active (`working`, `needs_you`, `idle`, `stale`) sessions. Returns `200 {"ok": true, "pruned": 2}`.
 
 ### `GET /api/cote/version`
 
@@ -306,6 +364,54 @@ Resolves the active session owned by the calling node, marks expired `queued` me
 ```
 
 Atomically marks the leased messages `acked` after verifying node ownership and exact `lease_gen` match (`409 lease_generation_mismatch` on stale generation, `403` on wrong node). Returns `200 {"acked": 1}`.
+
+### `POST /api/cote/workspace/delete` (owner)
+
+```json
+{ "workspace_id": "…", "confirm_name": "Acme", "force": false }
+```
+
+Requires exact `confirm_name` match. If the workspace still has active (non-archived) projects and `force` is not `true`, returns `409 {"error": "workspace_has_active_projects", "active_projects": N}`. Otherwise performs a transactional cascade delete of the workspace's projects, sessions, events, requests, messages, nodes, and the workspace itself.
+
+### `GET /api/cote/sessions` (owner or node)
+
+Lists active sessions.
+
+- **Owner:** returns all active sessions across workspaces, or filters by `?workspace=<id-or-name>`.
+- **Node** (JWT or `X-Cote-Node-Token`): strictly scoped to `node.workspace` (ignores cross-workspace queries).
+
+### `GET /api/cote/debug` (owner)
+
+Returns a redacted hub diagnostic snapshot (`200`, `Cache-Control: no-store`): `server_version`, `mfa_mode`, `stale_threshold_min`, `now`, `queue_counts` (`queued`/`leased`/`acked`/`expired`/`cancelled`/`ambiguous`), `recent_sessions` (up to 15), `recent_messages` (metadata + `body_len`, never raw body), and active `nodes` (with `has_api_token` boolean, never hashes or secrets).
+
+### `GET /api/cote/export` (owner)
+
+Returns a clean, redacted JSON snapshot (`200`, `Cache-Control: no-store`) of `workspaces`, `projects`, `sessions`, `nodes` (no `api_token_hash`, passwords, or `tokenKey`), `alert_webhooks`, and `audit_logs`.
+
+### `POST /api/cote/webhooks/test` (owner)
+
+```json
+{ "webhook_id": "…" }
+```
+
+Dispatches a test alert to the specified `alert_webhooks` record (3 s timeout) and returns `200 {"ok": true, "status_code": 200, "detail": "…"}`. Errors: `400 webhook_id_required`, `404 webhook_not_found`.
+
+### `POST /api/cote/account/sessions/revoke-others` (owner)
+
+Rotates the owner's `tokenKey` (invalidating all other logged-in browsers/devices), revokes any pending QR login sessions, and returns a fresh JWT and user record (`200`, `Cache-Control: no-store`).
+
+### `POST /api/cote/sessions/clear-stale` (owner)
+
+```json
+{ "workspace_id": "<optional>" }
+```
+
+Marks all `stale` sessions (optionally scoped to `workspace_id`) as `ended` and closes any open requests. Returns `200 {"ok": true, "cleared": N}`.
+
+## Additional Collections
+
+- **`alert_webhooks`** (owner-only CRUD; anonymous and nodes denied): stores outbound webhook targets (`name`, `url` — `https://` required, `kind`: `slack` | `discord` | `ntfy` | `generic`, `events`: `needs_you` / `error` / `stale`, `enabled`, `last_status`, `last_sent_at`). Dispatched asynchronously with a 3 s timeout on matching state transitions.
+- **`audit_logs`** (owner list/view only; all write/delete rules `null` — server-written only): redacted audit trail covering QR login create/redeem/revoke, node enroll/revoke/rename/prune, owner messages, session end/clear-stale, revoke-other-sessions, workspace delete, and project archive/delete. Automatically pruned daily (`0 3 * * *`) alongside old `events` and terminal `messages` based on `COTE_RETENTION_DAYS` (default `90`, `0` disables).
 
 ## Not part of the public API
 

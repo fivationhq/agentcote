@@ -67,9 +67,12 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 ## Features
 
 **Now (P0, monitor-only)**
-- Live board grouped by workspace, showing state, goal, latest status, open questions, and per-project **Update & Event History** timelines (`#/p/<id>`)
-- **Opt-in P2 control (off by default):** machines enroll in read-only `monitor` mode; run `cote mode set control` locally to enable answering questions, queueing next-turn instructions, and wrap-up requests from the dashboard (`remote_approval` remains `off`)
-- One-command machine setup (`cote init`) and live self-cleaning diagnostics (`cote doctor --smoke`)
+- Live board grouped by workspace, showing state, goal, latest status, open questions, search & harness filter, pin/favorite projects, safe project links/tags, one-tap Quick-Steer chips, Clear-Stale cleanup, and per-project **Update & Event History** timelines (`#/p/<id>`)
+- **Opt-in P2 control (off by default):** machines enroll in read-only `monitor` mode; run `cote mode set control` locally (or override per-repo via `rules.yaml` with `cote rules add --mode monitor|control`) to enable answering questions, queueing next-turn instructions, and wrap-up requests from the dashboard or CLI (`cote ls`, `cote watch`, `cote owner-login`, `cote steer`; `remote_approval` remains `off`)
+- **Mobile QR login & PWA**: pair a phone in one scan from `#/account` without typing password/MFA on mobile, plus an 8-character single-use code for iOS Home Screen PWAs
+- **Dark Mode, Built-in FAQ (`#/help`), & Debugging Mode**: automatic/manual dark theme, searchable `#/help` FAQ with copyable commands, and redacted Diagnostics/Debugging mode in `#/doctor` + `cote debug`
+- **Alert Webhooks**: outbound Slack, Discord, ntfy, and generic JSON alerts on `needs_you`, `error`, and `stale` transitions (with one-click Test in `#/account`), plus browser notifications & PWA app badge
+- One-command machine setup (`cote init`), live self-cleaning diagnostics (`cote doctor --smoke`), two-way hook smoke tests (`cote hook-test --two-way`), checksum-verified self-updater (`cote update`), and shell completions (`cote completion zsh|bash|fish`)
 - One-command project registration: `cote add --title … --goal … --status …`, or `cote scan` to find and register repos in bulk
 - Periodic status reminders inside Claude Code sessions (the skill asks Codex and Antigravity to report on their own); each status is five lines at most
 - Staleness detection, server-side, unaffected by clock skew between machines
@@ -173,8 +176,14 @@ That's it. Sessions in that project now appear on the board, and Claude Code ses
 | `cote context` | Show this project's goal, status and recent updates (useful when switching machines) |
 | `cote projects` | List the projects your enrolled machines can see |
 | `cote scan [--register] [dir]` | Find git repos under a folder, show their workspace, optionally register them |
-| `cote rules add --match "github.com/acme/*" --workspace Acme` | Assign projects to a workspace automatically |
-| `cote doctor` | Check the CLI setup, credentials, rules and connection to the hub |
+| `cote rules add --match "github.com/acme/*" --workspace Acme [--mode monitor\|control]` | Assign projects to a workspace automatically, with optional per-rule mode override |
+| `cote ls` / `cote watch` | List or live-watch active sessions across workspaces |
+| `cote owner-login --code XXXX-XXXX` / `cote steer --session <id> --text "…"` | Pair CLI as owner and steer any active session from the terminal |
+| `cote doctor [--smoke] [--apply-update]` | Check the CLI setup, credentials, rules, updates, and connection to the hub |
+| `cote hook-test [--two-way]` | Validate installed harness hooks, effective mode, and live hub round-trip |
+| `cote debug [status\|on\|off\|tail\|clear]` | Toggle or inspect the redacted local CLI debug log |
+| `cote update [--check] [--force] [--refresh-hooks]` | Check for or install checksum-verified CLI updates and refresh harness hooks |
+| `cote completion <zsh\|bash\|fish>` | Generate shell completion scripts |
 | `cote reset [--dry-run] [--yes]` | Safely clean local CLI config, Keychain/file credentials, state cache (and optionally `--skills`) without touching `private-terms.txt` |
 
 All commands and flags are in the [CLI reference](docs/reference/cli.md).

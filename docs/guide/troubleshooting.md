@@ -3,11 +3,31 @@
 Start with the built-in checks:
 
 ```bash
-cote doctor          # on the machine: config, rules, hub connection, enrollment, credentials, harness skill
-cote doctor --json   # the same, machine-readable
+cote doctor             # on the machine: config, rules, hub connection, enrollment, credentials, harness skill
+cote doctor --smoke     # self-cleaning live round-trip smoke test
+cote hook-test --two-way # validate harness hooks, effective mode, and live /api/cote/me latency
+cote doctor --json      # machine-readable checklist
 ```
 
-On the dashboard, open **Status** (`#/doctor`) for the hub's side: SMTP, backups, enrolled harnesses, and counts of nodes and sessions.
+On the dashboard, open **Status** (`#/doctor`) for the hub's side (SMTP, backups, enrolled harnesses, counts, and **Debugging Mode**) or **Help** (`#/help`) for the searchable built-in FAQ.
+
+## Debugging Mode (dashboard + CLI)
+
+When diagnosing SSE disconnects, hook delivery, or QR login issues:
+
+1. **Dashboard (`#/doctor`):** Toggle **Debugging Mode** on. A `DEBUG` pill appears in the top bar while a 100-entry redacted ring buffer records route changes, SSE events, and API/QR errors alongside a live `/api/cote/debug` hub snapshot. Click **Copy redacted report** to share diagnostics safely without leaking tokens or message bodies.
+2. **CLI (`cote debug`):** Run `cote debug on`, reproduce the issue, then inspect `cote debug tail` (stored at mode `0600`, auto-trimmed at 256 KB, with Bearer tokens, `cote_nt_…`, passwords, and secrets redacted). Turn it off when done with `cote debug off` (or wipe with `cote debug clear`).
+
+## Mobile QR login & iOS Home Screen PWA
+
+- QR login codes expire after **90 seconds** and are single-use. If a scan says invalid or expired, generate a fresh code on `#/account`.
+- On **iOS**, scanning a QR code with the Camera app opens Safari rather than an installed Home Screen PWA (which has isolated storage). Open the Home Screen app directly, tap **Sign in from PC (QR / code)** on `#/login`, and type the 8-character `XXXX-XXXX` code shown on `#/account`.
+
+## Updating the CLI (`cote update`)
+
+- Run `cote update --check` (or `--json`) to check for a newer release without modifying your binary.
+- Run `cote update` to install a checksum-verified release and refresh all installed harness hooks/skills automatically (or `cote update --refresh-hooks` to refresh hooks without downloading a binary).
+- For private repositories or GitHub API rate limits, set `GITHUB_TOKEN` (sent only to `api.github.com` / `github.com`). If installed via Homebrew, run `brew upgrade fivationhq/tap/cote`.
 
 ## `cote doctor` checks
 

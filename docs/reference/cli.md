@@ -13,13 +13,26 @@ Every command that talks to the hub accepts `--profile <name>`. The profile pick
 | [`enroll`](#cote-enroll) | Enroll this machine and harness |
 | [`setup-harness`](#cote-setup-harness) | Install the plugin or skill for a harness |
 | [`rules`](#cote-rules) | Create, add and list workspace rules |
-| [`doctor`](#cote-doctor) | Check readiness |
+| [`doctor`](#cote-doctor) | Check readiness (and optionally run `--smoke` or `--apply-update`) |
+| [`hook-test`](#cote-hook-test) | Validate installed harness hooks, effective mode, and live hub latency |
+| [`debug`](#cote-debug) | Toggle, inspect, or clear the redacted local CLI debug log |
 | [`add`](#cote-add) | Register the current project |
 | [`scan`](#cote-scan) | Find git repos and optionally register them |
 | [`projects`](#cote-projects) | List visible projects |
+| [`ls`](#cote-ls) | List active sessions across workspaces |
+| [`watch`](#cote-watch) | Live-refresh active sessions in the terminal |
+| [`owner-login`](#cote-owner-login) | Pair the CLI as owner using an 8-character pairing code |
+| [`steer`](#cote-steer) | Send an instruction, answer, or stop message to an active session |
 | [`context`](#cote-context) | Show the current project's summary and recent updates |
 | [`status`](#cote-status) | Post a status update |
 | [`emit`](#cote-emit) | Send a raw session event (used by hooks) |
+| [`mode`](#cote-mode) | Show or switch local `monitor` / `control` mode |
+| [`inbox`](#cote-inbox) | Lease and acknowledge queued owner messages |
+| [`listen`](#cote-listen) | Subscribe to wake-only SSE notifications in `control` mode |
+| [`remove`](#cote-remove-alias-cote-unregister) | Archive a project and silence local hooks |
+| [`update`](#cote-update) | Check for or install checksum-verified CLI updates and refresh hooks |
+| [`completion`](#cote-completion) | Generate `zsh`, `bash`, or `fish` shell completion scripts |
+| [`reset`](#cote-reset) | Safely clear local CLI config, credentials, and state |
 | `help` | Print command usage and help (`--help`, `-h`) |
 | `version` | Print the version (same as `--version`) |
 
@@ -66,19 +79,40 @@ Pass `--disable` to uninstall/disable the harness integration cleanly.
 
 ```bash
 cote rules init [--workspace ask] [--force]
-cote rules add --match <glob> --workspace <name|ask>
+cote rules add --match <glob> --workspace <name|ask|ignore> [--mode monitor|control]
 cote rules list
 ```
 
-Globs match the absolute project path or the normalized git remote (`host/owner/repo`). The first match wins. See [workspace rules](../guide/using.md#workspace-rules).
+Globs match the absolute project path or the normalized git remote (`host/owner/repo`). The first match wins. Passing `--mode monitor|control` sets an optional per-rule mode override that takes precedence over the profile's default `mode_cap` for matching repositories (for example, keeping client repos read-only while enabling `control` on personal repos). See [workspace rules](../guide/using.md#workspace-rules).
 
 ## `cote doctor`
 
 ```bash
-cote doctor [--harness <name>] [--profile <name>] [--smoke] [--json]
+cote doctor [--harness <name>] [--profile <name>] [--smoke] [--apply-update] [--json]
 ```
 
-Runs the checks listed in [troubleshooting](../guide/troubleshooting.md#cote-doctor-checks) and reports the active `mode_cap` (`monitor` or `control`). Pass `--smoke` to run a self-cleaning live round-trip smoke test (`session.start` → `status` → `turn.end` → control `lease` if in `control` mode → `session.end`). Exits non-zero if a required check fails.
+Runs the checks listed in [troubleshooting](../guide/troubleshooting.md#cote-doctor-checks), reports the active `mode_cap` (`monitor` or `control`, plus any matching per-rule override), and reports `debug_mode` status. Pass `--smoke` to run a self-cleaning live round-trip smoke test (`session.start` → `status` → `turn.end` → control `lease` if in `control` mode → `session.end`). Pass `--apply-update` to install an available CLI update if one is detected (never runs inside hooks). Exits non-zero if a required check fails.
+
+## `cote hook-test`
+
+```bash
+cote hook-test [--harness <claude-code|antigravity|codex>] [--two-way] [--profile <name>] [--json]
+```
+
+Validates the local harness integration end-to-end: checks Claude Code `hooks.json` (including `asyncRewake: true`), Antigravity `hooks.json`, or the Codex `project-ops` skill; verifies the effective mode (`monitor` vs `control`) for the current directory; measures live `GET /api/cote/me` latency; and with `--two-way`, checks control/inbox readiness and prints actionable next steps if anything is missing.
+
+## `cote debug`
+
+```bash
+cote debug [status|on|off|tail|clear] [--lines 50] [--json]
+```
+
+Manages local CLI debugging mode. When enabled (`cote debug on`), `emit`, `inbox`, `listen`, `status`, `add`, `doctor`, and `update` write redacted diagnostic entries to a private `0600` log in `<state>/debug.log` (auto-trimmed at 256 KB keeping ~64 KB; strips `Bearer`, `X-Cote-Node-Token`, `cote_nt_…`, passwords, tokens, and secrets).
+
+- `cote debug status [--json]`: show whether debug logging is enabled, log file path, and size.
+- `cote debug on` / `cote debug off`: enable or disable debug logging in `config.json`.
+- `cote debug tail [--lines 50]`: print the last `N` lines of the redacted debug log.
+- `cote debug clear`: truncate the debug log.
 
 ## `cote add`
 
@@ -103,6 +137,38 @@ cote projects [--harness claude-code] [--profile <name>] [--json]
 ```
 
 Lists the projects your enrolled nodes can see.
+
+## `cote ls`
+
+```bash
+cote ls [--workspace <name-or-id>] [--harness <name>] [--profile <name>] [--json]
+```
+
+Lists active sessions from `GET /api/cote/sessions`. Uses the saved owner token (`cote owner-login`) to view all workspaces, or falls back to enrolled node credentials (scoped strictly to that node's workspace).
+
+## `cote watch`
+
+```bash
+cote watch [--interval 5s] [--workspace <name-or-id>] [--harness <name>] [--profile <name>]
+```
+
+Continuously refreshes the `cote ls` session table in the terminal (minimum interval `1s`, default `5s`).
+
+## `cote owner-login`
+
+```bash
+cote owner-login --code <XXXX-XXXX> [--url <hub-url>] [--profile <name>]
+```
+
+Redeems a single-use 8-character pairing code generated on `#/account` (`POST /api/cote/auth/qr/redeem`) and stores the owner auth token in the credential store under `owner:<profile>`, enabling `cote ls` across all workspaces and `cote steer`.
+
+## `cote steer`
+
+```bash
+cote steer --session <id> --text "<message>" [--kind instruction|answer|stop] [--profile <name>] [--json]
+```
+
+Queues an owner message (`instruction` maps to `instruct`, plus `answer` or `stop`) to an active session via `POST /api/cote/message`. Requires prior `cote owner-login`.
 
 ## `cote context`
 
@@ -167,13 +233,29 @@ You can also add `ignore` rules directly with `cote rules add --match "<glob>" -
 ## `cote update`
 
 ```bash
-cote update [--check] [--version <vX.Y.Z>] [--auto <on|off|status>] [--yes]
+cote update [--check] [--version <vX.Y.Z>] [--force] [--refresh-hooks] [--auto <on|off|status>] [--json] [--yes]
 ```
 
-Checks for or installs checksum-verified (`SHA256SUMS`) AgentCote CLI updates, atomically replaces the binary, and automatically refreshes all installed harness integrations (`claude-code`, `antigravity`, `codex`). If `cote` was installed via Homebrew, prints `brew upgrade fivationhq/tap/cote` instead.
+Checks for or installs checksum-verified (`SHA256SUMS`) AgentCote CLI updates, atomically replaces the binary, and automatically refreshes all installed harness integrations (`claude-code`, `antigravity`, `codex`). Prefers the configured hub's `/api/cote/version` endpoint before falling back to GitHub Releases. If `GITHUB_TOKEN` (or `GH_TOKEN`) is set, it is attached **only** on requests to `api.github.com` / `github.com` (useful for private repos or higher rate limits). If `cote` was installed via Homebrew, prints `brew upgrade fivationhq/tap/cote` instead.
 
 - `--check`: check whether a newer release is available without modifying the binary.
-- `--auto on|off|status`: enable or disable automatic updates during `cote doctor` (checked at most once every 24 hours; never runs inside hooks). Set `COTE_NO_UPDATE_CHECK=1` to suppress all update checks.
+- `--force`: reinstall even if already on the target version.
+- `--refresh-hooks`: refresh installed harness skills/hooks without downloading a binary.
+- `--json`: output machine-readable JSON.
+- `--version <vX.Y.Z>`: install a specific release tag.
+- `--auto on|off|status`: enable or disable automatic update notices during `cote doctor` (checked at most once every 24 hours; never auto-downloads inside hooks; run `cote doctor --apply-update` or `cote update` to install). Set `COTE_NO_UPDATE_CHECK=1` to suppress all update checks.
+
+## `cote completion`
+
+```bash
+cote completion <zsh|bash|fish>
+```
+
+Prints a shell completion script for all `cote` subcommands and flags. Example for zsh:
+
+```bash
+cote completion zsh > "${fpath[1]}/_cote"
+```
 
 ## `cote reset`
 

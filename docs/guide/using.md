@@ -68,13 +68,14 @@ Open your hub's URL in any browser. It's designed for phones first.
 
 | Page | What you do there |
 |---|---|
-| Board (`#/`) | See active sessions grouped by state (**Needs you**, **Working**, **Idle**, **Stale**) plus registered projects without active sessions below. Duplicate active sessions on the same `(project, node)` collapse into one card with a `+N session` badge. Use workspace tabs to focus on one workspace; your choice is remembered |
+| Board (`#/`) | See active sessions grouped by state (**Needs you**, **Working**, **Idle**, **Stale**) plus registered projects below. Search and filter by harness, pin/favorite projects (`★`), use one-tap Quick-Steer chips, clear all stale sessions, and watch the live SSE status indicator |
 | Enroll (`#/enroll`) | Approve a machine's enrollment code, choose existing workspaces, or create new workspaces on the spot |
-| Nodes (`#/nodes`) | Inspect enrolled machines, harnesses, last-seen timestamps, and revoke compromised or retired nodes |
-| Workspaces (`#/workspaces`) | Create and rename workspaces, pick colors, and adjust default status intervals |
-| Status (`#/doctor`) | Check hub readiness: owner, auth mode, SMTP, S3 backups, enrolled harnesses, and counts of workspaces, nodes, projects, and sessions |
-| Account (`#/account`) | View MFA status and remaining recovery codes, change owner password (signing out other sessions), migrate or enable your Authenticator QR code, and regenerate 8 one-time recovery codes |
-| Login (`#/login`) | Sign in with password + Authenticator / recovery code or email OTP (or password-only on loopback with `COTE_LOCAL_NO_MFA=1`) |
+| Nodes (`#/nodes`) | Inspect enrolled machines, harnesses, `mode_cap` / `cli_version` pills, inline rename, prune revoked nodes, and revoke compromised or retired nodes |
+| Workspaces (`#/workspaces`) | Create, rename, and delete workspaces (two-step confirmation), pick colors, and adjust default status intervals |
+| Status (`#/doctor`) | Check hub readiness, toggle **Debugging Mode** (`DEBUG` pill), inspect the redacted client event ring buffer + `/api/cote/debug` snapshot, and copy a redacted diagnostic report |
+| Account (`#/account`) | Pair a mobile device via **Mobile QR Login** (or 8-char code), toggle **Dark Mode**, configure & test **Alert Webhooks** (Slack/Discord/ntfy/generic), view MFA & recovery codes, change password, sign out all other devices, export redacted JSON data, and inspect the Recent Audit Log |
+| Help (`#/help`) | Searchable built-in FAQ with expandable answers, copyable CLI commands, and quick route links |
+| Login (`#/login`) | Sign in with password + Authenticator / recovery code, email OTP, or **Sign in from PC (QR / code)** |
 
 From the board you can also click any project (`#/p/<id>`) or **History** on any session card to edit its title, goal, status, environment (`dev`/`prod`), archive or permanently delete it, send instructions or end active sessions, and inspect the reverse-chronological **Update & Event History** timeline (server-stamped events and owner messages with delivery status). A revoked node is refused immediately on its next call.
 
@@ -84,13 +85,21 @@ From the board you can also click any project (`#/p/<id>`) or **History** on any
 - **From the web dashboard (`#/p/<id>`):** Click **Archive project** to end active sessions, ignore future hook events, and hide the project from the active board (you can view or **Unarchive** it anytime using **Show archived** at the bottom of the board). Click **Delete permanently** (with inline confirmation) to wipe the project and all of its sessions, events, requests, and messages from the database.
 - **Re-registering later:** Remove the `ignore` rule from `rules.yaml` (or delete `.cote-disable`) and run `cote add --title "..."` (or click **Unarchive** on the board).
 
-## Install on your phone (PWA / Add to Home Screen)
+## Install on your phone (PWA) & Mobile QR login
 
 The dashboard ships as an installable Progressive Web App (`manifest.webmanifest`, Home Screen icons, and a static-shell service worker that never caches API or auth responses):
 
 - **iPhone / iPad (Safari):** Open your hub URL, tap **Share**, then **Add to Home Screen**.
 - **Android (Chrome / Edge):** Tap the in-app **Install app** banner (or browser menu `⋮` → **Install app**).
-- You can also open **Account** (`#/account`) anytime for install instructions or the one-tap install button.
+- **Mobile QR login (no password/MFA typing on phone):** On your signed-in desktop browser, open **Account** (`#/account`) and click **Generate QR code**. Scan it with your phone's camera to sign in immediately (single-use, 90-second expiry).
+- **iOS Home Screen PWA 8-character code:** Because iOS isolates Home Screen PWA storage from Safari, scanning a QR code opens Safari rather than the installed Home Screen app. Instead, open your installed AgentCote PWA, tap **Sign in from PC (QR / code)** on `#/login`, and enter the 8-character `XXXX-XXXX` code shown beside the QR code on `#/account`.
+
+## Debugging Mode, FAQ & CLI updates
+
+- **Built-in FAQ (`#/help`):** Click **Help** in the top bar for a searchable FAQ covering setup, harnesses, QR login, control mode, and updates, with copyable CLI commands.
+- **Debugging Mode:** Enable in **Status** (`#/doctor`) to activate the live `DEBUG` pill, capture a 100-entry redacted client log (routes, SSE, API/QR errors), inspect `/api/cote/debug`, and copy a redacted diagnostic report. On the CLI side, run `cote debug on`, reproduce the issue, and inspect with `cote debug tail`.
+- **Two-way hook check:** Run `cote hook-test --two-way` to verify installed harness hooks, effective `monitor`/`control` mode, and live hub round-trip latency.
+- **Keeping `cote` up to date:** Run `cote update --check` to check for new releases (prefers your hub's `/api/cote/version` before GitHub Releases), `cote update` to install checksum-verified binaries and refresh harness hooks, or `cote update --refresh-hooks` to refresh hooks/skills only.
 
 ## Moving between machines
 
