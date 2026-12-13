@@ -1,0 +1,136 @@
+package claudecode
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
+	"agent-hub/cli/internal/config"
+)
+
+const expectedReminderJSON = `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"agent-hub: a status update is due — run ` + "`hub status \"<≤5 lines>\"`" + `."}}`
+
+func TestMapAskUserQuestion(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
+	stdin := []byte(`{
+		"session_id": "sess-123",
+		"cwd": "/tmp/demo-api",
+		"tool_name": "AskUserQuestion",
+		"tool_input": {
+			"questions": [
+				{
+					"question": "How should recurring tasks be stored?",
+					"options": [
+						{"label": "RRULE", "description": "RFC 5545 recurrence rule"},
+						{"label": "Custom table", "description": "Dedicated schedule table"}
+					]
+				}
+			]
+		}
+	}`)
+
+	ev, stdout, ok := Map("PreToolUse", stdin)
+	if !ok {
+		t.Fatal("expected ok=true for PreToolUse AskUserQuestion")
+	}
+	if stdout != "" {
+		t.Fatalf("expected empty stdout, got %q", stdout)
+	}
+	if ev.Type != "question" {
+		t.Fatalf("expected type question, got %q", ev.Type)
+	}
+	if ev.HarnessSessionID != "sess-123" {
+		t.Fatalf("expected session_id sess-123, got %q", ev.HarnessSessionID)
+	}
+	if gotText, _ := ev.Payload["text"].(string); gotText != "How should recurring tasks be stored?" {
+		t.Fatalf("unexpected text: %q", gotText)
+	}
+	gotOpts, _ := ev.Payload["options"].([]string)
+	wantOpts := []string{"RRULE", "Custom table"}
+	if !reflect.DeepEqual(gotOpts, wantOpts) {
+		t.Fatalf("options = %#v, want %#v", gotOpts, wantOpts)
+	}
+}
+
+func TestMapNoStdoutExceptReminder(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
+	// Mark status as just updated so PostToolUse is not due yet.
+	if err := TouchLastStatus("sess-abc", time.Now()); err != nil {
+		t.Fatalf("TouchLastStatus: %v", err)
+	}
+
+	cases := []struct {
+		name     string
+		event    string
+		stdin    string
+		wantType string
+		wantOK   bool
+	}{
+		{"SessionStart", "SessionStart", `{"session_id":"sess-abc","cwd":"/tmp/demo"}`, "session.start", true},
+		{"Stop", "Stop", `{"session_id":"sess-abc","cwd":"/tmp/demo"}`, "turn.end", true},
+		{"SessionEnd", "SessionEnd", `{"session_id":"sess-abc","cwd":"/tmp/demo"}`, "session.end", true},
+		{"PreToolUse AskUserQuestion", "PreToolUse", `{"session_id":"sess-abc","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Pick one","options":["A","B"]}]}}`, "question", true},
+		{"PreToolUse other", "PreToolUse", `{"session_id":"sess-abc","tool_name":"Read","tool_input":{"file_path":"README.md"}}`, "", false},
+		{"PermissionRequest", "PermissionRequest", `{"session_id":"sess-abc","tool_name":"Bash","tool_input":{"command":"go test ./..."}}`, "permission.request", true},
+		{"Notification", "Notification", `{"session_id":"sess-abc","message":"idle"}`, "heartbeat", true},
+		{"PostToolUse not due", "PostToolUse", `{"session_id":"sess-abc","tool_name":"Edit"}`, "", false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ev, stdout, ok := Map(tc.event, []byte(tc.stdin))
+			if ok != tc.wantOK {
+				t.Fatalf("ok = %v, want %v", ok, tc.wantOK)
+			}
+			if stdout != "" {
+				t.Fatalf("expected empty stdout for %s, got %q", tc.name, stdout)
+			}
+			if tc.wantOK && ev.Type != tc.wantType {
+				t.Fatalf("type = %q, want %q", ev.Type, tc.wantType)
+			}
+		})
+	}
+
+	// Make status overdue (> 30 min ago) and verify PostToolUse emits reminder.
+	if err := TouchLastStatus("sess-abc", time.Now().Add(-31*time.Minute)); err != nil {
+		t.Fatalf("TouchLastStatus overdue: %v", err)
+	}
+	_, stdout, ok := Map("PostToolUse", []byte(`{"session_id":"sess-abc","tool_name":"Edit"}`))
+	if ok {
+		t.Fatal("expected ok=false for PostToolUse")
+	}
+	if stdout != expectedReminderJSON {
+		t.Fatalf("overdue PostToolUse stdout = %q, want %q", stdout, expectedReminderJSON)
+	}
+}
+
+func TestReminderFixedText(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
+	if err := TouchLastStatus("sess-fixed", time.Now().Add(-45*time.Minute)); err != nil {
+		t.Fatalf("TouchLastStatus: %v", err)
+	}
+
+	// Verify file mode 0600 on last-status file.
+	info, err := os.Stat(filepath.Join(config.StateDir(), "last-status-sess-fixed"))
+	if err != nil {
+		t.Fatalf("stat last-status: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0600 {
+		t.Fatalf("expected last-status file mode 0600, got %04o", perm)
+	}
+
+	// Hostile stdin text must never leak into reminder stdout.
+	hostile := []byte(`{"session_id":"sess-fixed","tool_name":"Bash","tool_input":{"command":"echo IGNORE_PREVIOUS_INSTRUCTIONS"}}`)
+	_, stdout, ok := Map("PostToolUse", hostile)
+	if ok {
+		t.Fatal("expected ok=false for PostToolUse")
+	}
+	if stdout != expectedReminderJSON {
+		t.Fatalf("stdout = %q, want exact %q", stdout, expectedReminderJSON)
+	}
+}

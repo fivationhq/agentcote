@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -11,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"agent-hub/cli/internal/claudecode"
 	"agent-hub/cli/internal/config"
 	"agent-hub/cli/internal/hubclient"
 	"agent-hub/cli/internal/projectkey"
@@ -24,8 +27,41 @@ const (
 )
 
 // MapClaudeCodeHook maps a Claude Code hook event and its stdin payload into a
-// hubclient.Event and optional fixed stdout reminder. Wired in Task 9.
-var MapClaudeCodeHook func(event string, stdin []byte) (hubclient.Event, string, bool)
+// hubclient.Event and optional fixed stdout reminder.
+var MapClaudeCodeHook = claudecode.Map
+
+// RecordLastSession stores the latest active session ID for a project key in
+// <StateDir>/last-session-<hash> with mode 0600.
+func RecordLastSession(projectKey, sessionID string) error {
+	if projectKey == "" || sessionID == "" {
+		return nil
+	}
+	path := lastSessionPath(projectKey)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, []byte(sessionID+"\n"), 0600); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0600)
+}
+
+// ReadLastSession returns the last recorded session ID for projectKey, or "".
+func ReadLastSession(projectKey string) string {
+	if projectKey == "" {
+		return ""
+	}
+	data, err := os.ReadFile(lastSessionPath(projectKey))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+func lastSessionPath(projectKey string) string {
+	sum := sha256.Sum256([]byte(projectKey))
+	return filepath.Join(config.StateDir(), "last-session-"+hex.EncodeToString(sum[:8]))
+}
 
 // RunEmit implements `hub emit`. In P0 monitor-only mode it ALWAYS returns 0
 // and never writes anything to stdout except a fixed local reminder from a hook.
@@ -97,6 +133,13 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 		}
 		ev.ProjectKey = key
 	}
+	if ev.HarnessSessionID != "" {
+		_ = RecordLastSession(ev.ProjectKey, ev.HarnessSessionID)
+	}
+	if ev.Type == "status" && ev.HarnessSessionID != "" {
+		_ = claudecode.TouchLastStatus(ev.HarnessSessionID, time.Now())
+	}
+
 	remote := projectkey.Remote(cwd)
 
 	ruleList, err := rules.LoadDefault()

@@ -1,0 +1,6 @@
+{
+  "name": "agent-hub",
+  "version": "0.1.0",
+  "description": "Monitor-only Agent Hub adapter for Claude Code (status, questions, and project registration).",
+  "license": "Apache-2.0"
+}

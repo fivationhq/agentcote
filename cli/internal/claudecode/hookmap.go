@@ -1,0 +1,238 @@
+package claudecode
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"agent-hub/cli/internal/config"
+	"agent-hub/cli/internal/hubclient"
+)
+
+// ReminderJSON is the fixed, locally generated PostToolUse stdout reminder.
+// It never includes hub-sourced or tool-sourced text.
+const ReminderJSON = `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"agent-hub: a status update is due — run ` + "`hub status \"<≤5 lines>\"`" + `."}}`
+
+const (
+	defaultStatusInterval = 30 * time.Minute
+	minStatusIntervalMin  = 5
+	maxStatusIntervalMin  = 60
+)
+
+type hookInput struct {
+	SessionID string          `json:"session_id"`
+	CWD       string          `json:"cwd"`
+	ToolName  string          `json:"tool_name"`
+	ToolInput json.RawMessage `json:"tool_input"`
+}
+
+// Map translates a Claude Code hook event and its stdin JSON into a hub event
+// and an optional fixed stdout reminder. No hook other than an overdue
+// PostToolUse ever produces stdout.
+func Map(event string, stdin []byte) (ev hubclient.Event, stdout string, ok bool) {
+	var in hookInput
+	if len(stdin) > 0 {
+		_ = json.Unmarshal(stdin, &in)
+	}
+
+	switch event {
+	case "SessionStart":
+		if in.SessionID != "" {
+			if _, exists := ReadLastStatus(in.SessionID); !exists {
+				_ = TouchLastStatus(in.SessionID, time.Now())
+			}
+		}
+		return hubclient.Event{
+			HarnessSessionID: in.SessionID,
+			Type:             "session.start",
+		}, "", true
+
+	case "Stop":
+		return hubclient.Event{
+			HarnessSessionID: in.SessionID,
+			Type:             "turn.end",
+		}, "", true
+
+	case "SessionEnd":
+		return hubclient.Event{
+			HarnessSessionID: in.SessionID,
+			Type:             "session.end",
+		}, "", true
+
+	case "PreToolUse":
+		if in.ToolName != "AskUserQuestion" {
+			return hubclient.Event{}, "", false
+		}
+		text, opts := extractQuestion(in.ToolInput)
+		payload := map[string]any{
+			"text":    text,
+			"options": opts,
+		}
+		return hubclient.Event{
+			HarnessSessionID: in.SessionID,
+			Type:             "question",
+			Payload:          payload,
+		}, "", true
+
+	case "PermissionRequest":
+		summary := strings.TrimSpace(in.ToolName)
+		if short := shortenJSON(in.ToolInput, 200); short != "" {
+			if summary != "" {
+				summary += " " + short
+			} else {
+				summary = short
+			}
+		}
+		return hubclient.Event{
+			HarnessSessionID: in.SessionID,
+			Type:             "permission.request",
+			Payload:          map[string]any{"text": summary},
+		}, "", true
+
+	case "Notification":
+		return hubclient.Event{
+			HarnessSessionID: in.SessionID,
+			Type:             "heartbeat",
+		}, "", true
+
+	case "PostToolUse":
+		if in.SessionID != "" && statusDue(in.SessionID, statusInterval()) {
+			return hubclient.Event{}, ReminderJSON, false
+		}
+		return hubclient.Event{}, "", false
+
+	default:
+		return hubclient.Event{}, "", false
+	}
+}
+
+func extractQuestion(raw json.RawMessage) (string, []string) {
+	var input struct {
+		Questions []struct {
+			Question string            `json:"question"`
+			Text     string            `json:"text"`
+			Options  []json.RawMessage `json:"options"`
+		} `json:"questions"`
+	}
+	if err := json.Unmarshal(raw, &input); err != nil || len(input.Questions) == 0 {
+		return "", nil
+	}
+	q := input.Questions[0]
+	text := strings.TrimSpace(q.Question)
+	if text == "" {
+		text = strings.TrimSpace(q.Text)
+	}
+
+	var opts []string
+	for _, optRaw := range q.Options {
+		var s string
+		if err := json.Unmarshal(optRaw, &s); err == nil {
+			if trimmed := strings.TrimSpace(s); trimmed != "" {
+				opts = append(opts, trimmed)
+			}
+			continue
+		}
+		var obj struct {
+			Label string `json:"label"`
+			Title string `json:"title"`
+		}
+		if err := json.Unmarshal(optRaw, &obj); err == nil {
+			lbl := strings.TrimSpace(obj.Label)
+			if lbl == "" {
+				lbl = strings.TrimSpace(obj.Title)
+			}
+			if lbl != "" {
+				opts = append(opts, lbl)
+			}
+		}
+	}
+	return text, opts
+}
+
+func shortenJSON(raw json.RawMessage, maxLen int) string {
+	s := strings.TrimSpace(string(raw))
+	if s == "" || s == "null" || s == "{}" {
+		return ""
+	}
+	var compact map[string]any
+	if err := json.Unmarshal(raw, &compact); err == nil {
+		if b, err := json.Marshal(compact); err == nil {
+			s = string(b)
+		}
+	}
+	if len(s) > maxLen {
+		return s[:maxLen] + "..."
+	}
+	return s
+}
+
+func statusInterval() time.Duration {
+	if raw := strings.TrimSpace(os.Getenv("HUB_STATUS_INTERVAL_MIN")); raw != "" {
+		if mins, err := strconv.Atoi(raw); err == nil {
+			if mins < minStatusIntervalMin {
+				mins = minStatusIntervalMin
+			}
+			if mins > maxStatusIntervalMin {
+				mins = maxStatusIntervalMin
+			}
+			return time.Duration(mins) * time.Minute
+		}
+	}
+	return defaultStatusInterval
+}
+
+func lastStatusPath(sessionID string) string {
+	safe := strings.NewReplacer("/", "_", "\\", "_", "..", "_").Replace(sessionID)
+	return filepath.Join(config.StateDir(), "last-status-"+safe)
+}
+
+// TouchLastStatus records the last status timestamp for sessionID with mode 0600.
+func TouchLastStatus(sessionID string, at time.Time) error {
+	if sessionID == "" {
+		return nil
+	}
+	path := lastStatusPath(sessionID)
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	content := at.UTC().Format(time.RFC3339) + "\n"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		return err
+	}
+	if err := os.Chmod(path, 0600); err != nil {
+		return err
+	}
+	return os.Chtimes(path, at, at)
+}
+
+// ReadLastStatus returns the recorded last status time for sessionID.
+func ReadLastStatus(sessionID string) (time.Time, bool) {
+	if sessionID == "" {
+		return time.Time{}, false
+	}
+	path := lastStatusPath(sessionID)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return time.Time{}, false
+	}
+	if t, err := time.Parse(time.RFC3339, strings.TrimSpace(string(data))); err == nil {
+		return t, true
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return info.ModTime(), true
+}
+
+func statusDue(sessionID string, interval time.Duration) bool {
+	last, ok := ReadLastStatus(sessionID)
+	if !ok {
+		return true
+	}
+	return time.Since(last) >= interval
+}

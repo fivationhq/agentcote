@@ -9,14 +9,14 @@ import (
 	"strings"
 	"time"
 
+	"agent-hub/cli/internal/claudecode"
 	"agent-hub/cli/internal/config"
 	"agent-hub/cli/internal/hubclient"
 	"agent-hub/cli/internal/secrets"
 )
 
 // InstallClaudeCode is invoked after enrolling a claude-code harness.
-// Task 9 wires this to claudecode.Install.
-var InstallClaudeCode = func() error { return nil }
+var InstallClaudeCode = claudecode.Install
 
 // RunEnroll implements `hub enroll --harness claude-code [--machine name] [--profile P]`.
 func RunEnroll(args []string, stdout, stderr io.Writer) int {

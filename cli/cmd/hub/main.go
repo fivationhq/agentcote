@@ -24,6 +24,8 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, "Commands:")
 		fmt.Fprintln(os.Stderr, "  login     Save hub URL for a profile")
 		fmt.Fprintln(os.Stderr, "  enroll    Enroll this machine and harness with the hub")
+		fmt.Fprintln(os.Stderr, "  add       Register the current project with the hub")
+		fmt.Fprintln(os.Stderr, "  status    Emit a short status update for the current session")
 		fmt.Fprintln(os.Stderr, "  emit      Emit a session event (monitor-only, always exits 0)")
 		fmt.Fprintln(os.Stderr, "  version   Print version")
 	}
@@ -47,6 +49,10 @@ func run(args []string) int {
 		return cmd.RunLogin(rest[1:], os.Stdout, os.Stderr)
 	case "enroll":
 		return cmd.RunEnroll(rest[1:], os.Stdout, os.Stderr)
+	case "add":
+		return cmd.RunAdd(rest[1:], os.Stdin, os.Stdout, os.Stderr)
+	case "status":
+		return cmd.RunStatus(rest[1:], os.Stdout, os.Stderr)
 	case "emit":
 		return cmd.RunEmit(rest[1:], os.Stdin, os.Stdout)
 	case "version":
