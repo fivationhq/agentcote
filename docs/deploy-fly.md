@@ -1,8 +1,22 @@
 # Deploying AgentCote to Fly.io
 
-Run separate Fly apps for **staging** (`<name>-staging`) and **production** (`<name>-prod`), each with its own persistent volume, SMTP sender, and S3 backup bucket/prefix.
+Run separate Fly apps for **staging** (`<name>-staging`) and **production** (`<name>-prod`), each with its own persistent volume and optional S3 backup bucket/prefix.
 
 Always run `fly deploy` from the **repository root** because `server/Dockerfile` uses a repo-root build context (copying `server/` and `dashboard/` runtime assets).
+
+## Prerequisites & requirements
+
+Before running the commands below, make sure you have:
+
+1. **A Fly.io account with billing enabled** (Fly Pay-As-You-Go; estimated ~\$3–\$5/month for one `shared-cpu-1x` 256 MB machine + 1 GB persistent SQLite volume).
+2. **The `fly` CLI (`flyctl`) installed and signed in:**
+   - macOS: `brew install flyctl`
+   - Linux: `curl -L https://fly.io/install.sh | sh`
+   - Windows (PowerShell): `pwsh -Command "iwr https://fly.io/install.ps1 -useb | iex"`
+   - Sign in and verify: `fly auth login && fly auth whoami`
+3. **A globally unique Fly app name** (for example `<your-name>-agentcote-staging`) and a Fly region (for example `arn` Stockholm, `fra` Frankfurt, or `iad` Virginia).
+4. **An authenticator app** (1Password, Apple Passwords, Google Authenticator, or Authy) for QR-code MFA and a safe place to store the **8 one-time recovery codes** shown at setup. **No SMTP server is required.**
+5. **Optional:** S3-compatible bucket credentials (`BACKUP_S3_*`, such as Cloudflare R2 or AWS S3) for automated daily backups, and SMTP (`SMTP_*`) only if you prefer email OTP instead of an authenticator app.
 
 ## 1. Create the Fly app (staging and prod)
 
@@ -10,29 +24,41 @@ Repeat the steps below for `<app>` = `<name>-staging`, then `<name>-prod`:
 
 ```bash
 # From the repository root:
-fly launch --no-deploy --copy-config --config server/fly.toml --name <app>
+fly launch --no-deploy --copy-config --config server/fly.toml --name <app> --region arn
 
 # Create the persistent SQLite volume (1 GB is plenty for P0):
-fly volumes create pb_data --size 1 --app <app>
+fly volumes create pb_data --size 1 --region arn --app <app>
 ```
 
 ## 2. Configure secrets
 
-SMTP is mandatory before owner setup can complete (owner MFA uses password + email OTP). S3 backup variables enable daily automated backups (14-day retention).
+Only `APP_URL` is required when using **Authenticator App (QR code) MFA**:
 
 ```bash
 fly secrets set --app <app> \
-  APP_URL="https://<app>.fly.dev" \
-  SMTP_HOST="smtp.example.com" \
-  SMTP_PORT="587" \
-  SMTP_USER="mailer@example.com" \
-  SMTP_PASS="<smtp-password>" \
-  SMTP_FROM="cote@example.com" \
+  APP_URL="https://<app>.fly.dev"
+```
+
+**Optional — daily S3/R2 backups** (14-day retention):
+
+```bash
+fly secrets set --app <app> \
   BACKUP_S3_ENDPOINT="https://s3.example.com" \
   BACKUP_S3_BUCKET="agentcote-backups" \
   BACKUP_S3_REGION="auto" \
   BACKUP_S3_KEY="<s3-access-key>" \
   BACKUP_S3_SECRET="<s3-secret-key>"
+```
+
+**Optional — Email OTP via SMTP** (only needed if you choose Email OTP instead of Authenticator QR MFA):
+
+```bash
+fly secrets set --app <app> \
+  SMTP_HOST="smtp.example.com" \
+  SMTP_PORT="587" \
+  SMTP_USER="mailer@example.com" \
+  SMTP_PASS="<smtp-password>" \
+  SMTP_FROM="cote@example.com"
 ```
 
 ## 3. Deploy
@@ -57,10 +83,11 @@ fly logs --app <app> | grep "SETUP LINK:"
 
 Open `https://<app>.fly.dev/#/setup/<token>` on your browser or phone:
 
-1. Click **Test SMTP** (calls `GET /api/cote/setup/smtp-check` with `X-Setup-Token`).
-2. Create the owner account and optional starter workspaces (for example `Acme`, `Globex`, `Personal`), which consumes the one-time setup token.
-3. Sign in at `#/login` with your password and the email OTP code.
-4. Add or rename workspaces anytime at `#/workspaces`.
+1. **Authenticator App (QR code — default, zero SMTP):** Scan the QR code (or copy the manual Base32 key) into your authenticator app, enter your email, password, optional starter workspaces (for example `Acme`, `Globex`, `Personal`), and the current 6-digit authenticator code, then submit.
+2. **Save your 8 one-time recovery codes** (copy or download `agentcote-recovery-codes.txt` — shown once only) and confirm before continuing.
+3. *(Optional alternative — Email OTP):* Switch to the **Email OTP (SMTP)** tab, click **Test SMTP**, and submit.
+4. Sign in at `#/login` with your password and your 6-digit authenticator code (or a one-time recovery code / email OTP).
+5. Add or rename workspaces anytime at `#/workspaces`.
 
 ## 5. Superuser and Admin UI (private tunnel only)
 

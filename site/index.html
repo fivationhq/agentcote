@@ -141,7 +141,7 @@
           <li>Status reminders inside Claude Code sessions; each status is five lines at most</li>
           <li>Staleness detection on the server, unaffected by clock differences between machines</li>
           <li>Workspace rules by path or git remote; single binary for macOS, Linux (<code>install.sh</code>) and Windows (<code>install.ps1</code>)</li>
-          <li>Owner login with an email code, per-machine credentials you can revoke instantly, admin UI closed to the internet</li>
+          <li>Owner login with Authenticator QR MFA + 8 one-time recovery codes (zero SMTP needed; email OTP optional), instant per-machine revocation, admin UI closed to the internet</li>
           <li>Backups to S3-compatible storage, with a scripted restore rehearsal</li>
         </ul>
       </div>
@@ -176,14 +176,14 @@ APP_URL=http://127.0.0.1:8090 COTE_LOCAL_NO_MFA=1 \
       </div>
       <div>
         <h3>Across your machines</h3>
-        <p>Docker behind Tailscale: no open ports. Login uses a password plus an emailed code, so set your SMTP details first.</p>
+        <p>Docker behind Tailscale: no open ports. Login uses password plus an Authenticator QR code (no SMTP needed).</p>
 <pre><code>APP_URL=http://agentcote.example.ts.net:8080 TS_AUTHKEY=… docker compose \
   -f docker-compose.yml \
   -f docker-compose.tailscale.yml up -d --build</code></pre>
       </div>
       <div>
         <h3>On Fly.io</h3>
-        <p>Public HTTPS, email-code login and S3 backups.</p>
+        <p>Public HTTPS, Authenticator QR MFA (zero SMTP), and optional S3 backups.</p>
         <p><a href="https://github.com/fivationhq/agentcote/blob/main/docs/deploy-fly.md">Follow the Fly guide</a></p>
       </div>
     </div>

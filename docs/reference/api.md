@@ -7,7 +7,7 @@ The hub is PocketBase with a small set of AgentCote routes under `/api/cote/`. M
 | Caller | How it authenticates | Notes |
 |---|---|---|
 | **Node** (a harness on a machine) | PocketBase auth token for its `nodes` record, sent as `Authorization: Bearer <token>` | Credentials come from enrollment; the CLI signs in and refreshes the token. A revoked node is refused even while its token is still valid |
-| **Owner** | PocketBase auth token for the `users` record, after password + email code | Used by the dashboard |
+| **Owner** | PocketBase auth token for the `users` record, after password + Authenticator TOTP / recovery code (or email OTP) | Used by the dashboard |
 | **Anonymous** | none | Only the setup and enrollment routes below accept anonymous calls |
 
 Nodes have **no direct write access** to any PocketBase collection. They can list and view only their own workspace's projects and their own sessions, events and requests through the standard `/api/collections/...` endpoints. Every write goes through the routes below, which check the node's workspace and revocation status.
@@ -19,8 +19,12 @@ Errors are JSON: `{"error": "<code>"}`, sometimes with `detail`.
 | Method & path | Caller | Purpose |
 |---|---|---|
 | `GET /api/health` | anyone | PocketBase health check |
-| `GET /api/cote/setup/smtp-check` | setup token | Send a test email before creating the owner |
-| `POST /api/cote/setup` | setup token | Create the owner account and starter workspaces (once) |
+| `GET /api/cote/setup/info` | setup token | Check local-no-MFA vs remote MFA setup options |
+| `POST /api/cote/setup/totp-init` | setup token | Generate a 160-bit TOTP secret, `otpauth://` URI, and server-rendered SVG QR data URL |
+| `GET /api/cote/setup/smtp-check` | setup token | Send a test email before creating the owner (optional SMTP path) |
+| `POST /api/cote/setup` | setup token | Create the owner account, MFA secret + 8 recovery codes (if TOTP), and starter workspaces (once) |
+| `GET /api/cote/auth/mfa-methods` | anonymous | Report hub-level active MFA methods (`totp`, `email_otp`, `local_no_mfa`) without leaking user info |
+| `POST /api/cote/auth/totp` | pending `mfaId` | Complete owner MFA using a 6-digit TOTP code or one-time recovery code |
 | `POST /api/cote/enroll/start` | anonymous | Start enrollment; returns a code and a poll secret |
 | `POST /api/cote/enroll/approve` | owner | Approve a code for chosen workspaces |
 | `POST /api/cote/enroll/poll` | holder of the poll secret | Collect credentials (once) after approval |
@@ -29,6 +33,22 @@ Errors are JSON: `{"error": "<code>"}`, sometimes with `detail`.
 | `POST /api/cote/project` | node | Create or update a project in the node's workspace |
 | `POST /api/cote/event` | node | Report a session event |
 | `GET /api/cote/status` | owner | Readiness and counts, for the dashboard's Doctor page |
+
+### `GET /api/cote/setup/info`
+
+Requires a valid unused setup token in `X-Setup-Token` (or `?token=`) while no owner exists. Returns `200 {"ok": true, "local_no_mfa": false, "smtp_configured": false, "default_mfa_method": "totp"}`.
+
+Errors: `403 invalid_token`, `403 already_initialized`.
+
+### `POST /api/cote/setup/totp-init`
+
+Requires a valid unused setup token (`X-Setup-Token` header or JSON `token`) while no owner exists. Optional JSON `email` sets the account label in the QR URI. Returns `200` (`Cache-Control: no-store`):
+
+```json
+{ "secret": "<32-char Base32>", "otpauth_uri": "otpauth://totp/…", "qr_svg_data_url": "data:image/svg+xml;base64,…" }
+```
+
+Errors: `403 invalid_token`, `403 already_initialized`.
 
 ### `GET /api/cote/setup/smtp-check`
 
@@ -40,10 +60,29 @@ Errors: `403 invalid_token`, `403 already_initialized`, `412 smtp_required`, `50
 
 ```json
 { "token": "<from SETUP LINK>", "email": "owner@example.com", "password": "…", "name": "Owner",
-  "workspaces": ["Acme", "Globex", "Personal"] }
+  "workspaces": ["Acme", "Globex", "Personal"],
+  "mfa_method": "totp", "totp_secret": "<from totp-init>", "totp_code": "123456" }
 ```
 
-Errors: `403 invalid_token`, `403 already_initialized` (an owner already exists), `400 email_and_password_required`, `412 smtp_required`. At most 20 deduplicated starter workspaces are created (`workspaces_created` in the `200` response).
+- With `mfa_method: "totp"` (no SMTP required): verifies `totp_secret` and `totp_code`, stores the secret and 8 SHA-256-hashed recovery codes in `totp_secrets`, and returns `recovery_codes` **once** (`Cache-Control: no-store`). A bad `totp_code` returns `400 invalid_totp_code` without consuming the setup token.
+- With `mfa_method: "email_otp"` (or omitted off-localhost): requires configured SMTP (`412 smtp_required` if missing).
+- With loopback `COTE_LOCAL_NO_MFA=1`: creates password-only owner (`mfa_required: false`, `mfa_method: "none"`).
+
+Errors: `403 invalid_token`, `403 already_initialized`, `400 email_and_password_required`, `400 invalid_totp_code`, `412 smtp_required`. At most 20 deduplicated starter workspaces are created (`workspaces_created` in the `200` response).
+
+### `GET /api/cote/auth/mfa-methods`
+
+Returns `200 {"totp": true, "email_otp": false, "local_no_mfa": false}` so `#/login` knows which second-factor prompt to show after password verification. Leaks no user identifiers.
+
+### `POST /api/cote/auth/totp`
+
+```json
+{ "mfaId": "<from 401 auth-with-password>", "code": "123456" }
+```
+
+Accepts either a 6-digit RFC 6238 TOTP code (±1 30-second window, with `last_used_step` replay protection) or one of the 8 single-use recovery codes (`XXXX-XXXX`). On success, delegates to PocketBase's native `RecordAuthResponse` to complete MFA and return `200 {"token": "…", "record": {…}, "meta": {…}}` (`meta.recovery_used` and `meta.recovery_codes_remaining` are included when a recovery code is consumed). Five failed attempts against an `mfaId` invalidate that MFA session and return `429 mfa_locked`.
+
+Errors: `400 mfa_and_code_required`, `401 invalid_or_expired_mfa`, `401 invalid_totp_code`, `429 mfa_locked`.
 
 ### `POST /api/cote/enroll/start`
 

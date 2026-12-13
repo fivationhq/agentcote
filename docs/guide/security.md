@@ -26,7 +26,10 @@ These rules are enforced in the server and pinned by a test that checks every co
 
 ## Logging in
 
-- The owner logs in with **password + a code sent by email**. That's why SMTP is required whenever the hub can be reached from more than one machine.
+- For remote deployments (Docker, Tailscale, Fly.io), the owner logs in with **password + Authenticator App TOTP (QR code)** — or optionally **email OTP** if SMTP is configured.
+  - TOTP uses RFC 6238 HMAC-SHA1 with a 160-bit Base32 secret stored in an internal `totp_secrets` collection whose REST API rules are all `null` (inaccessible to anonymous callers, nodes, and even owner collection reads).
+  - The QR code is rendered server-side as an SVG data URL (zero third-party requests), paired with **8 SHA-256-hashed single-use recovery codes** shown once at setup.
+  - Verification enforces ±1 time-step skew tolerance, `last_used_step` replay protection (a 6-digit code cannot be reused), and a 5-attempt lockout per MFA challenge (`429 mfa_locked`).
 - **Password-only login** (`COTE_LOCAL_NO_MFA=1`) exists for trying AgentCote on one machine. The server only honours it when `APP_URL` *and* the listen address are both loopback, never on Fly.io and never inside Docker. Don't try to work around this.
 - **The PocketBase admin UI** (`/_/`) is blocked from the public internet on Fly.io. Reach it through `fly proxy` (see [deploy-fly.md](../deploy-fly.md)).
 

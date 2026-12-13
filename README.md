@@ -64,7 +64,7 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 - Periodic status reminders inside Claude Code sessions (the skill asks Codex and Antigravity to report on their own); each status is five lines at most
 - Staleness detection, server-side, unaffected by clock skew between machines
 - Workspace rules that assign projects by path or git remote
-- Owner login with a second factor (email code), per-machine credentials you can revoke instantly, and an admin UI blocked from the public internet
+- Owner login with a second factor (Authenticator QR code + 8 one-time recovery codes with zero SMTP required, or optional email OTP), per-machine credentials you can revoke instantly, and an admin UI blocked from the public internet
 - Backups to S3-compatible storage, with a scripted restore rehearsal
 - Runs locally, in Docker (optionally behind Tailscale), or on Fly.io
 
@@ -101,9 +101,9 @@ You need three things: a hub that your machines can reach, the `cote` CLI on eac
 | Where | Best for | Login | Guide |
 |---|---|---|---|
 | **This machine, native binary** | Trying it out | Password only, allowed **only** on `127.0.0.1` | [Local](docs/guide/getting-started.md#option-a-try-it-on-this-machine) |
-| **Docker Compose** | A home server or always-on Mac | Password + email code (needs SMTP) | [Docker](docs/guide/getting-started.md#option-b-docker-compose) |
-| **Docker + Tailscale** | Several machines, no open ports | Password + email code (needs SMTP) | [Tailscale](docs/guide/getting-started.md#option-c-docker-behind-tailscale) |
-| **Fly.io** | Public HTTPS with backups | Password + email code (needs SMTP) | [Fly.io](docs/deploy-fly.md) |
+| **Docker Compose** | A home server or always-on Mac | Password + Authenticator QR (or email OTP) | [Docker](docs/guide/getting-started.md#option-b-docker-compose) |
+| **Docker + Tailscale** | Several machines, no open ports | Password + Authenticator QR (or email OTP) | [Tailscale](docs/guide/getting-started.md#option-c-docker-behind-tailscale) |
+| **Fly.io** | Public HTTPS with backups | Password + Authenticator QR (or email OTP; no SMTP needed) | [Fly.io](docs/deploy-fly.md) |
 
 Fastest trial, from a clone of this repo (needs Go 1.27+):
 

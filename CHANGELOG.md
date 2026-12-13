@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Authenticator App QR MFA + 8 one-time recovery codes:** Zero-SMTP RFC 6238 TOTP MFA (`server/totp.go`, `server/pb_migrations/3_totp.js`, server-rendered SVG QR via `rsc.io/qr`, `last_used_step` replay protection, 5-attempt per-`mfaId` lockout, and 8 SHA-256-hashed single-use recovery codes with Copy/Download `.txt` on setup). Email OTP via SMTP remains supported as an optional alternative.
 - **`cote reset` CLI command:** Safely removes local CLI config (`config.json`), workspace rules (`rules.yaml`, optional `--keep-rules`), enrolled node credentials (macOS Keychain / `secrets.json`), session state cache, and optionally installed harness skills/plugins (`--skills`), with `--dry-run`, `--profile`, and non-interactive `--yes` safeguards while never touching `private-terms.txt`.
 
 ## [1.0.0]

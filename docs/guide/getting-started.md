@@ -14,11 +14,11 @@ If something fails along the way, see [Troubleshooting](troubleshooting.md).
 | Option | Best for | Reachable from | Owner login | Needs |
 |---|---|---|---|---|
 | [A. Native binary](#option-a-try-it-on-this-machine) | Trying it out | This machine only | Password | Go 1.27+ |
-| [B. Docker Compose](#option-b-docker-compose) | An always-on Mac or home server | This machine (or your own reverse proxy) | Password + email code | Docker, SMTP |
-| [C. Docker behind Tailscale](#option-c-docker-behind-tailscale) | Several machines, no open ports | Your tailnet | Password + email code | Docker, Tailscale, SMTP |
-| [D. Fly.io](../deploy-fly.md) | Public HTTPS, automatic backups | Anywhere | Password + email code | Fly account, SMTP, S3 bucket |
+| [B. Docker Compose](#option-b-docker-compose) | An always-on Mac or home server | This machine (or your own reverse proxy) | Password + Authenticator QR (or email OTP) | Docker, authenticator app |
+| [C. Docker behind Tailscale](#option-c-docker-behind-tailscale) | Several machines, no open ports | Your tailnet | Password + Authenticator QR (or email OTP) | Docker, Tailscale, authenticator app |
+| [D. Fly.io](../deploy-fly.md) | Public HTTPS, automatic backups | Anywhere | Password + Authenticator QR (or email OTP) | Fly account + `flyctl`, authenticator app (S3/SMTP optional) |
 
-**Why some options need SMTP:** whenever the hub is reachable from more than this one machine, the owner login needs a second factor, a code sent by email. AgentCote refuses to finish setup without working SMTP in those cases. Any provider works (for example Resend, Postmark, Amazon SES or your own mail server).
+**Second-factor login (MFA):** whenever the hub is reachable from more than this one machine, owner login requires a second factor. The default is an **Authenticator App (QR code, RFC 6238 TOTP)** with **8 one-time recovery codes** — no SMTP server required. Email OTP via SMTP remains available as an optional alternative.
 
 ### Option A: try it on this machine
 
@@ -36,7 +36,7 @@ APP_URL=http://127.0.0.1:8090 COTE_LOCAL_NO_MFA=1 \
 
 ### Option B: Docker Compose
 
-1. Open `docker-compose.yml` and fill in the `SMTP_*` lines (and the `BACKUP_S3_*` lines if you want backups).
+1. *(Optional)* Open `docker-compose.yml` to configure `BACKUP_S3_*` for daily backups (or `SMTP_*` if you prefer email OTP over an authenticator app).
 2. Start it:
 
    ```bash
@@ -45,7 +45,7 @@ APP_URL=http://127.0.0.1:8090 COTE_LOCAL_NO_MFA=1 \
    curl -fsS http://127.0.0.1:8090/api/health
    ```
 
-The container listens on `127.0.0.1:8090` only. Inside Docker the server always requires the email code, even though the compose file sets `COTE_LOCAL_NO_MFA`. That's deliberate: inside a container the server can't confirm it's private.
+The container listens on `127.0.0.1:8090` only. Inside Docker the server always requires MFA (Authenticator QR or email OTP), because inside a container the server can't confirm it's private.
 
 To use it from other machines without Tailscale, put it behind an HTTPS reverse proxy (for example Caddy or a Cloudflare Tunnel) and set `APP_URL` to the public address.
 
@@ -65,7 +65,9 @@ Traffic between your machines is encrypted by Tailscale (WireGuard), so plain `h
 
 ### Option D: Fly.io
 
-Follow [deploy-fly.md](../deploy-fly.md). It sets up separate staging and production apps, secrets, backups and the private admin tunnel.
+**Requirements:** a Fly.io account with billing enabled (~\$3–\$5/month for one 256 MB VM + 1 GB volume), the `fly` CLI (`flyctl`) signed in (`fly auth login`), a globally unique app name & region, and an authenticator app (no SMTP needed; S3 backups optional). Always run `fly` commands from the repository root.
+
+Follow the full step-by-step walkthrough in [deploy-fly.md](../deploy-fly.md).
 
 ## 2. Create your owner account
 
@@ -79,7 +81,9 @@ Open it, then:
 
 1. Enter your email and a strong password.
 2. Name your **workspaces**: one per client, team or area of life, for example `Acme`, `Globex` and `Personal`. You can add more later.
-3. With email-code login, click **Test SMTP** first to verify mail delivery before submitting setup. If SMTP is unconfigured, setup refuses with `smtp_required`.
+3. For remote deployments (Docker, Tailscale, Fly.io), choose your MFA method:
+   - **Authenticator App (QR code — default, zero SMTP):** scan the QR code (or copy the manual Base32 key), enter the 6-digit code to verify, submit, and **save or download the 8 one-time recovery codes** (shown once only).
+   - **Email OTP (SMTP):** click **Test SMTP** first to verify mail delivery before submitting setup.
 
 The link works once. After an owner exists, it's refused.
 
