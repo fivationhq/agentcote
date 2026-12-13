@@ -8,6 +8,9 @@ import {
   parseHashQuery,
   idleProjects,
   renderIdleProjectCard,
+  planEnrollWorkspaces,
+  groupNodes,
+  renderNodeGroup,
 } from './board.js';
 
 const pb = new PocketBase(window.location.origin);
@@ -705,7 +708,7 @@ function renderBoard() {
   };
 }
 
-function renderEnroll(prefillCode = '') {
+function renderEnroll(prefillCode = '', requestedWorkspacesParam = '') {
   const msgBox = el('div');
   const wsContainer = el('div', { className: 'checkbox-list' });
   const osTabsEl = el('div', {
@@ -810,19 +813,30 @@ function renderEnroll(prefillCode = '') {
     text: 'Approve enrollment',
   });
 
-  const checkboxes = [];
+  const existingCheckboxes = [];
+  const createCheckboxes = [];
+  let initializedSelection = false;
 
   async function loadWorkspaces(autoCheckId = '') {
-    const previouslyChecked = new Set(
-      checkboxes.filter((cb) => cb.checked).map((cb) => cb.value)
+    const previouslyCheckedIds = new Set(
+      existingCheckboxes.filter((cb) => cb.checked).map((cb) => cb.value)
+    );
+    const previouslyCheckedCreates = new Set(
+      createCheckboxes.filter((cb) => cb.checked).map((cb) => cb.value)
     );
     if (autoCheckId) {
-      previouslyChecked.add(autoCheckId);
+      previouslyCheckedIds.add(autoCheckId);
     }
+
     try {
       const list = await pb.collection('workspaces').getFullList({ sort: 'name' });
-      checkboxes.length = 0;
-      if (list.length === 0) {
+      const plan = planEnrollWorkspaces(list, requestedWorkspacesParam);
+      const initialIdSet = new Set(plan.precheckedIds);
+
+      existingCheckboxes.length = 0;
+      createCheckboxes.length = 0;
+
+      if (list.length === 0 && plan.toCreate.length === 0) {
         wsContainer.replaceChildren(
           el('p', {
             className: 'field__hint',
@@ -831,13 +845,17 @@ function renderEnroll(prefillCode = '') {
         );
         return;
       }
+
       const rows = list.map((ws) => {
+        const checked = initializedSelection
+          ? previouslyCheckedIds.has(ws.id)
+          : initialIdSet.has(ws.id);
         const cb = el('input', {
           type: 'checkbox',
           value: ws.id,
-          checked: previouslyChecked.has(ws.id),
+          checked,
         });
-        checkboxes.push(cb);
+        existingCheckboxes.push(cb);
         return el('label', { className: 'checkbox-row' }, [
           cb,
           el('span', {
@@ -847,6 +865,24 @@ function renderEnroll(prefillCode = '') {
           el('span', { text: ws.name }),
         ]);
       });
+
+      for (const name of plan.toCreate) {
+        const checked = initializedSelection ? previouslyCheckedCreates.has(name) : true;
+        const cb = el('input', {
+          type: 'checkbox',
+          value: name,
+          checked,
+        });
+        createCheckboxes.push(cb);
+        rows.push(
+          el('label', { className: 'checkbox-row checkbox-row--create' }, [
+            cb,
+            el('span', { text: `Create & grant: ${name}` }),
+          ])
+        );
+      }
+
+      initializedSelection = true;
       wsContainer.replaceChildren(...rows);
     } catch (err) {
       showAlert(msgBox, 'error', `Failed to load workspaces: ${errorMessage(err)}`);
@@ -895,12 +931,13 @@ function renderEnroll(prefillCode = '') {
       onSubmit: async (ev) => {
         ev.preventDefault();
         const code = codeInput.value.trim();
-        const workspaceIds = checkboxes.filter((cb) => cb.checked).map((cb) => cb.value);
+        const workspaceIds = existingCheckboxes.filter((cb) => cb.checked).map((cb) => cb.value);
+        const createWorkspaces = createCheckboxes.filter((cb) => cb.checked).map((cb) => cb.value);
         if (!code) {
           showAlert(msgBox, 'error', 'Enter the 8-character code shown by the CLI.');
           return;
         }
-        if (workspaceIds.length === 0) {
+        if (workspaceIds.length === 0 && createWorkspaces.length === 0) {
           showAlert(msgBox, 'error', 'Select at least one workspace.');
           return;
         }
@@ -908,17 +945,23 @@ function renderEnroll(prefillCode = '') {
         submitBtn.disabled = true;
         showAlert(msgBox, 'info', 'Approving enrollment…');
         try {
+          const payload = { code, workspace_ids: workspaceIds };
+          if (createWorkspaces.length > 0) {
+            payload.create_workspaces = createWorkspaces;
+          }
           const data = await pb.send('/api/cote/enroll/approve', {
             method: 'POST',
-            body: { code, workspace_ids: workspaceIds },
+            body: payload,
           });
           showAlert(
             msgBox,
             'success',
-            `Enrollment approved (${data.nodes_created || workspaceIds.length} node(s) created).`
+            `Enrollment approved (${data.nodes_created || workspaceIds.length + createWorkspaces.length} node(s) created).`
           );
           codeInput.value = '';
-          for (const cb of checkboxes) cb.checked = false;
+          if (createWorkspaces.length > 0) {
+            await loadWorkspaces();
+          }
         } catch (err) {
           showAlert(msgBox, 'error', `Approval failed: ${errorMessage(err)}`);
         } finally {
@@ -1206,10 +1249,13 @@ function renderNodes() {
 
   async function loadNodes() {
     try {
-      const nodes = await pb.collection('nodes').getFullList({
-        expand: 'workspace',
-        sort: '-last_seen',
-      });
+      const [nodes, workspaces] = await Promise.all([
+        pb.collection('nodes').getFullList({
+          expand: 'workspace',
+          sort: '-last_seen',
+        }),
+        pb.collection('workspaces').getFullList({ sort: 'name' }),
+      ]);
       if (nodes.length === 0) {
         listEl.replaceChildren(
           el('p', { className: 'field__hint', text: 'No nodes enrolled yet.' })
@@ -1217,48 +1263,51 @@ function renderNodes() {
         return;
       }
 
-      const items = nodes.map((n) => {
-        const wsName = (n.expand && n.expand.workspace && n.expand.workspace.name) || n.workspace;
-        const lastSeen = n.last_seen ? `Last seen ${ageLabel(n.last_seen)} ago` : 'Never seen';
-        const statusBadge = el('span', {
-          className: `badge ${n.revoked ? 'badge--revoked' : 'badge--active'}`,
-          text: n.revoked ? 'Revoked' : 'Active',
-        });
+      const wsById = {};
+      for (const ws of workspaces) {
+        wsById[ws.id] = ws;
+      }
 
-        const info = el('div', { className: 'list-item__info' }, [
-          el('div', { className: 'list-item__title', text: `${n.machine} · ${n.harness}` }),
-          el('div', { className: 'list-item__meta', text: `${wsName} · ${lastSeen}` }),
-        ]);
-
-        const right = [statusBadge];
-        if (!n.revoked) {
-          const revokeBtn = el('button', {
-            type: 'button',
-            className: 'btn btn--danger',
-            text: 'Revoke',
-            onClick: async () => {
-              revokeBtn.disabled = true;
-              try {
+      const groups = groupNodes(nodes, wsById);
+      const items = groups.map((group) =>
+        renderNodeGroup(document, group, {
+          onRevokeNode: async (n, g, btn) => {
+            btn.disabled = true;
+            try {
+              await pb.send('/api/cote/node/revoke', {
+                method: 'POST',
+                body: { node_id: n.id },
+              });
+              showAlert(msgBox, 'success', `Revoked ${g.machine} (${n.workspaceName}).`);
+              loadNodes();
+            } catch (err) {
+              showAlert(msgBox, 'error', `Revoke failed: ${errorMessage(err)}`);
+              btn.disabled = false;
+            }
+          },
+          onRevokeAll: async (g, btn) => {
+            btn.disabled = true;
+            const activeNodes = g.nodes.filter((n) => !n.revoked);
+            try {
+              for (const n of activeNodes) {
                 await pb.send('/api/cote/node/revoke', {
                   method: 'POST',
                   body: { node_id: n.id },
                 });
-                showAlert(msgBox, 'success', `Revoked ${n.machine} (${wsName}).`);
-                loadNodes();
-              } catch (err) {
-                showAlert(msgBox, 'error', `Revoke failed: ${errorMessage(err)}`);
-                revokeBtn.disabled = false;
               }
-            },
-          });
-          right.push(revokeBtn);
-        }
-
-        return el('div', { className: 'list-item' }, [
-          info,
-          el('div', { className: 'actions' }, right),
-        ]);
-      });
+              showAlert(
+                msgBox,
+                'success',
+                `Revoked all ${activeNodes.length} active node(s) for ${g.machine} (${g.harness}).`
+              );
+              loadNodes();
+            } catch (err) {
+              showAlert(msgBox, 'error', `Revoke all failed: ${errorMessage(err)}`);
+              btn.disabled = false;
+            }
+          },
+        })
+      );
 
       listEl.replaceChildren(...items);
     } catch (err) {
@@ -1445,7 +1494,10 @@ function renderRoute() {
   } else if (route.name === 'login') {
     renderLogin();
   } else if (route.name === 'enroll') {
-    renderEnroll(route.query && route.query.code ? route.query.code : '');
+    renderEnroll(
+      route.query && route.query.code ? route.query.code : '',
+      route.query && route.query.workspaces ? route.query.workspaces : ''
+    );
   } else if (route.name === 'project') {
     renderProject(route.id);
   } else if (route.name === 'nodes') {

@@ -10,6 +10,9 @@ import {
   parseHashQuery,
   idleProjects,
   renderIdleProjectCard,
+  planEnrollWorkspaces,
+  groupNodes,
+  renderNodeGroup,
 } from './board.js';
 
 test('groups by state and excludes ended/archived', () => {
@@ -196,10 +199,13 @@ test('enrollCommands returns OS-specific install, cote init, add, and prompt per
     assert.equal(unixCmds.os, 'unix');
     assert.ok(unixCmds.install.includes('brew install farhad-abtahi/tap/cote'));
     assert.ok(unixCmds.install.includes('agentcote/releases/latest/download/install.sh'));
-    assert.equal(unixCmds.init, `cote init --url https://cote.example.com --harness ${h}`);
+    assert.equal(
+      unixCmds.init,
+      `cote init --url https://cote.example.com --harness ${h} --workspaces Personal,Acme`
+    );
     assert.equal(
       unixCmds.add,
-      `cote add --harness ${h} --title "Demo App" --goal "Project goal" --status "Initial setup"`
+      `cote add --harness ${h} --workspace Personal --title "Demo App" --goal "Project goal" --status "Initial setup"`
     );
     assert.equal(
       unixCmds.prompt,
@@ -210,7 +216,10 @@ test('enrollCommands returns OS-specific install, cote init, add, and prompt per
     assert.equal(winCmds.harness, h);
     assert.equal(winCmds.os, 'windows');
     assert.ok(winCmds.install.includes('agentcote/releases/latest/download/install.ps1'));
-    assert.equal(winCmds.init, `cote init --url https://cote.example.com --harness ${h}`);
+    assert.equal(
+      winCmds.init,
+      `cote init --url https://cote.example.com --harness ${h} --workspaces Personal,Acme`
+    );
     assert.equal(winCmds.add, unixCmds.add);
     assert.equal(winCmds.prompt, unixCmds.prompt);
   }
@@ -334,4 +343,104 @@ test('renderIdleProjectCard renders text not html', () => {
   const link = el.querySelector('a');
   assert.ok(link);
   assert.equal(link.getAttribute('href'), '#/p/p-xss');
+});
+
+test('planEnrollWorkspaces partitions requested workspaces and prechecks all when omitted', () => {
+  const existing = [
+    { id: 'ws-1', name: 'Personal' },
+    { id: 'ws-2', name: 'Acme' },
+  ];
+
+  const withParam = planEnrollWorkspaces(existing, 'Personal, Globex, acme, globex, , Initech');
+  assert.deepEqual(withParam.precheckedIds, ['ws-1', 'ws-2']);
+  assert.deepEqual(withParam.toCreate, ['Globex', 'Initech']);
+
+  const subsetParam = planEnrollWorkspaces(existing, 'Acme');
+  assert.deepEqual(subsetParam.precheckedIds, ['ws-2']);
+  assert.deepEqual(subsetParam.toCreate, []);
+
+  const emptyParam = planEnrollWorkspaces(existing, '');
+  assert.deepEqual(emptyParam.precheckedIds, ['ws-1', 'ws-2']);
+  assert.deepEqual(emptyParam.toCreate, []);
+
+  const undefParam = planEnrollWorkspaces(existing, undefined);
+  assert.deepEqual(undefParam.precheckedIds, ['ws-1', 'ws-2']);
+  assert.deepEqual(undefParam.toCreate, []);
+});
+
+test('groupNodes groups by machine and harness with counts and deterministic order', () => {
+  const wsById = {
+    'ws-p': { id: 'ws-p', name: 'Personal', color: '#2F8F74' },
+    'ws-a': { id: 'ws-a', name: 'Acme', color: '#C98A12' },
+  };
+  const nodes = [
+    {
+      id: 'n1',
+      machine: 'demo-laptop',
+      harness: 'claude-code',
+      workspace: 'ws-p',
+      revoked: false,
+      last_seen: '2026-01-01T00:10:00Z',
+    },
+    {
+      id: 'n2',
+      machine: 'demo-laptop',
+      harness: 'claude-code',
+      workspace: 'ws-a',
+      revoked: true,
+      last_seen: '2026-01-01T00:05:00Z',
+    },
+    {
+      id: 'n3',
+      machine: 'demo-desktop',
+      harness: 'antigravity',
+      workspace: 'ws-a',
+      revoked: false,
+      last_seen: '2026-01-01T00:20:00Z',
+    },
+  ];
+
+  const groups = groupNodes(nodes, wsById);
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].machine, 'demo-desktop');
+  assert.equal(groups[0].harness, 'antigravity');
+  assert.equal(groups[0].activeCount, 1);
+  assert.equal(groups[0].revokedCount, 0);
+
+  assert.equal(groups[1].machine, 'demo-laptop');
+  assert.equal(groups[1].harness, 'claude-code');
+  assert.equal(groups[1].activeCount, 1);
+  assert.equal(groups[1].revokedCount, 1);
+  assert.equal(groups[1].nodes.length, 2);
+  assert.equal(groups[1].nodes[0].workspaceName, 'Personal');
+  assert.equal(groups[1].nodes[1].workspaceName, 'Acme');
+});
+
+test('renderNodeGroup renders text not html', () => {
+  const { document: doc } = parseHTML('<!doctype html><html><body></body></html>');
+  const groups = groupNodes(
+    [
+      {
+        id: 'n-xss',
+        machine: '<img src=x onerror=alert(1)>',
+        harness: 'claude-code',
+        workspace: 'ws-xss',
+        revoked: false,
+        last_seen: '2026-01-01T00:00:00Z',
+      },
+    ],
+    {
+      'ws-xss': { id: 'ws-xss', name: '<script>alert(1)</script>', color: '#2F8F74' },
+    }
+  );
+
+  const el = renderNodeGroup(doc, groups[0], {
+    now: Date.parse('2026-01-01T00:05:00Z'),
+  });
+
+  assert.equal(el.querySelector('img'), null);
+  assert.equal(el.querySelector('script'), null);
+  assert.ok(el.textContent.includes('<img src=x onerror=alert(1)>'));
+  assert.ok(el.textContent.includes('<script>alert(1)</script>'));
+  assert.ok(el.textContent.includes('Revoke all'));
 });

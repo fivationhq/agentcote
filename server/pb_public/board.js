@@ -250,11 +250,11 @@ export function enrollCommands(origin, harness = 'claude-code', os = 'unix') {
     harness: h,
     os: targetOS,
     install: targetOS === 'windows' ? INSTALL_WINDOWS : INSTALL_UNIX,
-    init: `cote init --url ${cleanOrigin} --harness ${h}`,
+    init: `cote init --url ${cleanOrigin} --harness ${h} --workspaces Personal,Acme`,
     login: `cote login --url ${cleanOrigin}`,
     rules: 'cote rules init --workspace ask',
     enroll: `cote enroll --harness ${h}`,
-    add: `cote add --harness ${h} --title "Demo App" --goal "Project goal" --status "Initial setup"`,
+    add: `cote add --harness ${h} --workspace Personal --title "Demo App" --goal "Project goal" --status "Initial setup"`,
     prompt: AGENT_PROMPT,
     agentPrompt: AGENT_PROMPT,
   };
@@ -460,5 +460,217 @@ export function renderIdleProjectCard(doc, project) {
     card.appendChild(statusEl);
   }
 
+  return card;
+}
+
+export function planEnrollWorkspaces(existingWorkspaces, requestedParam) {
+  const existing = Array.isArray(existingWorkspaces) ? existingWorkspaces : [];
+  const raw = typeof requestedParam === 'string' ? requestedParam.trim() : '';
+
+  if (!raw) {
+    return {
+      precheckedIds: existing.map((w) => String(w.id)).filter(Boolean),
+      toCreate: [],
+    };
+  }
+
+  const byLowerName = new Map();
+  for (const ws of existing) {
+    if (ws && ws.name && ws.id) {
+      byLowerName.set(String(ws.name).trim().toLowerCase(), String(ws.id));
+    }
+  }
+
+  const precheckedIds = [];
+  const seenIds = new Set();
+  const toCreate = [];
+  const seenCreate = new Set();
+
+  for (const part of raw.split(',')) {
+    const name = part.trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    const matchId = byLowerName.get(key);
+    if (matchId) {
+      if (!seenIds.has(matchId)) {
+        seenIds.add(matchId);
+        precheckedIds.push(matchId);
+      }
+    } else if (!seenCreate.has(key)) {
+      seenCreate.add(key);
+      toCreate.push(name);
+    }
+  }
+
+  return { precheckedIds, toCreate };
+}
+
+export function groupNodes(nodes, wsById = {}) {
+  const lookup =
+    wsById instanceof Map
+      ? wsById
+      : new Map(Object.entries(wsById || {}));
+  const groups = new Map();
+
+  for (const n of nodes || []) {
+    if (!n) continue;
+    const machine = String(n.machine || 'unknown');
+    const harness = String(n.harness || 'unknown');
+    const key = `${machine}\u0000${harness}`;
+
+    const wsId = String(n.workspace || '');
+    const ws =
+      lookup.get(wsId) ||
+      (n.expand && n.expand.workspace) ||
+      null;
+    const workspaceName = (ws && ws.name) ? String(ws.name) : wsId || 'Workspace';
+    const workspaceColor = (ws && ws.color) ? String(ws.color) : '';
+
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        key,
+        machine,
+        harness,
+        nodes: [],
+        activeCount: 0,
+        revokedCount: 0,
+        lastSeen: '',
+        _lastSeenTs: 0,
+      };
+      groups.set(key, group);
+    }
+
+    const revoked = Boolean(n.revoked);
+    if (revoked) {
+      group.revokedCount += 1;
+    } else {
+      group.activeCount += 1;
+    }
+
+    const ts = parseTimestamp(n.last_seen);
+    if (!Number.isNaN(ts) && ts > group._lastSeenTs) {
+      group._lastSeenTs = ts;
+      group.lastSeen = String(n.last_seen);
+    }
+
+    group.nodes.push({
+      id: String(n.id || ''),
+      workspaceId: wsId,
+      workspaceName,
+      workspaceColor,
+      revoked,
+      last_seen: n.last_seen ? String(n.last_seen) : '',
+    });
+  }
+
+  const result = Array.from(groups.values());
+  for (const g of result) {
+    g.nodes.sort((a, b) => {
+      if (a.revoked !== b.revoked) return a.revoked ? 1 : -1;
+      return a.workspaceName.toLowerCase().localeCompare(b.workspaceName.toLowerCase());
+    });
+  }
+
+  result.sort((a, b) => {
+    if (a._lastSeenTs !== b._lastSeenTs) return b._lastSeenTs - a._lastSeenTs;
+    const m = a.machine.toLowerCase().localeCompare(b.machine.toLowerCase());
+    if (m !== 0) return m;
+    return a.harness.toLowerCase().localeCompare(b.harness.toLowerCase());
+  });
+
+  return result.map(({ _lastSeenTs, ...clean }) => clean);
+}
+
+export function renderNodeGroup(doc, group, { onRevokeNode, onRevokeAll, now } = {}) {
+  const card = doc.createElement('article');
+  card.className = 'node-group';
+
+  const header = doc.createElement('div');
+  header.className = 'node-group__header';
+
+  const info = doc.createElement('div');
+  info.className = 'list-item__info';
+
+  const title = doc.createElement('div');
+  title.className = 'list-item__title';
+  title.textContent = `${group.machine} · ${group.harness}`;
+  info.appendChild(title);
+
+  const summaryParts = [];
+  if (group.activeCount > 0) summaryParts.push(`${group.activeCount} active`);
+  if (group.revokedCount > 0) summaryParts.push(`${group.revokedCount} revoked`);
+  summaryParts.push(
+    group.lastSeen ? `Last seen ${ageLabel(group.lastSeen, now)} ago` : 'Never seen'
+  );
+
+  const meta = doc.createElement('div');
+  meta.className = 'list-item__meta';
+  meta.textContent = summaryParts.join(' · ');
+  info.appendChild(meta);
+
+  header.appendChild(info);
+
+  if (group.activeCount > 0) {
+    const revokeAllBtn = doc.createElement('button');
+    revokeAllBtn.setAttribute('type', 'button');
+    revokeAllBtn.className = 'btn btn--danger';
+    revokeAllBtn.textContent = 'Revoke all';
+    if (typeof onRevokeAll === 'function') {
+      revokeAllBtn.addEventListener('click', () => onRevokeAll(group, revokeAllBtn));
+    }
+    header.appendChild(revokeAllBtn);
+  }
+
+  card.appendChild(header);
+
+  const rows = doc.createElement('div');
+  rows.className = 'node-group__rows';
+
+  for (const n of group.nodes || []) {
+    const row = doc.createElement('div');
+    row.className = 'node-group__row';
+
+    const left = doc.createElement('div');
+    left.className = 'card__badges';
+
+    const wsBadge = doc.createElement('span');
+    wsBadge.className = 'badge badge--ws';
+
+    const dot = doc.createElement('span');
+    dot.className = 'ws-dot';
+    if (n.workspaceColor && SAFE_COLOR_RE.test(n.workspaceColor.trim())) {
+      dot.style.backgroundColor = n.workspaceColor.trim();
+    }
+    wsBadge.appendChild(dot);
+
+    const wsText = doc.createElement('span');
+    wsText.textContent = String(n.workspaceName);
+    wsBadge.appendChild(wsText);
+
+    left.appendChild(wsBadge);
+
+    const statusBadge = doc.createElement('span');
+    statusBadge.className = `badge ${n.revoked ? 'badge--revoked' : 'badge--active'}`;
+    statusBadge.textContent = n.revoked ? 'Revoked' : 'Active';
+    left.appendChild(statusBadge);
+
+    row.appendChild(left);
+
+    if (!n.revoked) {
+      const revokeBtn = doc.createElement('button');
+      revokeBtn.setAttribute('type', 'button');
+      revokeBtn.className = 'btn btn--danger';
+      revokeBtn.textContent = 'Revoke';
+      if (typeof onRevokeNode === 'function') {
+        revokeBtn.addEventListener('click', () => onRevokeNode(n, group, revokeBtn));
+      }
+      row.appendChild(revokeBtn);
+    }
+
+    rows.appendChild(row);
+  }
+
+  card.appendChild(rows);
   return card;
 }
