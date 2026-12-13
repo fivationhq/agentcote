@@ -266,6 +266,12 @@ func (c *Client) Event(token string, ev Event) error {
 	if status < 200 || status >= 300 {
 		return fmt.Errorf("event: status %d: %s", status, strings.TrimSpace(string(raw)))
 	}
+	var resp struct {
+		StatusIntervalMin int `json:"status_interval_min"`
+	}
+	if json.Unmarshal(raw, &resp) == nil && resp.StatusIntervalMin >= 5 && resp.StatusIntervalMin <= 60 {
+		_ = CacheServerIntervalMin(resp.StatusIntervalMin)
+	}
 	return nil
 }
 
@@ -342,13 +348,35 @@ func (c *Client) Me(token string) (nodeID, workspaceID string, err error) {
 		return "", "", fmt.Errorf("me: status %d: %s", status, strings.TrimSpace(string(raw)))
 	}
 	var resp struct {
-		NodeID    string `json:"node_id"`
-		Workspace string `json:"workspace"`
+		NodeID            string `json:"node_id"`
+		Workspace         string `json:"workspace"`
+		WorkspaceName     string `json:"workspace_name"`
+		StatusIntervalMin int    `json:"status_interval_min"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return "", "", fmt.Errorf("me decode: %w", err)
 	}
+	if resp.StatusIntervalMin >= 5 && resp.StatusIntervalMin <= 60 {
+		_ = CacheServerIntervalMin(resp.StatusIntervalMin)
+	}
 	return resp.NodeID, resp.Workspace, nil
+}
+
+// CacheServerIntervalMin writes the server-provided status_interval_min to
+// <StateDir>/server-interval-min (mode 0600) for local hook reminders.
+func CacheServerIntervalMin(mins int) error {
+	if mins < 5 || mins > 60 {
+		return nil
+	}
+	dir := config.StateDir()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "server-interval-min")
+	if err := os.WriteFile(path, []byte(fmt.Sprintf("%d\n", mins)), 0600); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0600)
 }
 
 // ListProjects returns all projects visible to the authenticated node's workspace.
@@ -611,15 +639,24 @@ func (c *Client) subscribeOnce(ctx context.Context, streamClient *http.Client, t
 	return scanner.Err()
 }
 
+func setAuthHeader(req *http.Request, token string) {
+	if token == "" {
+		return
+	}
+	if strings.HasPrefix(token, "cote_nt_") {
+		req.Header.Set("X-Cote-Node-Token", token)
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+}
+
 func (c *Client) getJSON(path, token string) (int, []byte, error) {
 	req, err := http.NewRequest(http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
 		return 0, nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
+	setAuthHeader(req, token)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -644,9 +681,7 @@ func (c *Client) postJSON(path, token string, payload any) (int, []byte, error) 
 		return 0, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
+	setAuthHeader(req, token)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {

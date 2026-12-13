@@ -202,6 +202,15 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 		_ = claudecode.TouchLastStatus(ev.HarnessSessionID, time.Now())
 	}
 
+	// Headless / cloud proxy or token mode: zero config/rules/Keychain required.
+	if hl := ResolveHeadless(); hl.Active {
+		client := coteclient.New(hl.HubURL, emitHTTPTimeout)
+		if err := client.Event(hl.Token, ev); err != nil {
+			logEmitError("headless emit: %v", err)
+		}
+		return 0
+	}
+
 	remote := projectkey.Remote(cwd)
 
 	ruleList, err := rules.LoadDefault()

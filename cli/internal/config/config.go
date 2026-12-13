@@ -17,8 +17,9 @@ const (
 
 // Config holds all CLI profiles and the default profile name.
 type Config struct {
-	Profiles map[string]Profile `json:"profiles"`
-	Default  string             `json:"default"`
+	Profiles   map[string]Profile `json:"profiles"`
+	Default    string             `json:"default"`
+	AutoUpdate bool               `json:"auto_update,omitempty"`
 }
 
 // Profile describes a single hub target and its enrolled nodes.

@@ -59,6 +59,23 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 		sessionID = "manual"
 	}
 
+	if hl := ResolveHeadless(); hl.Active {
+		client := coteclient.New(hl.HubURL, 5*time.Second)
+		ev := coteclient.Event{
+			HarnessSessionID: sessionID,
+			ProjectKey:       key,
+			Type:             "status",
+			Payload:          map[string]any{"text": text},
+		}
+		if err := client.Event(hl.Token, ev); err != nil {
+			fmt.Fprintf(stderr, "error: send status: %v\n", err)
+			return 1
+		}
+		_ = claudecode.TouchLastStatus(sessionID, time.Now())
+		fmt.Fprintln(stdout, "✓ Status updated.")
+		return 0
+	}
+
 	ruleList, err := rules.LoadDefault()
 	if err != nil {
 		fmt.Fprintf(stderr, "error: load rules: %v\n", err)

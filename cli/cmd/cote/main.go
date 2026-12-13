@@ -14,6 +14,7 @@ import (
 var Version = "dev"
 
 func main() {
+	cmd.CLIVersion = Version
 	os.Exit(run(os.Args[1:]))
 }
 
@@ -43,6 +44,7 @@ func printRootHelp(w io.Writer) {
 	fmt.Fprintln(w, "  inbox          Lease and acknowledge queued owner messages (control mode)")
 	fmt.Fprintln(w, "  listen         Subscribe to SSE wake-up events for queued messages (control mode)")
 	fmt.Fprintln(w, "  emit           Emit a session event (monitor-only, always exits 0)")
+	fmt.Fprintln(w, "  update         Check for or install checksum-verified CLI updates")
 	fmt.Fprintln(w, "  reset          Remove local CLI config, credentials, state, and optional skills")
 	fmt.Fprintln(w, "  help           Show help for cote or a specific subcommand")
 	fmt.Fprintln(w, "  version        Print version")
@@ -121,6 +123,8 @@ func dispatch(sub string, subArgs []string, stdin io.Reader, stdout, stderr io.W
 		return cmd.RunMode(subArgs, stdout, stderr)
 	case "inbox":
 		return cmd.RunInbox(subArgs, stdin, stdout, stderr)
+	case "update":
+		return cmd.RunUpdate(subArgs, Version, stdout, stderr)
 	case "listen":
 		return cmd.RunListen(subArgs, stdout, stderr)
 	case "emit":

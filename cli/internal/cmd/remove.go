@@ -60,6 +60,28 @@ func RunRemove(args []string, stdout, stderr io.Writer) int {
 		remote = projectkey.Remote(cwd)
 	}
 
+	if hl := ResolveHeadless(); hl.Active {
+		if *dryRun {
+			fmt.Fprintln(stdout, "Dry run — would unregister (headless):")
+			fmt.Fprintf(stdout, "  Project key: %s\n", key)
+			fmt.Fprintf(stdout, "  Hub archive: %s (%s mode)\n", hl.HubURL, hl.AuthMode)
+			return 0
+		}
+		client := coteclient.New(hl.HubURL, 5*time.Second)
+		res, err := client.ArchiveProject(hl.Token, key)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: archive project: %v\n", err)
+			return 1
+		}
+		if res.Found {
+			fmt.Fprintf(stdout, "✓ Archived %s (ended %d active session(s))\n", key, res.SessionsEnded)
+		} else {
+			fmt.Fprintf(stdout, "○ Project %s was not registered on AgentCote\n", key)
+		}
+		_ = os.Remove(lastSessionPath(key))
+		return 0
+	}
+
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintf(stderr, "error: load config: %v\n", err)

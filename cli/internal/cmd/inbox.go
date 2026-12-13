@@ -73,27 +73,39 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return emptyStopReturn()
 	}
 
-	cfg, err := config.Load()
-	if err != nil {
-		if *stopHookFlag {
-			logEmitError("inbox load config: %v", err)
-			return emptyStopReturn()
+	hl := ResolveHeadless()
+	var profile *config.Profile
+	if !hl.Active {
+		cfg, err := config.Load()
+		if err != nil {
+			if *stopHookFlag {
+				logEmitError("inbox load config: %v", err)
+				return emptyStopReturn()
+			}
+			fmt.Fprintf(stderr, "error: load config: %v\n", err)
+			return 1
 		}
-		fmt.Fprintf(stderr, "error: load config: %v\n", err)
-		return 1
+		p, err := cfg.Active(*profileFlag)
+		if err != nil {
+			if *stopHookFlag {
+				logEmitError("inbox active profile: %v", err)
+				return emptyStopReturn()
+			}
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		profile = p
 	}
-	profile, err := cfg.Active(*profileFlag)
-	if err != nil {
-		if *stopHookFlag {
-			logEmitError("inbox active profile: %v", err)
-			return emptyStopReturn()
-		}
-		fmt.Fprintf(stderr, "error: %v\n", err)
-		return 1
+
+	modeCap := config.ModeMonitor
+	if hl.Active {
+		modeCap = hl.ModeCap
+	} else if profile != nil {
+		modeCap = profile.ModeCap
 	}
 
 	// CRITICAL monitor-mode guardrail: zero HTTP calls, zero/empty stdout in stop hook.
-	if profile.ModeCap != config.ModeControl {
+	if modeCap != config.ModeControl {
 		if *stopHookFlag {
 			return emptyStopReturn()
 		}
@@ -149,35 +161,46 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	remote := projectkey.Remote(cwd)
-	ruleList, err := rules.LoadDefault()
-	if err != nil {
-		return inboxError(*stopHookFlag, stderr, "load rules: %v", err)
-	}
-	workspace, ok := rules.Resolve(ruleList, cwd, remote)
-	if !ok {
-		if *stopHookFlag {
-			return 0
+	var delivered []coteclient.LeasedMessage
+	if hl.Active {
+		client := coteclient.New(hl.HubURL, inboxHTTPTimeout)
+		var lerr error
+		delivered, lerr = leaseAndAckWithToken(client, hl.Token, sessionID, key)
+		if lerr != nil {
+			return inboxError(*stopHookFlag, stderr, "headless inbox lease/ack: %v", lerr)
 		}
-		fmt.Fprintln(stderr, "error: no workspace matched current directory")
-		return 1
-	}
+	} else {
+		remote := projectkey.Remote(cwd)
+		ruleList, err := rules.LoadDefault()
+		if err != nil {
+			return inboxError(*stopHookFlag, stderr, "load rules: %v", err)
+		}
+		workspace, ok := rules.Resolve(ruleList, cwd, remote)
+		if !ok {
+			if *stopHookFlag {
+				return emptyStopReturn()
+			}
+			fmt.Fprintln(stderr, "error: no workspace matched current directory")
+			return 1
+		}
 
-	h := resolveHarness(profile, *harnessFlag, workspace)
-	node, ok := profile.FindNode(h, workspace)
-	if !ok {
-		return inboxError(*stopHookFlag, stderr, "not enrolled for workspace %q (harness %q)", workspace, h)
-	}
+		h := resolveHarness(profile, *harnessFlag, workspace)
+		node, ok := profile.FindNode(h, workspace)
+		if !ok {
+			return inboxError(*stopHookFlag, stderr, "not enrolled for workspace %q (harness %q)", workspace, h)
+		}
 
-	pw, err := secrets.Load(h + "/" + node.NodeID)
-	if err != nil {
-		return inboxError(*stopHookFlag, stderr, "load secret: %v", err)
-	}
+		pw, err := secrets.Load(h + "/" + node.NodeID)
+		if err != nil {
+			return inboxError(*stopHookFlag, stderr, "load secret: %v", err)
+		}
 
-	client := coteclient.New(profile.HubURL, inboxHTTPTimeout)
-	delivered, err := leaseAndAckInbox(client, node, pw, sessionID, key, start)
-	if err != nil {
-		return inboxError(*stopHookFlag, stderr, "inbox lease/ack: %v", err)
+		client := coteclient.New(profile.HubURL, inboxHTTPTimeout)
+		var lerr error
+		delivered, lerr = leaseAndAckInbox(client, node, pw, sessionID, key, start)
+		if lerr != nil {
+			return inboxError(*stopHookFlag, stderr, "inbox lease/ack: %v", lerr)
+		}
 	}
 
 	if *stopHookFlag {
@@ -231,6 +254,44 @@ func inboxError(stopHook bool, stderr io.Writer, format string, args ...any) int
 	}
 	fmt.Fprintf(stderr, "error: "+format+"\n", args...)
 	return 1
+}
+
+func leaseAndAckWithToken(
+	client *coteclient.Client,
+	tok, sessionID, projectKey string,
+) ([]coteclient.LeasedMessage, error) {
+	res, err := client.Lease(tok, sessionID, projectKey, 5)
+	if err != nil {
+		return nil, err
+	}
+	if res == nil || len(res.Messages) == 0 {
+		return nil, nil
+	}
+	seenList := loadDeliveredIDs()
+	seenSet := make(map[string]struct{}, len(seenList))
+	for _, id := range seenList {
+		seenSet[id] = struct{}{}
+	}
+	var fresh []coteclient.LeasedMessage
+	ackIDs := make([]string, 0, len(res.Messages))
+	for _, m := range res.Messages {
+		ackIDs = append(ackIDs, m.ID)
+		if _, dup := seenSet[m.ID]; dup {
+			continue
+		}
+		seenSet[m.ID] = struct{}{}
+		seenList = append(seenList, m.ID)
+		fresh = append(fresh, m)
+	}
+	if len(fresh) > 0 {
+		_ = saveDeliveredIDs(seenList)
+	}
+	if res.LeaseGen != "" && len(ackIDs) > 0 {
+		if err := client.Ack(tok, ackIDs, res.LeaseGen); err != nil {
+			logEmitError("inbox ack failed: %v", err)
+		}
+	}
+	return fresh, nil
 }
 
 func leaseAndAckInbox(

@@ -22,6 +22,9 @@ import (
 	"agentcote/cli/internal/secrets"
 )
 
+// CLIVersion is set by main() so `cote doctor` can perform optional 24h update checks.
+var CLIVersion = "dev"
+
 // DoctorCheck represents a single readiness check in `cote doctor`.
 type DoctorCheck struct {
 	ID       string `json:"id"`
@@ -63,7 +66,102 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 	}
 
 	report := DoctorReport{
-		Checks: make([]DoctorCheck, 0, 7),
+		Checks: make([]DoctorCheck, 0, 8),
+	}
+
+	// Headless cloud/proxy fast-path: verify HubURL, /api/health, and /api/cote/me
+	// without requiring config.json, rules.yaml, or macOS Keychain.
+	if hl := ResolveHeadless(); hl.Active {
+		report.Profile = "headless (" + hl.AuthMode + ")"
+		report.HubURL = hl.HubURL
+		report.ModeCap = hl.ModeCap
+		report.Harness = strings.TrimSpace(*harnessFlag)
+		if report.Harness == "" {
+			report.Harness = "antigravity"
+		}
+		report.Workspace = hl.Workspace
+		if cwd, err := os.Getwd(); err == nil {
+			report.ProjectKey, _ = projectkey.Key(cwd)
+		}
+		report.Checks = append(report.Checks, DoctorCheck{
+			ID:       "hub_configured",
+			Label:    "Hub configured (headless)",
+			OK:       true,
+			Required: true,
+			Detail:   fmt.Sprintf("%s (auth: %s)", hl.HubURL, hl.AuthMode),
+		})
+		hlClient := coteclient.New(hl.HubURL, 3*time.Second)
+		if err := hlClient.Health(); err != nil {
+			report.Checks = append(report.Checks, DoctorCheck{
+				ID:       "hub_reachable",
+				Label:    "Hub reachable",
+				OK:       false,
+				Required: true,
+				Detail:   err.Error(),
+				Fix:      "Verify COTE_HUB_URL and outbound network egress policy",
+			})
+		} else {
+			report.Checks = append(report.Checks, DoctorCheck{
+				ID:       "hub_reachable",
+				Label:    "Hub reachable",
+				OK:       true,
+				Required: true,
+				Detail:   "GET /api/health 200",
+			})
+		}
+		nodeID, wsID, err := hlClient.Me(hl.Token)
+		if err != nil {
+			report.Checks = append(report.Checks, DoctorCheck{
+				ID:       "node_auth",
+				Label:    "Node authentication",
+				OK:       false,
+				Required: true,
+				Detail:   err.Error(),
+				Fix:      "Verify X-Cote-Node-Token (Network Secret) or COTE_NODE_TOKEN",
+			})
+		} else {
+			report.Checks = append(report.Checks, DoctorCheck{
+				ID:       "node_auth",
+				Label:    "Node authentication",
+				OK:       true,
+				Required: true,
+				Detail:   fmt.Sprintf("verified node %s (workspace %s) via /api/cote/me", nodeID, wsID),
+			})
+		}
+		ready := true
+		for _, c := range report.Checks {
+			if c.Required && !c.OK {
+				ready = false
+				break
+			}
+		}
+		report.Ready = ready
+		if *jsonOut {
+			enc := json.NewEncoder(stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(report)
+		} else {
+			fmt.Fprintf(stdout, "Mode: %s (headless: %s)\n", report.ModeCap, hl.AuthMode)
+			for _, c := range report.Checks {
+				mark := "✓"
+				if !c.OK {
+					mark = "✗"
+				}
+				fmt.Fprintf(stdout, "%s %s: %s\n", mark, c.Label, c.Detail)
+				if !c.OK && c.Fix != "" {
+					fmt.Fprintf(stdout, "    Fix: %s\n", c.Fix)
+				}
+			}
+			if report.Ready {
+				fmt.Fprintln(stdout, "\nReady: all required checks passed.")
+			} else {
+				fmt.Fprintln(stdout, "\nNot ready: resolve the ✗ items above and re-run `cote doctor`.")
+			}
+		}
+		if report.Ready {
+			return 0
+		}
+		return 1
 	}
 
 	// 1. hub_configured
@@ -353,6 +451,23 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 	if *smokeFlag {
 		smokeChk := runDoctorSmoke(client, profile, h, report.ProjectKey, report.Workspace)
 		report.Checks = append(report.Checks, smokeChk)
+	}
+
+	// 9. 24h cached CLI update check (non-blocking, informational unless auto_update is on)
+	if latest := CheckForUpdateCached(CLIVersion, report.HubURL); latest != "" {
+		if cfg != nil && cfg.AutoUpdate && !*jsonOut {
+			fmt.Fprintf(stdout, "Auto-updating cote (%s -> %s)…\n", CLIVersion, latest)
+			_ = RunUpdate([]string{"--version", latest, "--yes"}, CLIVersion, stdout, stderr)
+		} else {
+			report.Checks = append(report.Checks, DoctorCheck{
+				ID:       "cli_update",
+				Label:    "CLI update available",
+				OK:       false,
+				Required: false,
+				Detail:   fmt.Sprintf("%s -> %s", CLIVersion, latest),
+				Fix:      "cote update",
+			})
+		}
 	}
 
 	ready := true

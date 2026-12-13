@@ -69,6 +69,26 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 	}
 	remote := projectkey.Remote(cwd)
 
+	if hl := ResolveHeadless(); hl.Active {
+		client := coteclient.New(hl.HubURL, 5*time.Second)
+		proj := coteclient.Project{
+			Key:    key,
+			Title:  t,
+			Goal:   strings.TrimSpace(*goal),
+			Status: strings.TrimSpace(*status),
+		}
+		if _, err := client.UpsertProject(hl.Token, proj); err != nil {
+			fmt.Fprintf(stderr, "error: upsert project: %v\n", err)
+			return 1
+		}
+		wsLabel := hl.Workspace
+		if wsLabel == "" {
+			wsLabel = "headless (" + hl.AuthMode + ")"
+		}
+		fmt.Fprintf(stdout, "✓ Project %q → workspace %s\n", t, wsLabel)
+		return 0
+	}
+
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintf(stderr, "error: load config: %v\n", err)
