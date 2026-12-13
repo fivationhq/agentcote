@@ -13,6 +13,7 @@ import {
   planEnrollWorkspaces,
   groupNodes,
   renderNodeGroup,
+  formatRecoveryCodesText,
 } from './board.js';
 
 test('groups by state and excludes ended/archived', () => {
@@ -450,4 +451,15 @@ test('renderNodeGroup renders text not html', () => {
   assert.ok(el.textContent.includes('<img src=x onerror=alert(1)>'));
   assert.ok(el.textContent.includes('<script>alert(1)</script>'));
   assert.ok(el.textContent.includes('Revoke all'));
+});
+
+test('formatRecoveryCodesText formats origin, warning, and all codes', () => {
+  const codes = ['AAAA-BBBB', 'CCCC-DDDD', 'EEEE-FFFF'];
+  const text = formatRecoveryCodesText(codes, 'https://cote.example.com/');
+  assert.ok(text.includes('AgentCote'));
+  assert.ok(text.includes('https://cote.example.com'));
+  assert.ok(/single-use|one-time/i.test(text));
+  assert.ok(text.includes('1. AAAA-BBBB'));
+  assert.ok(text.includes('2. CCCC-DDDD'));
+  assert.ok(text.includes('3. EEEE-FFFF'));
 });

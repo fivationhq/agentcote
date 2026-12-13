@@ -674,3 +674,19 @@ export function renderNodeGroup(doc, group, { onRevokeNode, onRevokeAll, now } =
   card.appendChild(rows);
   return card;
 }
+
+export function formatRecoveryCodesText(codes, origin = '') {
+  const cleanOrigin = String(origin || '').replace(/\/+$/, '');
+  const list = Array.isArray(codes) ? codes : [];
+  const lines = [
+    'AgentCote Recovery Codes',
+    cleanOrigin ? `Hub: ${cleanOrigin}` : '',
+    '',
+    'Store these one-time recovery codes in a safe place.',
+    'Each code is single-use and will not be shown again.',
+    '',
+    ...list.map((c, idx) => `${idx + 1}. ${String(c)}`),
+    '',
+  ];
+  return lines.filter((line, idx) => !(idx === 1 && line === '')).join('\n');
+}

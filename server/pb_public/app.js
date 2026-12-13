@@ -11,6 +11,7 @@ import {
   planEnrollWorkspaces,
   groupNodes,
   renderNodeGroup,
+  formatRecoveryCodesText,
 } from './board.js';
 
 const pb = new PocketBase(window.location.origin);
@@ -89,6 +90,20 @@ function countRemainingRequired(checks) {
   return remaining;
 }
 
+function copyTextToClipboard(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text);
+  }
+  const ta = el('textarea', { value: text });
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  document.body.removeChild(ta);
+  return Promise.resolve();
+}
+
 function createCommandBlock(commandText) {
   const codeEl = el('code', { className: 'cmd-block__code', text: commandText });
   const copyBtn = el('button', {
@@ -97,17 +112,7 @@ function createCommandBlock(commandText) {
     text: 'Copy',
     onClick: async () => {
       try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(commandText);
-        } else {
-          const ta = el('textarea', { value: commandText });
-          ta.style.position = 'fixed';
-          ta.style.opacity = '0';
-          document.body.appendChild(ta);
-          ta.select();
-          document.execCommand('copy');
-          document.body.removeChild(ta);
-        }
+        await copyTextToClipboard(commandText);
         copyBtn.textContent = 'Copied';
         setTimeout(() => {
           copyBtn.textContent = 'Copy';
@@ -176,6 +181,8 @@ function parseRoute() {
 
 function renderSetup(token) {
   const msgBox = el('div');
+  const mfaSectionHost = el('div');
+
   const nameInput = el('input', {
     className: 'input',
     type: 'text',
@@ -207,6 +214,15 @@ function renderSetup(token) {
     placeholder: 'Personal, Work',
   });
 
+  let setupInfo = {
+    local_no_mfa: false,
+    smtp_configured: false,
+    default_mfa_method: 'totp',
+  };
+  let selectedMfa = 'totp';
+  let totpInit = null;
+  let totpCodeInput = null;
+
   const smtpBtn = el('button', {
     type: 'button',
     className: 'btn',
@@ -233,6 +249,214 @@ function renderSetup(token) {
     },
   });
 
+  async function initTotpQR() {
+    try {
+      const res = await fetch('/api/cote/setup/totp-init', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Setup-Token': token,
+        },
+        body: JSON.stringify({
+          token,
+          email: emailInput.value.trim() || 'owner',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showAlert(msgBox, 'error', `Could not initialize authenticator QR: ${data.error || res.status}`);
+        return;
+      }
+      totpInit = data;
+      drawMfaSection();
+    } catch (err) {
+      showAlert(msgBox, 'error', errorMessage(err, 'Could not initialize authenticator QR'));
+    }
+  }
+
+  function drawMfaSection() {
+    if (setupInfo.local_no_mfa) {
+      totpCodeInput = null;
+      mfaSectionHost.replaceChildren();
+      return;
+    }
+
+    const tabs = el('div', { className: 'mfa-tabs', role: 'tablist', 'aria-label': 'MFA method' }, [
+      el('button', {
+        type: 'button',
+        className: `tab ${selectedMfa === 'totp' ? 'tab--active' : ''}`,
+        'aria-pressed': selectedMfa === 'totp' ? 'true' : 'false',
+        text: 'Authenticator App (QR code)',
+        onClick: () => {
+          selectedMfa = 'totp';
+          drawMfaSection();
+          if (!totpInit) {
+            initTotpQR();
+          }
+        },
+      }),
+      el('button', {
+        type: 'button',
+        className: `tab ${selectedMfa === 'email_otp' ? 'tab--active' : ''}`,
+        'aria-pressed': selectedMfa === 'email_otp' ? 'true' : 'false',
+        text: 'Email OTP (SMTP)',
+        onClick: () => {
+          selectedMfa = 'email_otp';
+          drawMfaSection();
+        },
+      }),
+    ]);
+
+    if (selectedMfa === 'totp') {
+      const qrBoxChildren = [];
+      if (totpInit && totpInit.qr_svg_data_url) {
+        qrBoxChildren.push(
+          el('img', {
+            className: 'qr-img',
+            src: totpInit.qr_svg_data_url,
+            alt: 'Authenticator QR code',
+            width: '220',
+            height: '220',
+          })
+        );
+      } else {
+        qrBoxChildren.push(
+          el('p', { className: 'field__hint', text: 'Generating authenticator QR code…' })
+        );
+      }
+
+      const refreshQrBtn = el('button', {
+        type: 'button',
+        className: 'btn',
+        text: 'Refresh QR',
+        onClick: () => initTotpQR(),
+      });
+      qrBoxChildren.push(refreshQrBtn);
+
+      const totpFields = [
+        el('div', { className: 'field' }, [
+          el('span', { className: 'field__label', text: 'Scan with your authenticator app (zero SMTP required)' }),
+          el('div', { className: 'qr-box' }, qrBoxChildren),
+        ]),
+      ];
+
+      if (totpInit && totpInit.secret) {
+        totpFields.push(
+          el('div', { className: 'field' }, [
+            el('span', { className: 'field__label', text: 'Or enter setup key manually' }),
+            createCommandBlock(totpInit.secret),
+          ])
+        );
+      }
+
+      totpCodeInput = el('input', {
+        className: 'input input--code',
+        type: 'text',
+        inputmode: 'numeric',
+        autocomplete: 'one-time-code',
+        required: true,
+        placeholder: '123456',
+      });
+      totpFields.push(
+        el('label', { className: 'field' }, [
+          el('span', { className: 'field__label', text: '6-digit authenticator code' }),
+          totpCodeInput,
+        ])
+      );
+
+      mfaSectionHost.replaceChildren(tabs, el('div', { className: 'form' }, totpFields));
+    } else {
+      totpCodeInput = null;
+      mfaSectionHost.replaceChildren(
+        tabs,
+        el('div', { className: 'field' }, [
+          el('span', {
+            className: 'field__hint',
+            text: setupInfo.smtp_configured
+              ? 'SMTP is configured. Test delivery before creating the owner account.'
+              : 'SMTP is not configured on this server. Configure SMTP_* env vars or use Authenticator App above.',
+          }),
+          el('div', { className: 'actions' }, [smtpBtn]),
+        ])
+      );
+    }
+  }
+
+  function renderRecoveryCodesScreen(codes, message) {
+    const recoveryMsg = el('div');
+    const codeItems = codes.map((c) => el('li', { className: 'recovery-code', text: String(c) }));
+    const grid = el('ul', { className: 'recovery-grid' }, codeItems);
+
+    const copyBtn = el('button', {
+      type: 'button',
+      className: 'btn',
+      text: 'Copy all codes',
+      onClick: async () => {
+        try {
+          await copyTextToClipboard(formatRecoveryCodesText(codes, window.location.origin));
+          copyBtn.textContent = 'Copied';
+          setTimeout(() => {
+            copyBtn.textContent = 'Copy all codes';
+          }, 1500);
+        } catch (_) {
+          showAlert(recoveryMsg, 'error', 'Could not copy recovery codes.');
+        }
+      },
+    });
+
+    const downloadBtn = el('button', {
+      type: 'button',
+      className: 'btn',
+      text: 'Download agentcote-recovery-codes.txt',
+      onClick: () => {
+        const text = formatRecoveryCodesText(codes, window.location.origin);
+        const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = el('a', {
+          href: url,
+          download: 'agentcote-recovery-codes.txt',
+        });
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      },
+    });
+
+    const continueBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--primary',
+      disabled: true,
+      text: 'Continue to Sign in',
+      onClick: () => {
+        window.location.hash = '#/login';
+      },
+    });
+
+    const savedCheckbox = el('input', { type: 'checkbox' });
+    savedCheckbox.addEventListener('change', () => {
+      continueBtn.disabled = !savedCheckbox.checked;
+    });
+
+    const donePanel = el('section', { className: 'panel' }, [
+      el('h1', { className: 'page-title', text: 'Save your recovery codes' }),
+      el('div', {
+        className: 'alert alert--warn',
+        text: 'These 8 one-time recovery codes will NOT be shown again. Store them in your password manager or download them now.',
+      }),
+      message ? el('div', { className: 'alert alert--success', text: message }) : null,
+      recoveryMsg,
+      grid,
+      el('div', { className: 'actions', style: { marginBottom: '16px' } }, [copyBtn, downloadBtn]),
+      el('label', { className: 'checkbox-row', style: { marginBottom: '16px' } }, [
+        savedCheckbox,
+        el('span', { text: 'I have saved these recovery codes in a safe place' }),
+      ]),
+      el('div', { className: 'actions' }, [continueBtn]),
+    ]);
+    appEl.replaceChildren(donePanel);
+  }
+
   const submitBtn = el('button', {
     type: 'submit',
     className: 'btn btn--primary',
@@ -252,16 +476,29 @@ function renderSetup(token) {
             .split(',')
             .map((s) => s.trim())
             .filter(Boolean);
+          const payload = {
+            token,
+            name: nameInput.value.trim(),
+            email: emailInput.value.trim(),
+            password: passInput.value,
+            workspaces: starterWorkspaces,
+          };
+          if (!setupInfo.local_no_mfa) {
+            payload.mfa_method = selectedMfa;
+            if (selectedMfa === 'totp') {
+              if (!totpInit || !totpInit.secret) {
+                showAlert(msgBox, 'error', 'Authenticator QR is not ready yet. Click Refresh QR.');
+                submitBtn.disabled = false;
+                return;
+              }
+              payload.totp_secret = totpInit.secret;
+              payload.totp_code = totpCodeInput ? totpCodeInput.value.trim() : '';
+            }
+          }
           const res = await fetch('/api/cote/setup', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              token,
-              name: nameInput.value.trim(),
-              email: emailInput.value.trim(),
-              password: passInput.value,
-              workspaces: starterWorkspaces,
-            }),
+            body: JSON.stringify(payload),
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) {
@@ -269,11 +506,15 @@ function renderSetup(token) {
             submitBtn.disabled = false;
             return;
           }
+          if (Array.isArray(data.recovery_codes) && data.recovery_codes.length > 0) {
+            renderRecoveryCodesScreen(data.recovery_codes, data.message || '');
+            return;
+          }
           const donePanel = el('section', { className: 'panel' }, [
             el('h1', { className: 'page-title', text: 'Owner account created' }),
             el('div', {
               className: 'alert alert--success',
-              text: data.message || 'Owner created. MFA (password + email OTP) is required at first login.',
+              text: data.message || 'Owner created. You can now sign in.',
             }),
             el('div', { className: 'actions' }, [
               el('a', { className: 'btn btn--primary', href: '#/login', text: 'Continue to Sign in' }),
@@ -300,14 +541,15 @@ function renderSetup(token) {
         passInput,
         el('span', {
           className: 'field__hint',
-          text: 'Minimum 8 characters. Email OTP MFA is enforced whenever SMTP is configured.',
+          text: 'Minimum 8 characters. MFA protects deployments beyond localhost.',
         }),
       ]),
       el('label', { className: 'field' }, [
         el('span', { className: 'field__label', text: 'Starter workspaces (comma-separated, optional)' }),
         starterWsInput,
       ]),
-      el('div', { className: 'actions' }, [submitBtn, smtpBtn]),
+      mfaSectionHost,
+      el('div', { className: 'actions' }, [submitBtn]),
     ]
   );
 
@@ -315,13 +557,35 @@ function renderSetup(token) {
     el('h1', { className: 'page-title', text: 'AgentCote Setup' }),
     el('p', {
       className: 'page-subtitle',
-      text: 'Create the owner account (and test SMTP if deploying beyond localhost).',
+      text: 'Create the owner account and choose your MFA method.',
     }),
     msgBox,
     form,
   ]);
 
   appEl.replaceChildren(panel);
+
+  fetch('/api/cote/setup/info', {
+    method: 'GET',
+    headers: { 'X-Setup-Token': token },
+  })
+    .then(async (res) => {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showAlert(msgBox, 'error', `Setup unavailable: ${data.error || res.status}`);
+        return;
+      }
+      setupInfo = data;
+      selectedMfa = data.default_mfa_method === 'email_otp' ? 'email_otp' : 'totp';
+      drawMfaSection();
+      if (!setupInfo.local_no_mfa && selectedMfa === 'totp') {
+        initTotpQR();
+      }
+    })
+    .catch(() => {
+      drawMfaSection();
+      initTotpQR();
+    });
 }
 
 function renderLogin() {
@@ -331,6 +595,20 @@ function renderLogin() {
   let pendingEmail = '';
   let pendingMfaId = '';
   let pendingOtpId = '';
+  let mfaMethods = { totp: false, email_otp: true, local_no_mfa: false };
+
+  fetch('/api/cote/auth/mfa-methods', { method: 'GET' })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => {
+      if (data && typeof data === 'object') {
+        mfaMethods = {
+          totp: Boolean(data.totp),
+          email_otp: Boolean(data.email_otp),
+          local_no_mfa: Boolean(data.local_no_mfa),
+        };
+      }
+    })
+    .catch(() => {});
 
   function showPasswordStep() {
     const emailInput = el('input', {
@@ -372,6 +650,11 @@ function renderLogin() {
             if (err && err.status === 401 && mfaId) {
               pendingEmail = email;
               pendingMfaId = mfaId;
+              if (mfaMethods.totp) {
+                showAlert(msgBox, 'info', 'Enter the 6-digit code from your authenticator app or a recovery code.');
+                showTotpStep();
+                return;
+              }
               try {
                 const otpRes = await pb.collection('users').requestOTP(email);
                 pendingOtpId = otpRes.otpId;
@@ -402,6 +685,108 @@ function renderLogin() {
     );
 
     formHost.replaceChildren(form);
+  }
+
+  function showTotpStep() {
+    const codeInput = el('input', {
+      className: 'input input--code',
+      type: 'text',
+      autocomplete: 'one-time-code',
+      required: true,
+      placeholder: '123456 or XXXX-XXXX',
+    });
+    const verifyBtn = el('button', {
+      type: 'submit',
+      className: 'btn btn--primary',
+      text: 'Verify code',
+    });
+    const backBtn = el('button', {
+      type: 'button',
+      className: 'btn',
+      text: 'Back',
+      onClick: () => {
+        showAlert(msgBox, '', '');
+        showPasswordStep();
+      },
+    });
+
+    const actionButtons = [verifyBtn];
+    if (mfaMethods.email_otp) {
+      const emailFallbackBtn = el('button', {
+        type: 'button',
+        className: 'btn',
+        text: 'Use email code instead',
+        onClick: async () => {
+          emailFallbackBtn.disabled = true;
+          try {
+            const otpRes = await pb.collection('users').requestOTP(pendingEmail);
+            pendingOtpId = otpRes.otpId;
+            showAlert(msgBox, 'success', 'One-time code sent to your email.');
+            showOtpStep();
+          } catch (otpErr) {
+            showAlert(msgBox, 'error', `Failed to send OTP: ${errorMessage(otpErr)}`);
+            emailFallbackBtn.disabled = false;
+          }
+        },
+      });
+      actionButtons.push(emailFallbackBtn);
+    }
+    actionButtons.push(backBtn);
+
+    const form = el(
+      'form',
+      {
+        className: 'form',
+        onSubmit: async (ev) => {
+          ev.preventDefault();
+          verifyBtn.disabled = true;
+          showAlert(msgBox, 'info', 'Verifying code…');
+          try {
+            const res = await fetch('/api/cote/auth/totp', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                mfaId: pendingMfaId,
+                code: codeInput.value.trim(),
+              }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.status === 429 || data.error === 'mfa_locked') {
+              showAlert(
+                msgBox,
+                'error',
+                'Too many invalid attempts. Please sign in with your password again.'
+              );
+              showPasswordStep();
+              return;
+            }
+            if (!res.ok) {
+              showAlert(msgBox, 'error', data.error || 'Invalid or expired code');
+              verifyBtn.disabled = false;
+              return;
+            }
+            pb.authStore.save(data.token, data.record);
+            window.location.hash = '#/';
+          } catch (err) {
+            showAlert(msgBox, 'error', errorMessage(err, 'Verification failed'));
+            verifyBtn.disabled = false;
+          }
+        },
+      },
+      [
+        el('label', { className: 'field' }, [
+          el('span', {
+            className: 'field__label',
+            text: `Authenticator or recovery code for ${pendingEmail}`,
+          }),
+          codeInput,
+        ]),
+        el('div', { className: 'actions' }, actionButtons),
+      ]
+    );
+
+    formHost.replaceChildren(form);
+    codeInput.focus();
   }
 
   function showOtpStep() {
@@ -483,7 +868,7 @@ function renderLogin() {
     el('h1', { className: 'page-title', text: 'Sign in to AgentCote' }),
     el('p', {
       className: 'page-subtitle',
-      text: 'Sign in with your owner password (plus email OTP when MFA is enabled).',
+      text: 'Sign in with your owner password (plus authenticator or email code when MFA is enabled).',
     }),
     msgBox,
     formHost,
