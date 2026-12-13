@@ -243,6 +243,10 @@ routerAdd("POST", "/api/cote/enroll/approve", (e) => {
     };
   });
 
+  if (status === 200) {
+    util.writeAudit($app, "node.enroll", util.actorLabel(e), resp.enroll_id, "approved enrollment nodes=" + resp.nodes_created);
+  }
+
   return e.json(status, resp);
 });
 
@@ -357,6 +361,10 @@ routerAdd("POST", "/api/cote/node/revoke", (e) => {
     resp = { ok: true, node_id: nodeID };
   });
 
+  if (status === 200) {
+    util.writeAudit($app, "node.revoke", util.actorLabel(e), nodeID, "revoked node");
+  }
+
   return e.json(status, resp);
 });
 
@@ -417,13 +425,137 @@ routerAdd("POST", "/api/cote/node/token", (e) => {
     };
   });
 
+  if (status === 200) {
+    util.writeAudit($app, "node.enroll", util.actorLabel(e), resp.node_id, "created token node machine=" + machine + " harness=" + harness);
+  }
+
   e.response.header().set("Cache-Control", "no-store");
   return e.json(status, resp);
+});
+
+routerAdd("POST", "/api/cote/node/update", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  util.ownerOrDeny(e);
+
+  const body = e.requestInfo().body || {};
+  const nodeID = String(body.node_id || "").trim();
+  if (!nodeID) {
+    return e.json(400, { error: "node_id_required" });
+  }
+  const label = String(body.label === undefined || body.label === null ? "" : body.label).trim().slice(0, 100);
+
+  let status = 500;
+  let resp = { error: "node_update_failed" };
+
+  $app.runInTransaction((txApp) => {
+    let node;
+    try {
+      node = txApp.findRecordById("nodes", nodeID);
+    } catch (_) {
+      status = 404;
+      resp = { error: "not_found" };
+      return;
+    }
+
+    node.set("label", label);
+    txApp.save(node);
+
+    status = 200;
+    resp = { ok: true, node_id: node.id, label: label };
+  });
+
+  if (status === 200) {
+    util.writeAudit($app, "node.rename", util.actorLabel(e), nodeID, "label=" + label);
+  }
+
+  return e.json(status, resp);
+});
+
+routerAdd("POST", "/api/cote/nodes/prune-revoked", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  util.ownerOrDeny(e);
+
+  let pruned = 0;
+
+  $app.runInTransaction((txApp) => {
+    const revokedNodes = txApp.findRecordsByFilter("nodes", "revoked = true", "", 500, 0) || [];
+    for (let i = 0; i < revokedNodes.length; i++) {
+      const n = revokedNodes[i];
+      const activeSessions = txApp.findRecordsByFilter(
+        "sessions",
+        'node = {:nid} && state != "ended"',
+        "",
+        1,
+        0,
+        { nid: n.id }
+      ) || [];
+      if (activeSessions.length > 0) {
+        continue;
+      }
+
+      // Clean up ended sessions and their child records before deleting the node.
+      while (true) {
+        const endedSessions = txApp.findRecordsByFilter(
+          "sessions",
+          "node = {:nid}",
+          "",
+          200,
+          0,
+          { nid: n.id }
+        ) || [];
+        if (endedSessions.length === 0) break;
+        for (let sIdx = 0; sIdx < endedSessions.length; sIdx++) {
+          const s = endedSessions[sIdx];
+          const deleteBatch = (colName) => {
+            while (true) {
+              const recs = txApp.findRecordsByFilter(
+                colName,
+                "session = {:sid}",
+                "",
+                200,
+                0,
+                { sid: s.id }
+              ) || [];
+              if (recs.length === 0) break;
+              for (let j = 0; j < recs.length; j++) {
+                txApp.delete(recs[j]);
+              }
+            }
+          };
+          deleteBatch("messages");
+          deleteBatch("requests");
+          deleteBatch("events");
+          txApp.delete(s);
+        }
+      }
+
+      txApp.delete(n);
+      pruned++;
+    }
+  });
+
+  if (pruned > 0) {
+    util.writeAudit($app, "node.prune_revoked", util.actorLabel(e), "nodes", "pruned=" + pruned);
+  }
+
+  return e.json(200, { ok: true, pruned: pruned });
 });
 
 routerAdd("GET", "/api/cote/me", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
   const node = util.nodeOrDeny(e);
+
+  const telemetry = util.extractNodeTelemetry(e, null);
+  if (telemetry.modeCap || telemetry.cliVersion) {
+    try {
+      const freshNode = $app.findRecordById("nodes", node.id);
+      if (util.applyNodeTelemetry(freshNode, telemetry)) {
+        $app.save(freshNode);
+      }
+    } catch (_) {
+      // ignore telemetry persistence errors
+    }
+  }
 
   let wsName = "";
   let intervalMin = 5;

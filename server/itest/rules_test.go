@@ -30,6 +30,8 @@ type seededFixture struct {
 	enrollID     string
 	setupTokID   string
 	totpSecID    string
+	webhookID    string
+	auditLogID   string
 }
 
 func mustCreate(t *testing.T, c *Client, col string, body map[string]any) string {
@@ -151,6 +153,22 @@ func seedRulesFixture(t *testing.T, hub *Hub) *seededFixture {
 		"used":       false,
 	})
 
+	f.webhookID = mustCreate(t, hub.Super, "alert_webhooks", map[string]any{
+		"name":      "Ops Slack",
+		"workspace": f.wsAcmeID,
+		"kind":      "slack",
+		"url":       "https://hooks.example.com/services/T0/B0/XXXX",
+		"events":    []string{"needs_you", "error"},
+		"enabled":   true,
+	})
+
+	f.auditLogID = mustCreate(t, hub.Super, "audit_logs", map[string]any{
+		"action": "node.enroll",
+		"actor":  "owner@example.com",
+		"target": f.nodeA1ID,
+		"detail": "enrolled node",
+	})
+
 	return f
 }
 
@@ -210,6 +228,8 @@ func TestNodeCannotCreateAnything(t *testing.T) {
 		{"nodes", map[string]any{"email": "rogue-node@example.com", "password": "Password12345!", "passwordConfirm": "Password12345!", "machine": "demo-rogue", "harness": "claude-code", "workspace": f.wsAcmeID}},
 		{"enrollments", map[string]any{"code_hash": "x", "poll_secret_hash": "y", "machine": "m", "harness": "claude-code", "status": "pending"}},
 		{"setup_tokens", map[string]any{"token_hash": "x", "used": false}},
+		{"alert_webhooks", map[string]any{"name": "Rogue", "kind": "generic", "url": "https://evil.example.com/hook", "enabled": true}},
+		{"audit_logs", map[string]any{"action": "fake.action", "actor": "node", "target": "x", "detail": "y"}},
 	}
 
 	for _, a := range attempts {
@@ -437,6 +457,8 @@ func TestSecRuleMatrix(t *testing.T) {
 		"enrollments",
 		"setup_tokens",
 		"totp_secrets",
+		"alert_webhooks",
+		"audit_logs",
 	}
 
 	// Target record IDs to test view/update/delete against (scoped to A1 where applicable).
@@ -479,6 +501,10 @@ func TestSecRuleMatrix(t *testing.T) {
 			return f.setupTokID
 		case "totp_secrets":
 			return f.totpSecID
+		case "alert_webhooks":
+			return f.webhookID
+		case "audit_logs":
+			return f.auditLogID
 		default:
 			return ""
 		}
@@ -498,8 +524,10 @@ func TestSecRuleMatrix(t *testing.T) {
 				return op == "list" || op == "view" || op == "update"
 			case "nodes":
 				return op == "list" || op == "view"
+			case "audit_logs":
+				return op == "list" || op == "view"
 			default:
-				return true // full CRUD on workspaces, projects, sessions, events, requests
+				return true // full CRUD on workspaces, projects, sessions, events, requests, messages, alert_webhooks
 			}
 		case "node-A1":
 			if op != "list" && op != "view" {
@@ -611,6 +639,22 @@ func TestSecRuleMatrix(t *testing.T) {
 				"last_used_step":  0,
 				"recovery_hashes": []string{"hash1"},
 			}
+		case "alert_webhooks":
+			return map[string]any{
+				"name":      fmt.Sprintf("Hook-%d", createSeq),
+				"workspace": f.wsAcmeID,
+				"kind":      "generic",
+				"url":       fmt.Sprintf("https://hooks.example.com/hook/%d", createSeq),
+				"events":    []string{"needs_you"},
+				"enabled":   true,
+			}
+		case "audit_logs":
+			return map[string]any{
+				"action": fmt.Sprintf("test.action.%d", createSeq),
+				"actor":  "owner@example.com",
+				"target": "target-1",
+				"detail": "test detail",
+			}
 		default:
 			return nil
 		}
@@ -640,6 +684,10 @@ func TestSecRuleMatrix(t *testing.T) {
 			return map[string]any{"used": true}
 		case "totp_secrets":
 			return map[string]any{"last_used_step": 99}
+		case "alert_webhooks":
+			return map[string]any{"name": "Updated Hook"}
+		case "audit_logs":
+			return map[string]any{"detail": "tampered"}
 		default:
 			return map[string]any{}
 		}

@@ -179,6 +179,222 @@ function isLocalNoMFA(app) {
   return true;
 }
 
+function writeAudit(app, action, actor, target, detail) {
+  try {
+    const a = app || $app;
+    if (!a) return;
+    const act = String(action || "").trim().slice(0, 60);
+    if (!act) return;
+    const col = a.findCollectionByNameOrId("audit_logs");
+    const rec = new Record(col);
+    rec.set("action", act);
+    rec.set("actor", String(actor || "").trim().slice(0, 100));
+    rec.set("target", String(target || "").trim().slice(0, 120));
+    rec.set("detail", String(detail || "").trim().slice(0, 300));
+    rec.set("at", new DateTime());
+    a.save(rec);
+  } catch (_) {
+    // swallow audit errors so primary operations never fail
+  }
+}
+
+function actorLabel(e) {
+  try {
+    if (e && e.auth) {
+      const col = e.auth.collection().name;
+      if (col === "users") {
+        return e.auth.getString("email") || ("user:" + e.auth.id);
+      }
+      if (col === "nodes") {
+        return "node:" + (e.auth.getString("machine") || e.auth.id);
+      }
+      return col + ":" + e.auth.id;
+    }
+  } catch (_) {
+    // ignore
+  }
+  return "system";
+}
+
+function extractNodeTelemetry(e, body) {
+  let rawMode = "";
+  let rawVer = "";
+  try {
+    if (e && e.request && e.request.header) {
+      rawMode = String(e.request.header.get("X-Cote-Mode") || "").trim();
+      rawVer = String(e.request.header.get("X-Cote-Version") || "").trim();
+    }
+  } catch (_) {
+    // ignore
+  }
+  if (!rawMode && body && body.mode_cap !== undefined) {
+    rawMode = String(body.mode_cap || "").trim();
+  }
+  if (!rawVer && body && body.cli_version !== undefined) {
+    rawVer = String(body.cli_version || "").trim();
+  }
+  const lowerMode = rawMode.toLowerCase();
+  const modeCap = lowerMode === "monitor" || lowerMode === "control" ? lowerMode : "";
+  const cliVersion = rawVer ? rawVer.slice(0, 40) : "";
+  return { modeCap: modeCap, cliVersion: cliVersion };
+}
+
+function applyNodeTelemetry(nodeRec, telemetry) {
+  if (!nodeRec || !telemetry) return false;
+  let dirty = false;
+  if (telemetry.modeCap && nodeRec.getString("mode_cap") !== telemetry.modeCap) {
+    nodeRec.set("mode_cap", telemetry.modeCap);
+    dirty = true;
+  }
+  if (telemetry.cliVersion && nodeRec.getString("cli_version") !== telemetry.cliVersion) {
+    nodeRec.set("cli_version", telemetry.cliVersion);
+    dirty = true;
+  }
+  return dirty;
+}
+
+const TEST_WEBHOOK_URL_RE = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/.*)?$/i;
+
+function isValidWebhookURL(rawURL) {
+  const s = String(rawURL || "").trim();
+  if (!s) return false;
+  if (/^https:\/\//i.test(s)) {
+    return true;
+  }
+  if (($os.getenv("COTE_TEST") === "1" || $os.getenv("HUB_TEST") === "1") && TEST_WEBHOOK_URL_RE.test(s)) {
+    return true;
+  }
+  return false;
+}
+
+function formatWebhookSummary(eventType, payload) {
+  const p = payload || {};
+  const parts = ["[AgentCote] " + String(eventType || "alert")];
+  if (p.workspace_name) parts.push("workspace=" + p.workspace_name);
+  if (p.project_title || p.project_key) parts.push("project=" + (p.project_title || p.project_key));
+  if (p.machine) parts.push("machine=" + p.machine);
+  const msg = p.summary || p.message || "";
+  if (msg) parts.push(String(msg).slice(0, 500));
+  return parts.join(" — ");
+}
+
+function sendWebhook(app, webhookRec, eventType, payload) {
+  const a = app || $app;
+  const now = new DateTime();
+  const rawURL = String(webhookRec.getString("url") || "").trim();
+  const kind = String(webhookRec.getString("kind") || "generic").trim().toLowerCase();
+
+  if (!isValidWebhookURL(rawURL)) {
+    try {
+      webhookRec.set("last_status", "invalid_url");
+      webhookRec.set("last_sent_at", now);
+      a.save(webhookRec);
+    } catch (_) {
+      // ignore
+    }
+    return { ok: false, status_code: 0, detail: "invalid_url" };
+  }
+
+  const summary = formatWebhookSummary(eventType, payload);
+  let bodyStr = "";
+  const headers = {};
+
+  if (kind === "slack") {
+    headers["Content-Type"] = "application/json";
+    bodyStr = JSON.stringify({ text: summary });
+  } else if (kind === "discord") {
+    headers["Content-Type"] = "application/json";
+    bodyStr = JSON.stringify({ content: summary });
+  } else if (kind === "ntfy") {
+    headers["Content-Type"] = "text/plain; charset=utf-8";
+    headers["Title"] = ("AgentCote: " + String(eventType || "alert")).slice(0, 100);
+    bodyStr = summary;
+  } else {
+    headers["Content-Type"] = "application/json";
+    const genericBody = {
+      event: String(eventType || "alert"),
+      timestamp: new Date().toISOString(),
+    };
+    const p = payload || {};
+    for (const k in p) {
+      if (Object.prototype.hasOwnProperty.call(p, k)) {
+        genericBody[k] = p[k];
+      }
+    }
+    bodyStr = JSON.stringify(genericBody);
+  }
+
+  let statusCode = 0;
+  let ok = false;
+  let detail = "";
+
+  try {
+    const res = $http.send({
+      url: rawURL,
+      method: "POST",
+      body: bodyStr,
+      headers: headers,
+      timeout: 3,
+    });
+    statusCode = res && typeof res.statusCode === "number" ? res.statusCode : 0;
+    ok = statusCode >= 200 && statusCode < 300;
+    detail = ok ? ("HTTP " + statusCode) : ("HTTP " + statusCode);
+  } catch (err) {
+    statusCode = 0;
+    ok = false;
+    detail = ("error: " + String(err && err.message ? err.message : err)).slice(0, 100);
+  }
+
+  try {
+    webhookRec.set("last_status", String(detail).slice(0, 100));
+    webhookRec.set("last_sent_at", now);
+    a.save(webhookRec);
+  } catch (_) {
+    // ignore save errors
+  }
+
+  return { ok: ok, status_code: statusCode, detail: detail };
+}
+
+function parseWebhookEvents(webhookRec) {
+  try {
+    const raw = webhookRec.getString("events");
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.map((v) => String(v || "").trim()).filter(Boolean);
+    }
+  } catch (_) {
+    // ignore
+  }
+  return [];
+}
+
+function dispatchWebhooks(app, eventType, workspaceID, payload) {
+  try {
+    const a = app || $app;
+    if (!a) return;
+    const hooks = a.findRecordsByFilter("alert_webhooks", "enabled = true", "", 200, 0) || [];
+    for (let i = 0; i < hooks.length; i++) {
+      const wh = hooks[i];
+      const whWs = wh.getString("workspace");
+      if (whWs && workspaceID && whWs !== workspaceID) {
+        continue;
+      }
+      if (whWs && !workspaceID) {
+        continue;
+      }
+      const evs = parseWebhookEvents(wh);
+      if (evs.length > 0 && !evs.includes(eventType) && !evs.includes("*")) {
+        continue;
+      }
+      sendWebhook(a, wh, eventType, payload);
+    }
+  } catch (_) {
+    // swallow errors so ingest/cron never fail
+  }
+}
+
 module.exports = {
   ALPHABET,
   randomCode,
@@ -188,4 +404,11 @@ module.exports = {
   nodeOrDeny,
   ownerOrDeny,
   isLocalNoMFA,
+  writeAudit,
+  actorLabel,
+  extractNodeTelemetry,
+  applyNodeTelemetry,
+  isValidWebhookURL,
+  sendWebhook,
+  dispatchWebhooks,
 };

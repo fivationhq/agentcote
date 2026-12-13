@@ -894,4 +894,63 @@ func registerTOTPRoutes(e *core.ServeEvent) {
 			"message":                  "New recovery codes generated. Previous recovery codes are invalidated.",
 		})
 	})
+
+	// 11. POST /api/cote/account/sessions/revoke-others (owner-only)
+	e.Router.POST("/api/cote/account/sessions/revoke-others", func(re *core.RequestEvent) error {
+		user, err := requireOwner(re)
+		if err != nil {
+			return nil
+		}
+		re.Response.Header().Set("Cache-Control", "no-store")
+
+		user.RefreshTokenKey()
+		if err := re.App.Save(user); err != nil {
+			return re.JSON(http.StatusInternalServerError, map[string]any{"error": "revoke_sessions_failed"})
+		}
+
+		revokePendingQRForUser(user.Id)
+
+		freshToken, err := user.NewAuthToken()
+		if err != nil {
+			return re.JSON(http.StatusInternalServerError, map[string]any{"error": "token_issue_failed"})
+		}
+
+		writeAuditLog(re.App, "account.revoke_others", user.Email(), user.Id, "Signed out all other devices.")
+
+		return re.JSON(http.StatusOK, map[string]any{
+			"ok":      true,
+			"token":   freshToken,
+			"record":  user,
+			"message": "Signed out all other devices.",
+		})
+	})
+}
+
+func clipAuditStr(s string, maxLen int) string {
+	s = strings.TrimSpace(s)
+	if len(s) > maxLen {
+		return s[:maxLen]
+	}
+	return s
+}
+
+func writeAuditLog(app core.App, action, actor, target, detail string) {
+	if app == nil {
+		return
+	}
+	act := clipAuditStr(action, 60)
+	if act == "" {
+		return
+	}
+	col, err := app.FindCollectionByNameOrId("audit_logs")
+	if err != nil || col == nil {
+		return
+	}
+	rec := core.NewRecord(col)
+	rec.Set("action", act)
+	rec.Set("actor", clipAuditStr(actor, 100))
+	rec.Set("target", clipAuditStr(target, 120))
+	rec.Set("detail", clipAuditStr(detail, 300))
+	rec.Set("at", time.Now().UTC())
+	_ = app.Save(rec)
 }

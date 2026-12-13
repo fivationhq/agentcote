@@ -109,6 +109,10 @@ routerAdd("POST", "/api/cote/message", (e) => {
     };
   });
 
+  if (status === 200) {
+    util.writeAudit($app, "message.send", util.actorLabel(e), sessionID, "kind=" + kind + " seq=" + resp.seq);
+  }
+
   return e.json(status, resp);
 });
 
@@ -258,7 +262,79 @@ routerAdd("POST", "/api/cote/session/end", (e) => {
     resp = { ok: true };
   });
 
+  if (status === 200) {
+    util.writeAudit($app, "session.end", util.actorLabel(e), sessionID, "ended session");
+  }
+
   return e.json(status, resp);
+});
+
+routerAdd("POST", "/api/cote/sessions/clear-stale", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  util.ownerOrDeny(e);
+
+  const body = e.requestInfo().body || {};
+  const workspaceID = String(body.workspace_id || "").trim();
+
+  let ended = 0;
+
+  $app.runInTransaction((txApp) => {
+    const staleSessions = txApp.findRecordsByFilter(
+      "sessions",
+      'state = "stale"',
+      "",
+      500,
+      0
+    ) || [];
+
+    const projWsCache = {};
+    for (let i = 0; i < staleSessions.length; i++) {
+      const s = staleSessions[i];
+      if (workspaceID) {
+        const pid = s.getString("project");
+        let pws = projWsCache[pid];
+        if (pws === undefined) {
+          try {
+            const proj = txApp.findRecordById("projects", pid);
+            pws = proj ? proj.getString("workspace") : "";
+          } catch (_) {
+            pws = "";
+          }
+          projWsCache[pid] = pws;
+        }
+        if (pws !== workspaceID) {
+          continue;
+        }
+      }
+
+      s.set("state", "ended");
+      txApp.save(s);
+      ended++;
+
+      const openReqs = txApp.findRecordsByFilter(
+        "requests",
+        'session = {:sid} && status = "open"',
+        "",
+        100,
+        0,
+        { sid: s.id }
+      ) || [];
+      for (let j = 0; j < openReqs.length; j++) {
+        openReqs[j].set("status", "closed");
+        txApp.save(openReqs[j]);
+      }
+    }
+  });
+
+  util.writeAudit(
+    $app,
+    "session.clear_stale",
+    util.actorLabel(e),
+    workspaceID || "all",
+    "ended=" + ended
+  );
+
+  return e.json(200, { ok: true, ended: ended });
 });
 
 routerAdd("POST", "/api/cote/lease", (e) => {

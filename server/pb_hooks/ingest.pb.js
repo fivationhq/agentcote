@@ -112,19 +112,26 @@ routerAdd("POST", "/api/cote/event", (e) => {
 
   const payloadObj = body.payload && typeof body.payload === "object" ? body.payload : {};
   const trunc = util.truncateJSON(payloadObj, 4096);
+  const telemetry = util.extractNodeTelemetry(e, body);
 
   let eventID = "";
   let sessionID = "";
   let projectID = "";
   let ignoredArchived = false;
   let effectiveIntervalMin = 5;
+  let wsIDOut = node.getString("workspace");
+  let wsNameOut = "";
+  let projTitleOut = "";
+  const nodeMachineOut = node.getString("machine");
 
   $app.runInTransaction((txApp) => {
     const now = new DateTime();
     const wsID = node.getString("workspace");
+    wsIDOut = wsID;
     try {
       const wsRec = txApp.findRecordById("workspaces", wsID);
       if (wsRec) {
+        wsNameOut = wsRec.getString("name");
         const wiv = wsRec.getInt("status_interval_min");
         if (wiv >= 5 && wiv <= 60) {
           effectiveIntervalMin = wiv;
@@ -148,13 +155,14 @@ routerAdd("POST", "/api/cote/event", (e) => {
       proj = projMatches[0];
       if (proj.getBool("archived")) {
         projectID = proj.id;
-    const piv = proj.getInt("status_interval_min");
-    if (piv >= 5 && piv <= 60) {
-      effectiveIntervalMin = piv;
-    }
+        const piv = proj.getInt("status_interval_min");
+        if (piv >= 5 && piv <= 60) {
+          effectiveIntervalMin = piv;
+        }
         ignoredArchived = true;
         const freshNode = txApp.findRecordById("nodes", node.id);
         freshNode.set("last_seen", now);
+        util.applyNodeTelemetry(freshNode, telemetry);
         txApp.save(freshNode);
         return;
       }
@@ -169,6 +177,7 @@ routerAdd("POST", "/api/cote/event", (e) => {
       txApp.save(proj);
     }
     projectID = proj.id;
+    projTitleOut = proj.getString("title");
     const piv = proj.getInt("status_interval_min");
     if (piv >= 5 && piv <= 60) {
       effectiveIntervalMin = piv;
@@ -242,9 +251,10 @@ routerAdd("POST", "/api/cote/event", (e) => {
     txApp.save(evRec);
     eventID = evRec.id;
 
-    // 5. Update node.last_seen
+    // 5. Update node.last_seen & telemetry
     const freshNode = txApp.findRecordById("nodes", node.id);
     freshNode.set("last_seen", now);
+    util.applyNodeTelemetry(freshNode, telemetry);
     txApp.save(freshNode);
 
     // 6. Side effects: status -> projects.status, question/permission -> open request, working/idle/ended -> close open requests
@@ -286,6 +296,34 @@ routerAdd("POST", "/api/cote/event", (e) => {
       ignored: true,
       reason: "project_archived",
       project_id: projectID,
+    });
+  }
+
+  if (evType === "question" || evType === "permission.request") {
+    util.dispatchWebhooks($app, "needs_you", wsIDOut, {
+      workspace_id: wsIDOut,
+      workspace_name: wsNameOut,
+      project_id: projectID,
+      project_key: projectKey,
+      project_title: projTitleOut,
+      session_id: sessionID,
+      node_id: node.id,
+      machine: nodeMachineOut,
+      event_type: evType,
+      summary: clipStr(payloadObj.text || payloadObj.summary || "", 500),
+    });
+  } else if (evType === "error") {
+    util.dispatchWebhooks($app, "error", wsIDOut, {
+      workspace_id: wsIDOut,
+      workspace_name: wsNameOut,
+      project_id: projectID,
+      project_key: projectKey,
+      project_title: projTitleOut,
+      session_id: sessionID,
+      node_id: node.id,
+      machine: nodeMachineOut,
+      event_type: evType,
+      summary: clipStr(payloadObj.text || payloadObj.message || payloadObj.error || "", 500),
     });
   }
 
@@ -430,6 +468,17 @@ routerAdd("POST", "/api/cote/project/archive", (e) => {
     return e.json(404, { error: "project_not_found" });
   }
 
+  if (found) {
+    const actor = isOwner ? util.actorLabel(e) : ("node:" + (authNode.getString("machine") || authNode.id));
+    util.writeAudit(
+      $app,
+      targetArchived ? "project.archive" : "project.unarchive",
+      actor,
+      resolvedProjectID,
+      "sessions_ended=" + sessionsEnded
+    );
+  }
+
   return e.json(200, {
     found: found,
     project_id: resolvedProjectID,
@@ -508,9 +557,301 @@ routerAdd("POST", "/api/cote/project/delete", (e) => {
     return e.json(404, { error: "project_not_found" });
   }
 
+  util.writeAudit($app, "project.delete", util.actorLabel(e), projectID, "sessions_deleted=" + sessionsDeleted);
+
   return e.json(200, {
     deleted: true,
     project_id: projectID,
     sessions_deleted: sessionsDeleted,
   });
+});
+
+routerAdd("POST", "/api/cote/workspace/delete", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  util.ownerOrDeny(e);
+
+  const body = e.requestInfo().body || {};
+  const workspaceID = String(body.workspace_id || "").trim();
+  const confirmName = String(body.confirm_name || "");
+  const force = body.force === true;
+
+  if (!workspaceID) {
+    return e.json(400, { error: "workspace_id_required" });
+  }
+
+  let status = 500;
+  let resp = { error: "workspace_delete_failed" };
+  let wsNameOut = "";
+
+  $app.runInTransaction((txApp) => {
+    let ws = null;
+    try {
+      ws = txApp.findRecordById("workspaces", workspaceID);
+    } catch (_) {
+      ws = null;
+    }
+    if (!ws) {
+      status = 404;
+      resp = { error: "workspace_not_found" };
+      return;
+    }
+
+    wsNameOut = ws.getString("name");
+    if (confirmName !== wsNameOut) {
+      status = 400;
+      resp = { error: "confirm_name_mismatch" };
+      return;
+    }
+
+    if (!force) {
+      const activeProjects = txApp.findRecordsByFilter(
+        "projects",
+        "workspace = {:ws} && archived = false",
+        "",
+        1,
+        0,
+        { ws: ws.id }
+      ) || [];
+      if (activeProjects.length > 0) {
+        status = 409;
+        resp = { error: "workspace_has_active_projects" };
+        return;
+      }
+    }
+
+    const deleteSessionChildren = (sessID) => {
+      const cols = ["messages", "requests", "events"];
+      for (let c = 0; c < cols.length; c++) {
+        while (true) {
+          const recs = txApp.findRecordsByFilter(
+            cols[c],
+            "session = {:sid}",
+            "",
+            200,
+            0,
+            { sid: sessID }
+          ) || [];
+          if (recs.length === 0) break;
+          for (let j = 0; j < recs.length; j++) {
+            txApp.delete(recs[j]);
+          }
+        }
+      }
+    };
+
+    // 1. Delete workspace webhooks
+    while (true) {
+      const webhooks = txApp.findRecordsByFilter(
+        "alert_webhooks",
+        "workspace = {:ws}",
+        "",
+        200,
+        0,
+        { ws: ws.id }
+      ) || [];
+      if (webhooks.length === 0) break;
+      for (let i = 0; i < webhooks.length; i++) {
+        txApp.delete(webhooks[i]);
+      }
+    }
+
+    // 2. Delete all projects and their sessions (+ messages/requests/events)
+    while (true) {
+      const projects = txApp.findRecordsByFilter(
+        "projects",
+        "workspace = {:ws}",
+        "",
+        200,
+        0,
+        { ws: ws.id }
+      ) || [];
+      if (projects.length === 0) break;
+      for (let i = 0; i < projects.length; i++) {
+        const p = projects[i];
+        while (true) {
+          const sessions = txApp.findRecordsByFilter(
+            "sessions",
+            "project = {:pid}",
+            "",
+            200,
+            0,
+            { pid: p.id }
+          ) || [];
+          if (sessions.length === 0) break;
+          for (let sIdx = 0; sIdx < sessions.length; sIdx++) {
+            deleteSessionChildren(sessions[sIdx].id);
+            txApp.delete(sessions[sIdx]);
+          }
+        }
+        txApp.delete(p);
+      }
+    }
+
+    // 3. Delete all nodes and any remaining sessions attached to them
+    while (true) {
+      const nodes = txApp.findRecordsByFilter(
+        "nodes",
+        "workspace = {:ws}",
+        "",
+        200,
+        0,
+        { ws: ws.id }
+      ) || [];
+      if (nodes.length === 0) break;
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        while (true) {
+          const sessions = txApp.findRecordsByFilter(
+            "sessions",
+            "node = {:nid}",
+            "",
+            200,
+            0,
+            { nid: n.id }
+          ) || [];
+          if (sessions.length === 0) break;
+          for (let sIdx = 0; sIdx < sessions.length; sIdx++) {
+            deleteSessionChildren(sessions[sIdx].id);
+            txApp.delete(sessions[sIdx]);
+          }
+        }
+        txApp.delete(n);
+      }
+    }
+
+    // 4. Delete workspace
+    txApp.delete(ws);
+
+    status = 200;
+    resp = { ok: true };
+  });
+
+  if (status === 200) {
+    util.writeAudit($app, "workspace.delete", util.actorLabel(e), workspaceID, "name=" + wsNameOut + " force=" + force);
+  }
+
+  return e.json(status, resp);
+});
+
+routerAdd("GET", "/api/cote/sessions", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  let isOwner = false;
+  let authNode = null;
+
+  if (e && e.auth) {
+    const colName = e.auth.collection().name;
+    if (colName === "users") {
+      isOwner = true;
+    } else if (colName === "nodes") {
+      if (e.auth.getBool("revoked")) {
+        return e.json(401, { error: "node_revoked" });
+      }
+      authNode = e.auth;
+    }
+  }
+  if (!isOwner && !authNode) {
+    try {
+      authNode = util.resolveNodeFromToken(e);
+    } catch (_) {
+      return e.json(401, { error: "node_revoked" });
+    }
+  }
+  if (!isOwner && !authNode) {
+    return e.json(401, { error: "unauthorized" });
+  }
+
+  let filterWorkspaceID = "";
+  if (authNode) {
+    // STRICTLY scoped to node.workspace
+    filterWorkspaceID = authNode.getString("workspace");
+  } else {
+    const rawWs = String(e.request.url.query().get("workspace") || "").trim();
+    if (rawWs) {
+      const allWs = $app.findRecordsByFilter("workspaces", "id != ''", "", 500, 0) || [];
+      const lowerWs = rawWs.toLowerCase();
+      let matched = null;
+      for (let i = 0; i < allWs.length; i++) {
+        if (allWs[i].id === rawWs || allWs[i].getString("name").toLowerCase() === lowerWs) {
+          matched = allWs[i];
+          break;
+        }
+      }
+      if (!matched) {
+        return e.json(200, { sessions: [] });
+      }
+      filterWorkspaceID = matched.id;
+    }
+  }
+
+  const wsByID = {};
+  const allWorkspaces = $app.findRecordsByFilter("workspaces", "id != ''", "", 500, 0) || [];
+  for (let i = 0; i < allWorkspaces.length; i++) {
+    wsByID[allWorkspaces[i].id] = allWorkspaces[i].getString("name");
+  }
+
+  const projByID = {};
+  const allProjects = $app.findRecordsByFilter("projects", "id != ''", "", 500, 0) || [];
+  for (let i = 0; i < allProjects.length; i++) {
+    projByID[allProjects[i].id] = allProjects[i];
+  }
+
+  const nodeByID = {};
+  const allNodes = $app.findRecordsByFilter("nodes", "id != ''", "", 500, 0) || [];
+  for (let i = 0; i < allNodes.length; i++) {
+    nodeByID[allNodes[i].id] = allNodes[i];
+  }
+
+  const openReqBySession = {};
+  const openReqs = $app.findRecordsByFilter("requests", 'status = "open"', "-id", 500, 0) || [];
+  for (let i = 0; i < openReqs.length; i++) {
+    const r = openReqs[i];
+    const sid = r.getString("session");
+    if (!openReqBySession[sid]) {
+      let opts = null;
+      try {
+        const rawOpts = r.getString("options");
+        if (rawOpts) opts = JSON.parse(rawOpts);
+      } catch (_) {
+        opts = null;
+      }
+      openReqBySession[sid] = {
+        id: r.id,
+        kind: r.getString("kind"),
+        summary: r.getString("summary"),
+        options: opts,
+      };
+    }
+  }
+
+  const activeSessions = $app.findRecordsByFilter("sessions", 'state != "ended"', "-last_event_at", 500, 0) || [];
+  const out = [];
+  for (let i = 0; i < activeSessions.length; i++) {
+    const s = activeSessions[i];
+    const pid = s.getString("project");
+    const nid = s.getString("node");
+    const proj = projByID[pid];
+    const n = nodeByID[nid];
+    const wsID = proj ? proj.getString("workspace") : (n ? n.getString("workspace") : "");
+    if (filterWorkspaceID && wsID !== filterWorkspaceID) {
+      continue;
+    }
+    out.push({
+      id: s.id,
+      project_id: pid,
+      project_key: proj ? proj.getString("key") : "",
+      project_title: proj ? proj.getString("title") : "",
+      workspace_id: wsID,
+      workspace_name: wsByID[wsID] || "",
+      node_id: nid,
+      machine: n ? n.getString("machine") : "",
+      node_label: n ? n.getString("label") : "",
+      harness: n ? n.getString("harness") : "",
+      mode_cap: n ? n.getString("mode_cap") : "",
+      state: s.getString("state"),
+      last_event_at: s.getString("last_event_at"),
+      open_request: openReqBySession[s.id] || null,
+    });
+  }
+
+  return e.json(200, { sessions: out });
 });
