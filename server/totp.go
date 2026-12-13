@@ -495,7 +495,7 @@ func registerTOTPRoutes(e *core.ServeEvent) {
 					ws := core.NewRecord(wsCol)
 					ws.Set("name", wsName)
 					ws.Set("color", palette[workspacesCreated%len(palette)])
-					ws.Set("status_interval_min", 30)
+					ws.Set("status_interval_min", 5)
 					if err := txApp.Save(ws); err != nil {
 						return err
 					}

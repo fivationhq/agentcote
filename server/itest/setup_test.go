@@ -306,8 +306,8 @@ func TestSetupCreatesStarterWorkspaces(t *testing.T) {
 		m, _ := raw.(map[string]any)
 		name, _ := m["name"].(string)
 		seen[name] = true
-		if m["status_interval_min"] != float64(30) {
-			t.Fatalf("expected status_interval_min=30 for %s, got %v", name, m["status_interval_min"])
+		if m["status_interval_min"] != float64(5) {
+			t.Fatalf("expected status_interval_min=5 for %s, got %v", name, m["status_interval_min"])
 		}
 		if color, _ := m["color"].(string); !strings.HasPrefix(color, "#") || len(color) != 7 {
 			t.Fatalf("expected hex color for %s, got %q", name, color)

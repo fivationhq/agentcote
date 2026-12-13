@@ -352,3 +352,74 @@ func TestControlOwnerSessionEnd(t *testing.T) {
 		t.Fatalf("expected 400 session_ended, got %d %v", mSt, mBody)
 	}
 }
+
+func TestControlMessageUpdateRaceSafe(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 5})
+	nodeClient, _ := hub.NewNode(t, wsID)
+
+	_, evBody := nodeClient.Do(http.MethodPost, "/api/cote/event", map[string]any{
+		"harness_session_id": "ctrl-upd-1",
+		"project_key":        "github.com/acme/demo-upd",
+		"type":               "session.start",
+		"payload":            map[string]any{},
+	})
+	sessID := evBody["session_id"].(string)
+
+	mSt, mBody := owner.Do(http.MethodPost, "/api/cote/message", map[string]any{
+		"session_id": sessID,
+		"kind":       "instruct",
+		"body":       "Initial instruction",
+	})
+	if mSt != http.StatusOK {
+		t.Fatalf("queue message failed: %d %v", mSt, mBody)
+	}
+	msgID := mBody["message_id"].(string)
+
+	// Unauth -> 401
+	if st, _ := hub.Anon.Do(http.MethodPost, "/api/cote/message/update", map[string]any{
+		"message_id": msgID,
+		"body":       "Nope",
+	}); st != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth update, got %d", st)
+	}
+	// Node -> 403
+	if st, _ := nodeClient.Do(http.MethodPost, "/api/cote/message/update", map[string]any{
+		"message_id": msgID,
+		"body":       "Nope",
+	}); st != http.StatusForbidden {
+		t.Fatalf("expected 403 node update, got %d", st)
+	}
+
+	// Owner updates queued message -> 200
+	uSt, uBody := owner.Do(http.MethodPost, "/api/cote/message/update", map[string]any{
+		"message_id": msgID,
+		"body":       "Updated instruction text",
+	})
+	if uSt != http.StatusOK || uBody["body"] != "Updated instruction text" {
+		t.Fatalf("expected 200 updated body, got %d %v", uSt, uBody)
+	}
+
+	// Node leases -> receives updated body
+	lSt, lBody := nodeClient.Do(http.MethodPost, "/api/cote/lease", map[string]any{
+		"harness_session_id": "ctrl-upd-1",
+		"project_key":        "github.com/acme/demo-upd",
+	})
+	if lSt != http.StatusOK {
+		t.Fatalf("lease failed: %d %v", lSt, lBody)
+	}
+	msgs := lBody["messages"].([]any)
+	if len(msgs) != 1 || msgs[0].(map[string]any)["body"] != "Updated instruction text" {
+		t.Fatalf("expected leased message to have updated body, got %v", msgs)
+	}
+
+	// Editing a leased message -> 409 message_not_editable
+	cSt, cBody := owner.Do(http.MethodPost, "/api/cote/message/update", map[string]any{
+		"message_id": msgID,
+		"body":       "Too late to edit",
+	})
+	if cSt != http.StatusConflict || cBody["error"] != "message_not_editable" {
+		t.Fatalf("expected 409 message_not_editable on leased msg, got %d %v", cSt, cBody)
+	}
+}

@@ -186,7 +186,7 @@ routerAdd("POST", "/api/cote/enroll/approve", (e) => {
           ws = new Record(wsCol);
           ws.set("name", wsName);
           ws.set("color", palette[colorOffset % palette.length]);
-          ws.set("status_interval_min", 30);
+          ws.set("status_interval_min", 5);
           txApp.save(ws);
           byLower[lower] = ws;
           colorOffset++;

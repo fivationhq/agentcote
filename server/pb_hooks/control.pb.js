@@ -152,6 +152,69 @@ routerAdd("POST", "/api/cote/message/cancel", (e) => {
   return e.json(status, resp);
 });
 
+routerAdd("POST", "/api/cote/message/update", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  util.ownerOrDeny(e);
+
+  const body = e.requestInfo().body || {};
+  const messageID = String(body.message_id || "").trim();
+  if (!messageID) {
+    return e.json(400, { error: "message_id_required" });
+  }
+
+  const hasChoice = body.choice !== undefined;
+  let nextBody = String(body.body || "").trim().slice(0, 4000);
+  const rawChoice = hasChoice ? String(body.choice || "").trim().slice(0, 500) : "";
+
+  let status = 500;
+  let resp = { error: "update_failed" };
+
+  $app.runInTransaction((txApp) => {
+    let rec;
+    try {
+      rec = txApp.findRecordById("messages", messageID);
+    } catch (_) {
+      status = 404;
+      resp = { error: "message_not_found" };
+      return;
+    }
+
+    const cur = rec.getString("status");
+    if (cur !== "queued") {
+      status = 409;
+      resp = { error: "message_not_editable", status: cur };
+      return;
+    }
+
+    const kind = rec.getString("kind");
+    const nextChoice = hasChoice ? rawChoice : rec.getString("choice");
+    if (kind === "stop") {
+      if (!nextBody) {
+        nextBody = "Wrap up the current task and report final status.";
+      }
+    } else if (!nextBody && !nextChoice) {
+      status = 400;
+      resp = { error: "body_or_choice_required" };
+      return;
+    }
+
+    rec.set("body", nextBody);
+    rec.set("choice", nextChoice);
+    txApp.save(rec);
+
+    status = 200;
+    resp = {
+      ok: true,
+      message_id: rec.id,
+      status: "queued",
+      body: nextBody,
+      choice: nextChoice,
+    };
+  });
+
+  return e.json(status, resp);
+});
+
 routerAdd("POST", "/api/cote/session/end", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
   util.ownerOrDeny(e);
