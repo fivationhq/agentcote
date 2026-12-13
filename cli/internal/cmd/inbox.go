@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"agentcote/cli/internal/antigravity"
 	"agentcote/cli/internal/config"
 	"agentcote/cli/internal/coteclient"
 	"agentcote/cli/internal/projectkey"
@@ -60,15 +61,23 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return code
 	}
 
-	if *stopHookFlag && isEmitDisabled() {
+	isAgyStop := *stopHookFlag && strings.EqualFold(strings.TrimSpace(*harnessFlag), "antigravity")
+	emptyStopReturn := func() int {
+		if isAgyStop {
+			_, _ = io.WriteString(stdout, "{}\n")
+		}
 		return 0
+	}
+
+	if *stopHookFlag && isEmitDisabled() {
+		return emptyStopReturn()
 	}
 
 	cfg, err := config.Load()
 	if err != nil {
 		if *stopHookFlag {
 			logEmitError("inbox load config: %v", err)
-			return 0
+			return emptyStopReturn()
 		}
 		fmt.Fprintf(stderr, "error: load config: %v\n", err)
 		return 1
@@ -77,35 +86,53 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		if *stopHookFlag {
 			logEmitError("inbox active profile: %v", err)
-			return 0
+			return emptyStopReturn()
 		}
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
 
-	// CRITICAL monitor-mode guardrail: zero HTTP calls, zero stdout in stop hook.
+	// CRITICAL monitor-mode guardrail: zero HTTP calls, zero/empty stdout in stop hook.
 	if profile.ModeCap != config.ModeControl {
 		if *stopHookFlag {
-			return 0
+			return emptyStopReturn()
 		}
 		fmt.Fprintln(stdout, `Local mode is "monitor" (read-only). Run "cote mode set control" to opt in.`)
 		return 0
 	}
 
 	sessionID := strings.TrimSpace(*sessionFlag)
+	hookCWD := ""
 	if *stopHookFlag && sessionID == "" {
 		rawIn, _ := io.ReadAll(io.LimitReader(stdin, 1<<20))
-		var hookIn struct {
-			SessionID string `json:"session_id"`
-		}
-		if len(rawIn) > 0 && json.Unmarshal(rawIn, &hookIn) == nil {
-			sessionID = strings.TrimSpace(hookIn.SessionID)
+		if isAgyStop {
+			agyIn := antigravity.ParseInput(rawIn)
+			if agyIn.ContinuationActive || strings.EqualFold(strings.TrimSpace(agyIn.TerminationReason), "USER_CANCELED") {
+				return emptyStopReturn()
+			}
+			sessionID = strings.TrimSpace(agyIn.ConversationID)
+			hookCWD = antigravity.EffectiveCWD(agyIn)
+		} else {
+			var hookIn struct {
+				SessionID string `json:"session_id"`
+			}
+			if len(rawIn) > 0 && json.Unmarshal(rawIn, &hookIn) == nil {
+				sessionID = strings.TrimSpace(hookIn.SessionID)
+			}
 		}
 	}
 
-	cwd, err := os.Getwd()
-	if err != nil {
-		return inboxError(*stopHookFlag, stderr, "getwd: %v", err)
+	cwd := hookCWD
+	if cwd == "" {
+		var err error
+		cwd, err = os.Getwd()
+		if err != nil {
+			if isAgyStop {
+				logEmitError("inbox: getwd: %v", err)
+				return emptyStopReturn()
+			}
+			return inboxError(*stopHookFlag, stderr, "getwd: %v", err)
+		}
 	}
 	key, err := projectkey.Key(cwd)
 	if err != nil {
@@ -155,20 +182,24 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	if *stopHookFlag {
 		if len(delivered) == 0 {
-			return 0
+			return emptyStopReturn()
 		}
 		formatted := formatLeasedMessages(delivered)
+		decision := "block"
+		if isAgyStop {
+			decision = "continue"
+		}
 		payload := struct {
 			Decision string `json:"decision"`
 			Reason   string `json:"reason"`
 		}{
-			Decision: "block",
+			Decision: decision,
 			Reason:   formatted,
 		}
 		enc, err := json.Marshal(payload)
 		if err != nil {
 			logEmitError("marshal stop hook output: %v", err)
-			return 0
+			return emptyStopReturn()
 		}
 		_, _ = stdout.Write(enc)
 		_, _ = io.WriteString(stdout, "\n")

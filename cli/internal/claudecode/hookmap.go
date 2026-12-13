@@ -185,6 +185,17 @@ func statusInterval() time.Duration {
 			return time.Duration(mins) * time.Minute
 		}
 	}
+	if data, err := os.ReadFile(filepath.Join(config.StateDir(), "server-interval-min")); err == nil {
+		if mins, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && mins > 0 {
+			if mins < minStatusIntervalMin {
+				mins = minStatusIntervalMin
+			}
+			if mins > maxStatusIntervalMin {
+				mins = maxStatusIntervalMin
+			}
+			return time.Duration(mins) * time.Minute
+		}
+	}
 	return defaultStatusInterval
 }
 

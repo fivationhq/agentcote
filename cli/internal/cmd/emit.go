@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"agentcote/cli/internal/antigravity"
 	"agentcote/cli/internal/claudecode"
 	"agentcote/cli/internal/config"
 	"agentcote/cli/internal/coteclient"
@@ -126,17 +127,31 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 	}
 
 	var ev coteclient.Event
+	hookCWD := ""
+	isAgyHook := *fromHook != "" && strings.EqualFold(strings.TrimSpace(*harness), "antigravity")
 	if *fromHook != "" {
 		rawIn, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
 		if err != nil {
 			logEmitError("read hook stdin: %v", err)
+			if isAgyHook {
+				_, _ = io.WriteString(stdout, "{}")
+			}
 			return 0
 		}
-		if MapClaudeCodeHook == nil {
-			logEmitError("hook mapper not configured for %q", *fromHook)
-			return 0
+		var mapped coteclient.Event
+		var hookOut string
+		var ok bool
+		if isAgyHook {
+			agyIn := antigravity.ParseInput(rawIn)
+			hookCWD = antigravity.EffectiveCWD(agyIn)
+			mapped, hookOut, ok = antigravity.Map(*fromHook, rawIn)
+		} else {
+			if MapClaudeCodeHook == nil {
+				logEmitError("hook mapper not configured for %q", *fromHook)
+				return 0
+			}
+			mapped, hookOut, ok = MapClaudeCodeHook(*fromHook, rawIn)
 		}
-		mapped, hookOut, ok := MapClaudeCodeHook(*fromHook, rawIn)
 		if hookOut != "" {
 			_, _ = io.WriteString(stdout, hookOut)
 		}
@@ -163,10 +178,14 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 		}
 	}
 
-	cwd, err := os.Getwd()
-	if err != nil {
-		logEmitError("getwd: %v", err)
-		return 0
+	cwd := hookCWD
+	if cwd == "" {
+		var err error
+		cwd, err = os.Getwd()
+		if err != nil {
+			logEmitError("getwd: %v", err)
+			return 0
+		}
 	}
 	if ev.ProjectKey == "" {
 		key, err := projectkey.Key(cwd)
