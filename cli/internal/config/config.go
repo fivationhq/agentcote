@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -32,10 +33,16 @@ type NodeRef struct {
 	WorkspaceName string `json:"workspace_name"`
 }
 
-// ConfigDir returns $XDG_CONFIG_HOME/agent-hub or ~/.config/agent-hub.
+// ConfigDir returns $XDG_CONFIG_HOME/agent-hub, %APPDATA%\agent-hub on Windows,
+// or ~/.config/agent-hub on Unix.
 func ConfigDir() string {
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
 		return filepath.Join(xdg, "agent-hub")
+	}
+	if runtime.GOOS == "windows" {
+		if appData := os.Getenv("APPDATA"); appData != "" {
+			return filepath.Join(appData, "agent-hub")
+		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -44,12 +51,14 @@ func ConfigDir() string {
 	return filepath.Join(home, ".config", "agent-hub")
 }
 
-// StateDir returns $XDG_STATE_HOME/agent-hub or ~/.local/state/agent-hub,
-// ensuring the directory exists with mode 0700.
+// StateDir returns $XDG_STATE_HOME/agent-hub, %LOCALAPPDATA%\agent-hub on Windows,
+// or ~/.local/state/agent-hub on Unix, ensuring the directory exists with mode 0700.
 func StateDir() string {
 	var dir string
 	if xdg := os.Getenv("XDG_STATE_HOME"); xdg != "" {
 		dir = filepath.Join(xdg, "agent-hub")
+	} else if runtime.GOOS == "windows" && os.Getenv("LOCALAPPDATA") != "" {
+		dir = filepath.Join(os.Getenv("LOCALAPPDATA"), "agent-hub")
 	} else {
 		home, err := os.UserHomeDir()
 		if err != nil {

@@ -9,16 +9,22 @@ Use this skill when the user asks to set up Agent Hub, check hub readiness, regi
 
 ## Setup & Readiness Check
 
-Run:
+One-command setup:
+```sh
+hub init --hub https://hub.example.com --harness claude-code
+```
+
+Or inspect readiness:
 ```sh
 hub doctor --harness claude-code --json
 ```
 
 Guide the user through any failing required check:
-1. **Hub URL:** `hub login --hub https://hub.example.com`
-2. **Workspace rules:** `hub rules init --workspace ask` and `hub rules add --match "github.com/acme/*" --workspace Acme`
-3. **Enrollment:** `hub enroll --harness claude-code` (approve the code in the hub dashboard)
-4. **Plugin/skill setup:** `hub setup-harness --harness claude-code`
+1. **CLI install:** macOS/Linux `curl -fsSL https://github.com/example-org/agent-hub/releases/latest/download/install.sh | sh`; Windows PowerShell `irm https://github.com/example-org/agent-hub/releases/latest/download/install.ps1 | iex`
+2. **Hub URL:** `hub login --hub https://hub.example.com`
+3. **Workspace rules:** `hub rules init --workspace ask` and `hub rules add --match "github.com/acme/*" --workspace Acme`
+4. **Enrollment:** `hub enroll --harness claude-code` (approve the code in the hub dashboard)
+5. **Plugin/skill setup:** `hub setup-harness --harness claude-code`
 
 ## Registering a Project
 

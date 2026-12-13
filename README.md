@@ -15,6 +15,31 @@ A self-hosted, monitor-only hub where coding-agent sessions running on enrolled 
 - **Least-privilege nodes:** Enrolled nodes have no direct write access to collections; all writes pass through `/api/hub/*` routes that enforce workspace scope and revocation checks.
 - **Privacy-first:** No vendor or model credentials are stored on the hub. Pre-commit and CI guardrails prevent personal terms and secrets from entering the repository.
 
+## Quick Start (CLI)
+
+Install the `hub` CLI (checksum-verified):
+
+- **macOS / Linux:**
+  ```sh
+  curl -fsSL https://github.com/example-org/agent-hub/releases/latest/download/install.sh | sh
+  ```
+- **Windows (PowerShell):**
+  ```powershell
+  irm https://github.com/example-org/agent-hub/releases/latest/download/install.ps1 | iex
+  ```
+
+Run one-command setup for your harness (`claude-code`, `antigravity`, or `codex`):
+
+```sh
+hub init --hub https://hub.example.com --harness claude-code
+```
+
+Then register any project directory:
+
+```sh
+hub add --title "Demo API" --goal "Demo service" --status "Initial setup"
+```
+
 ## Development Setup
 
 Install the pre-commit hook before committing:

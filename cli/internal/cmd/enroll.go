@@ -22,6 +22,8 @@ var InstallClaudeCode = claudecode.Install
 // InstallHarness is invoked after enrolling antigravity or codex harnesses.
 var InstallHarness = harness.Install
 
+var enrollPollInterval = 2 * time.Second
+
 // RunEnroll implements `hub enroll --harness claude-code [--machine name] [--profile P]`.
 func RunEnroll(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("enroll", flag.ContinueOnError)
@@ -83,7 +85,7 @@ func RunEnroll(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "error: enrollment timed out after 10 minutes")
 			return 1
 		}
-		time.Sleep(2 * time.Second)
+		time.Sleep(enrollPollInterval)
 		status, c, err := client.EnrollPoll(started.EnrollID, started.PollSecret)
 		if err != nil {
 			if errors.Is(err, hubclient.ErrGone) {

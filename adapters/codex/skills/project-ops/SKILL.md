@@ -9,16 +9,22 @@ Use this skill in Codex when the user asks to connect to Agent Hub, check readin
 
 ## Setup & Readiness Check
 
-Run:
+One-command setup:
+```sh
+hub init --hub https://hub.example.com --harness codex
+```
+
+Or inspect readiness:
 ```sh
 hub doctor --harness codex --json
 ```
 
 Guide the user through any failing required check:
-1. **Hub URL:** `hub login --hub https://hub.example.com`
-2. **Workspace rules:** `hub rules init --workspace ask` and `hub rules add --match "github.com/acme/*" --workspace Acme`
-3. **Enrollment:** `hub enroll --harness codex` (approve the 8-character code in the hub dashboard)
-4. **Skill installation:** `hub setup-harness --harness codex`
+1. **CLI install:** macOS/Linux `curl -fsSL https://github.com/example-org/agent-hub/releases/latest/download/install.sh | sh`; Windows PowerShell `irm https://github.com/example-org/agent-hub/releases/latest/download/install.ps1 | iex`
+2. **Hub URL:** `hub login --hub https://hub.example.com`
+3. **Workspace rules:** `hub rules init --workspace ask` and `hub rules add --match "github.com/acme/*" --workspace Acme`
+4. **Enrollment:** `hub enroll --harness codex` (approve the 8-character code in the hub dashboard)
+5. **Skill installation:** `hub setup-harness --harness codex`
 
 ## Registering a Project
 

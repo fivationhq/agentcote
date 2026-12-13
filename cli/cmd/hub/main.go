@@ -22,6 +22,7 @@ func run(args []string) int {
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage: hub [--version] <command> [args]")
 		fmt.Fprintln(os.Stderr, "Commands:")
+		fmt.Fprintln(os.Stderr, "  init           One-command setup: login, rules, harness skill, and enroll")
 		fmt.Fprintln(os.Stderr, "  login          Save hub URL for a profile")
 		fmt.Fprintln(os.Stderr, "  enroll         Enroll this machine and harness with the hub")
 		fmt.Fprintln(os.Stderr, "  rules          Initialize, add, or list workspace rules")
@@ -48,6 +49,8 @@ func run(args []string) int {
 	}
 
 	switch rest[0] {
+	case "init":
+		return cmd.RunInit(rest[1:], os.Stdout, os.Stderr)
 	case "login":
 		return cmd.RunLogin(rest[1:], os.Stdout, os.Stderr)
 	case "enroll":

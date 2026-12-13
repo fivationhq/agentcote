@@ -9,16 +9,24 @@ Use this skill when the user asks to set up Agent Hub, check hub readiness, regi
 
 ## First-Time Setup & Readiness Check
 
-Run:
+One-command setup (login, initial rules, harness skill, and enrollment):
+```sh
+hub init --hub https://hub.example.com --harness <claude-code|antigravity|codex>
+```
+
+Or check readiness at any time:
 ```sh
 hub doctor --json
 ```
 
 Inspect the JSON checklist and guide the user through any failing required step:
-1. **Hub URL not configured:** run `hub login --hub https://hub.example.com`
-2. **Workspace rules missing:** run `hub rules init --workspace ask` (and add patterns with `hub rules add --match "github.com/acme/*" --workspace Acme`)
-3. **Harness not enrolled or node revoked:** run `hub enroll --harness <claude-code|antigravity|codex>` and approve the code on the hub dashboard
-4. **Harness skill missing:** run `hub setup-harness --harness <claude-code|antigravity|codex>`
+1. **CLI not installed:**
+   - macOS / Linux: `curl -fsSL https://github.com/example-org/agent-hub/releases/latest/download/install.sh | sh`
+   - Windows (PowerShell): `irm https://github.com/example-org/agent-hub/releases/latest/download/install.ps1 | iex`
+2. **Hub URL not configured:** run `hub login --hub https://hub.example.com`
+3. **Workspace rules missing:** run `hub rules init --workspace ask` (and add patterns with `hub rules add --match "github.com/acme/*" --workspace Acme`)
+4. **Harness not enrolled or node revoked:** run `hub enroll --harness <claude-code|antigravity|codex>` and approve the code on the hub dashboard
+5. **Harness skill missing:** run `hub setup-harness --harness <claude-code|antigravity|codex>`
 
 ## Registering a Project
 
