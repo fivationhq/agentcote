@@ -72,7 +72,7 @@ func TestConfigFileMode0600(t *testing.T) {
 	}
 }
 
-func TestConfigRejectsControlModeInP0(t *testing.T) {
+func TestConfigAcceptsMonitorAndControlRejectsInvalid(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", tmp)
 
@@ -81,12 +81,35 @@ func TestConfigRejectsControlModeInP0(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
+	// Control mode is accepted in P2.
+	ctrlCfg := Config{
+		Default: "prod",
+		Profiles: map[string]Profile{
+			"prod": {
+				HubURL:  "https://hub.example.com",
+				ModeCap: ModeControl,
+			},
+		},
+	}
+	if err := ctrlCfg.Save(); err != nil {
+		t.Fatalf("Save() should accept ModeCap=control: %v", err)
+	}
+	loadedCtrl, err := Load()
+	if err != nil {
+		t.Fatalf("Load() should accept ModeCap=control: %v", err)
+	}
+	cp, err := loadedCtrl.Active("")
+	if err != nil || cp.ModeCap != ModeControl {
+		t.Fatalf("Active() expected ModeCap=control, got (%+v, %v)", cp, err)
+	}
+
+	// Unknown mode is still rejected.
 	bad := Config{
 		Default: "prod",
 		Profiles: map[string]Profile{
 			"prod": {
 				HubURL:  "https://hub.example.com",
-				ModeCap: "control",
+				ModeCap: "root",
 			},
 		},
 	}
@@ -99,12 +122,10 @@ func TestConfigRejectsControlModeInP0(t *testing.T) {
 	}
 
 	if _, err := Load(); err == nil {
-		t.Fatal("Load() should reject ModeCap=control in P0")
+		t.Fatal("Load() should reject unknown ModeCap")
 	}
-
-	// Also verify Active() rejects ModeCap="control" on an in-memory Config.
 	if _, err := bad.Active(""); err == nil {
-		t.Fatal("Active() should reject ModeCap=control in P0")
+		t.Fatal("Active() should reject unknown ModeCap")
 	}
 
 	// Empty ModeCap should be normalized to "monitor".

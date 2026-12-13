@@ -1,0 +1,340 @@
+package cmd
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/projectkey"
+	"agentcote/cli/internal/rules"
+	"agentcote/cli/internal/secrets"
+)
+
+const (
+	inboxHTTPTimeout      = 2 * time.Second
+	deliveredMessagesCap  = 500
+	deliveredMessagesFile = "delivered-messages.json"
+)
+
+// RunInbox implements `cote inbox [--harness H] [--session-id S] [--from-stop-hook] [--profile P] [--json]`.
+func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	start := time.Now()
+
+	fromStopHook := false
+	for _, a := range args {
+		if a == "--from-stop-hook" || a == "-from-stop-hook" {
+			fromStopHook = true
+			break
+		}
+	}
+
+	fs := flag.NewFlagSet("inbox", flag.ContinueOnError)
+	if fromStopHook {
+		fs.SetOutput(io.Discard)
+	} else {
+		fs.SetOutput(stderr)
+	}
+	harnessFlag := fs.String("harness", "", "harness name (auto-detected if only one is enrolled)")
+	sessionFlag := fs.String("session-id", "", "harness session id")
+	stopHookFlag := fs.Bool("from-stop-hook", false, "run as Claude Code Stop hook (monitor-safe, always exits 0)")
+	profileFlag := fs.String("profile", "", "profile name")
+	jsonOut := fs.Bool("json", false, "output JSON")
+	setUsage(fs,
+		"cote inbox [--harness <name>] [--session-id <id>] [--from-stop-hook] [--profile <name>] [--json]",
+		"Lease, deduplicate, and acknowledge pending owner messages for the current session (requires control mode).",
+		"  cote inbox\n  cote inbox --harness claude-code --from-stop-hook",
+	)
+
+	if done, code := parseFlags(fs, args); done {
+		if fromStopHook && code != 0 {
+			return 0
+		}
+		return code
+	}
+
+	if *stopHookFlag && isEmitDisabled() {
+		return 0
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		if *stopHookFlag {
+			logEmitError("inbox load config: %v", err)
+			return 0
+		}
+		fmt.Fprintf(stderr, "error: load config: %v\n", err)
+		return 1
+	}
+	profile, err := cfg.Active(*profileFlag)
+	if err != nil {
+		if *stopHookFlag {
+			logEmitError("inbox active profile: %v", err)
+			return 0
+		}
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	// CRITICAL monitor-mode guardrail: zero HTTP calls, zero stdout in stop hook.
+	if profile.ModeCap != config.ModeControl {
+		if *stopHookFlag {
+			return 0
+		}
+		fmt.Fprintln(stdout, `Local mode is "monitor" (read-only). Run "cote mode set control" to opt in.`)
+		return 0
+	}
+
+	sessionID := strings.TrimSpace(*sessionFlag)
+	if *stopHookFlag && sessionID == "" {
+		rawIn, _ := io.ReadAll(io.LimitReader(stdin, 1<<20))
+		var hookIn struct {
+			SessionID string `json:"session_id"`
+		}
+		if len(rawIn) > 0 && json.Unmarshal(rawIn, &hookIn) == nil {
+			sessionID = strings.TrimSpace(hookIn.SessionID)
+		}
+	}
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		return inboxError(*stopHookFlag, stderr, "getwd: %v", err)
+	}
+	key, err := projectkey.Key(cwd)
+	if err != nil {
+		return inboxError(*stopHookFlag, stderr, "project key: %v", err)
+	}
+	if sessionID == "" {
+		sessionID = ReadLastSession(key)
+	}
+	if sessionID == "" {
+		if *stopHookFlag {
+			return 0
+		}
+		fmt.Fprintln(stderr, "error: no active session_id found; pass --session-id")
+		return 1
+	}
+
+	remote := projectkey.Remote(cwd)
+	ruleList, err := rules.LoadDefault()
+	if err != nil {
+		return inboxError(*stopHookFlag, stderr, "load rules: %v", err)
+	}
+	workspace, ok := rules.Resolve(ruleList, cwd, remote)
+	if !ok {
+		if *stopHookFlag {
+			return 0
+		}
+		fmt.Fprintln(stderr, "error: no workspace matched current directory")
+		return 1
+	}
+
+	h := resolveHarness(profile, *harnessFlag, workspace)
+	node, ok := profile.FindNode(h, workspace)
+	if !ok {
+		return inboxError(*stopHookFlag, stderr, "not enrolled for workspace %q (harness %q)", workspace, h)
+	}
+
+	pw, err := secrets.Load(h + "/" + node.NodeID)
+	if err != nil {
+		return inboxError(*stopHookFlag, stderr, "load secret: %v", err)
+	}
+
+	client := coteclient.New(profile.HubURL, inboxHTTPTimeout)
+	delivered, err := leaseAndAckInbox(client, node, pw, sessionID, key, start)
+	if err != nil {
+		return inboxError(*stopHookFlag, stderr, "inbox lease/ack: %v", err)
+	}
+
+	if *stopHookFlag {
+		if len(delivered) == 0 {
+			return 0
+		}
+		formatted := formatLeasedMessages(delivered)
+		payload := struct {
+			Decision string `json:"decision"`
+			Reason   string `json:"reason"`
+		}{
+			Decision: "block",
+			Reason:   formatted,
+		}
+		enc, err := json.Marshal(payload)
+		if err != nil {
+			logEmitError("marshal stop hook output: %v", err)
+			return 0
+		}
+		_, _ = stdout.Write(enc)
+		_, _ = io.WriteString(stdout, "\n")
+		return 0
+	}
+
+	if *jsonOut {
+		if delivered == nil {
+			delivered = []coteclient.LeasedMessage{}
+		}
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(delivered)
+		return 0
+	}
+
+	if len(delivered) == 0 {
+		fmt.Fprintln(stdout, "No pending messages.")
+		return 0
+	}
+	fmt.Fprintln(stdout, formatLeasedMessages(delivered))
+	return 0
+}
+
+func inboxError(stopHook bool, stderr io.Writer, format string, args ...any) int {
+	if stopHook {
+		logEmitError("inbox: "+format, args...)
+		return 0
+	}
+	fmt.Fprintf(stderr, "error: "+format+"\n", args...)
+	return 1
+}
+
+func leaseAndAckInbox(
+	client *coteclient.Client,
+	node config.NodeRef,
+	pw, sessionID, projectKey string,
+	start time.Time,
+) ([]coteclient.LeasedMessage, error) {
+	tok, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := client.Lease(tok, sessionID, projectKey, 5)
+	if errors.Is(err, coteclient.ErrUnauthorized) && time.Since(start) < 1500*time.Millisecond {
+		client.InvalidateToken(node.NodeID)
+		tok, err = client.AuthNodeFor(node.NodeID, node.Identity, pw)
+		if err == nil {
+			res, err = client.Lease(tok, sessionID, projectKey, 5)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if res == nil || len(res.Messages) == 0 {
+		return nil, nil
+	}
+
+	seenList := loadDeliveredIDs()
+	seenSet := make(map[string]struct{}, len(seenList))
+	for _, id := range seenList {
+		seenSet[id] = struct{}{}
+	}
+
+	var fresh []coteclient.LeasedMessage
+	ackIDs := make([]string, 0, len(res.Messages))
+	for _, m := range res.Messages {
+		ackIDs = append(ackIDs, m.ID)
+		if _, dup := seenSet[m.ID]; dup {
+			continue
+		}
+		seenSet[m.ID] = struct{}{}
+		seenList = append(seenList, m.ID)
+		fresh = append(fresh, m)
+	}
+
+	if len(fresh) > 0 {
+		_ = saveDeliveredIDs(seenList)
+	}
+	if res.LeaseGen != "" && len(ackIDs) > 0 {
+		if err := client.Ack(tok, ackIDs, res.LeaseGen); err != nil {
+			logEmitError("inbox ack failed: %v", err)
+		}
+	}
+	return fresh, nil
+}
+
+func formatLeasedMessages(msgs []coteclient.LeasedMessage) string {
+	parts := make([]string, 0, len(msgs))
+	for _, m := range msgs {
+		var header string
+		switch m.Kind {
+		case "answer":
+			header = "[AgentCote — Owner answer]"
+		case "stop":
+			header = "[AgentCote — Owner requested wrap-up]"
+		default:
+			header = "[AgentCote — Owner instruction]"
+		}
+		var lines []string
+		lines = append(lines, header)
+		if strings.TrimSpace(m.Choice) != "" {
+			lines = append(lines, "Choice: "+strings.TrimSpace(m.Choice))
+		}
+		if strings.TrimSpace(m.Body) != "" {
+			lines = append(lines, strings.TrimSpace(m.Body))
+		}
+		parts = append(parts, strings.Join(lines, "\n"))
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+func deliveredFilePath() string {
+	return filepath.Join(config.StateDir(), deliveredMessagesFile)
+}
+
+func loadDeliveredIDs() []string {
+	data, err := os.ReadFile(deliveredFilePath())
+	if err != nil {
+		return nil
+	}
+	var ids []string
+	if err := json.Unmarshal(data, &ids); err != nil {
+		return nil
+	}
+	return ids
+}
+
+func saveDeliveredIDs(ids []string) error {
+	if len(ids) > deliveredMessagesCap {
+		ids = ids[len(ids)-deliveredMessagesCap:]
+	}
+	dir := config.StateDir()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	data, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, "delivered-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(0600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, deliveredFilePath()); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}

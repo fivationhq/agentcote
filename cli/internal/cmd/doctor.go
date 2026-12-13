@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -36,22 +38,24 @@ type DoctorReport struct {
 	Harness    string        `json:"harness"`
 	Profile    string        `json:"profile,omitempty"`
 	HubURL     string        `json:"hub_url,omitempty"`
+	ModeCap    string        `json:"mode_cap,omitempty"`
 	ProjectKey string        `json:"project_key,omitempty"`
 	Workspace  string        `json:"workspace,omitempty"`
 	Checks     []DoctorCheck `json:"checks"`
 }
 
-// RunDoctor implements `cote doctor [--harness claude-code|antigravity|codex] [--profile P] [--json]`.
+// RunDoctor implements `cote doctor [--harness claude-code|antigravity|codex] [--profile P] [--smoke] [--json]`.
 func RunDoctor(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	harnessFlag := fs.String("harness", "", "harness name (auto-detected if only one is enrolled)")
 	profileFlag := fs.String("profile", "", "profile name")
+	smokeFlag := fs.Bool("smoke", false, "run a self-cleaning live round-trip smoke test")
 	jsonOut := fs.Bool("json", false, "output machine-readable JSON")
 	setUsage(fs,
-		"cote doctor [--harness <name>] [--profile <name>] [--json]",
-		"Check local AgentCote configuration, server reachability, rules, node auth, and harness skill.",
-		"  cote doctor --harness claude-code\n  cote doctor --harness antigravity --json",
+		"cote doctor [--harness <name>] [--profile <name>] [--smoke] [--json]",
+		"Check local AgentCote configuration, server reachability, rules, node auth, harness skill, and optional live smoke test.",
+		"  cote doctor --harness claude-code\n  cote doctor --smoke --json",
 	)
 
 	if done, code := parseFlags(fs, args); done {
@@ -97,6 +101,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 			profile = p
 			report.Profile = pName
 			report.HubURL = p.HubURL
+			report.ModeCap = p.ModeCap
 			report.Checks = append(report.Checks, DoctorCheck{
 				ID:       "hub_configured",
 				Label:    "Hub configured",
@@ -326,6 +331,12 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
+	// 8. optional live self-cleaning smoke test (--smoke)
+	if *smokeFlag {
+		smokeChk := runDoctorSmoke(client, profile, h, report.ProjectKey, report.Workspace)
+		report.Checks = append(report.Checks, smokeChk)
+	}
+
 	ready := true
 	for _, c := range report.Checks {
 		if c.Required && !c.OK {
@@ -340,6 +351,9 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(report)
 	} else {
+		if report.ModeCap != "" {
+			fmt.Fprintf(stdout, "Mode: %s (harness: %s)\n", report.ModeCap, report.Harness)
+		}
 		for _, c := range report.Checks {
 			mark := "✓"
 			if !c.OK {
@@ -369,4 +383,82 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	return 1
+}
+
+func runDoctorSmoke(client *coteclient.Client, profile *config.Profile, harnessName, projKey, workspace string) DoctorCheck {
+	chk := DoctorCheck{
+		ID:       "smoke_test",
+		Label:    "Live smoke test",
+		OK:       false,
+		Required: true,
+	}
+	if client == nil || profile == nil || projKey == "" || workspace == "" || strings.EqualFold(workspace, "ask") {
+		chk.Detail = "skipped (hub, workspace, or project not ready)"
+		chk.Fix = "Resolve required checks and ensure current directory matches a workspace rule"
+		return chk
+	}
+	node, ok := profile.FindNode(harnessName, workspace)
+	if !ok {
+		chk.Detail = fmt.Sprintf("not enrolled for workspace %q (harness %q)", workspace, harnessName)
+		chk.Fix = fmt.Sprintf("cote enroll --harness %s", harnessName)
+		return chk
+	}
+	pw, err := secrets.Load(harnessName + "/" + node.NodeID)
+	if err != nil {
+		chk.Detail = fmt.Sprintf("load secret: %v", err)
+		chk.Fix = fmt.Sprintf("cote enroll --harness %s", harnessName)
+		return chk
+	}
+	tok, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
+	if err != nil {
+		chk.Detail = fmt.Sprintf("auth: %v", err)
+		return chk
+	}
+
+	var rnd [4]byte
+	_, _ = rand.Read(rnd[:])
+	smokeID := "smoke-" + hex.EncodeToString(rnd[:])
+
+	emitEvent := func(evType string, payload map[string]any) error {
+		return client.Event(tok, coteclient.Event{
+			HarnessSessionID: smokeID,
+			ProjectKey:       projKey,
+			Type:             evType,
+			Payload:          payload,
+		})
+	}
+
+	if err := emitEvent("session.start", nil); err != nil {
+		chk.Detail = fmt.Sprintf("session.start failed: %v", err)
+		return chk
+	}
+	if err := emitEvent("status", map[string]any{"text": "AgentCote smoke test"}); err != nil {
+		_ = emitEvent("session.end", nil)
+		chk.Detail = fmt.Sprintf("status failed: %v", err)
+		return chk
+	}
+	if err := emitEvent("turn.end", nil); err != nil {
+		_ = emitEvent("session.end", nil)
+		chk.Detail = fmt.Sprintf("turn.end failed: %v", err)
+		return chk
+	}
+	if profile.ModeCap == config.ModeControl {
+		if _, err := client.Lease(tok, smokeID, projKey, 1); err != nil {
+			_ = emitEvent("session.end", nil)
+			chk.Detail = fmt.Sprintf("control lease failed: %v", err)
+			return chk
+		}
+	}
+	if err := emitEvent("session.end", nil); err != nil {
+		chk.Detail = fmt.Sprintf("session.end failed: %v", err)
+		return chk
+	}
+
+	chk.OK = true
+	if profile.ModeCap == config.ModeControl {
+		chk.Detail = fmt.Sprintf("session %s verified (events + control lease + cleanup)", smokeID)
+	} else {
+		chk.Detail = fmt.Sprintf("session %s verified (events + cleanup)", smokeID)
+	}
+	return chk
 }

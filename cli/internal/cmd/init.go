@@ -30,7 +30,7 @@ func RunInit(args []string, stdout, stderr io.Writer) int {
 	setUsage(fs,
 		"cote init --url <url> [--harness <name>] [--workspace <default>] [--workspaces <ws1,ws2>] [--machine <name>] [--profile <name>] [--skip-enroll]",
 		"One-command setup: saves server URL, initializes rules.yaml if absent, installs harness skill, enrolls this machine, and runs doctor.",
-		"  cote init --url https://cote.example.com --harness claude-code\n  cote init --url https://cote.example.com --harness antigravity --workspaces Personal,Acme",
+		"  cote init --url https://cote.example.com --harness claude-code\n  cote init --url https://cote.example.com --harness antigravity",
 	)
 
 	if done, code := parseFlags(fs, args); done {

@@ -38,15 +38,19 @@ func printRootHelp(w io.Writer) {
 	fmt.Fprintln(w, "  context        Show current project summary and recent updates")
 	fmt.Fprintln(w, "  scan           Discover local git repos and optionally register them")
 	fmt.Fprintln(w, "  status         Emit a short status update for the current session")
+	fmt.Fprintln(w, "  mode           Inspect or set local mode (monitor or control)")
+	fmt.Fprintln(w, "  inbox          Lease and acknowledge queued owner messages (control mode)")
+	fmt.Fprintln(w, "  listen         Subscribe to SSE wake-up events for queued messages (control mode)")
 	fmt.Fprintln(w, "  emit           Emit a session event (monitor-only, always exits 0)")
 	fmt.Fprintln(w, "  reset          Remove local CLI config, credentials, state, and optional skills")
 	fmt.Fprintln(w, "  help           Show help for cote or a specific subcommand")
 	fmt.Fprintln(w, "  version        Print version")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Examples:")
-	fmt.Fprintln(w, "  cote init --url https://cote.example.com --harness claude-code --workspaces Personal,Acme")
-	fmt.Fprintln(w, "  cote doctor --harness claude-code --json")
+	fmt.Fprintln(w, "  cote init --url https://cote.example.com --harness claude-code")
+	fmt.Fprintln(w, "  cote doctor --smoke --json")
 	fmt.Fprintln(w, "  cote add --title \"Demo API\" --goal \"Core service\" --status \"Initial setup\"")
+	fmt.Fprintln(w, "  cote mode set control")
 	fmt.Fprintln(w, "  cote help init")
 }
 
@@ -110,6 +114,12 @@ func dispatch(sub string, subArgs []string, stdin io.Reader, stdout, stderr io.W
 		return cmd.RunScan(subArgs, stdout, stderr)
 	case "status":
 		return cmd.RunStatus(subArgs, stdout, stderr)
+	case "mode":
+		return cmd.RunMode(subArgs, stdout, stderr)
+	case "inbox":
+		return cmd.RunInbox(subArgs, stdin, stdout, stderr)
+	case "listen":
+		return cmd.RunListen(subArgs, stdout, stderr)
 	case "emit":
 		return cmd.RunEmit(subArgs, stdin, stdout)
 	case "reset":

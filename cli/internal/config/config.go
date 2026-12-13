@@ -10,7 +10,10 @@ import (
 	"strings"
 )
 
-const ModeMonitor = "monitor"
+const (
+	ModeMonitor = "monitor"
+	ModeControl = "control"
+)
 
 // Config holds all CLI profiles and the default profile name.
 type Config struct {
@@ -76,8 +79,10 @@ func normalizeModeCap(mode string) (string, error) {
 	switch mode {
 	case "", ModeMonitor:
 		return ModeMonitor, nil
+	case ModeControl:
+		return ModeControl, nil
 	default:
-		return "", fmt.Errorf("invalid mode_cap %q: only %q is allowed in P0", mode, ModeMonitor)
+		return "", fmt.Errorf("invalid mode_cap %q: expected %q or %q", mode, ModeMonitor, ModeControl)
 	}
 }
 

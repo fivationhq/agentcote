@@ -1,7 +1,9 @@
 package coteclient
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -79,6 +81,23 @@ type EventRecord struct {
 	At        string         `json:"at"`
 	Payload   map[string]any `json:"payload"`
 	Truncated bool           `json:"truncated"`
+}
+
+// LeasedMessage is a control message returned by POST /api/cote/lease.
+type LeasedMessage struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Body    string `json:"body"`
+	Choice  string `json:"choice"`
+	Seq     int    `json:"seq"`
+	Created string `json:"created"`
+}
+
+// LeaseResult is the response from POST /api/cote/lease.
+type LeaseResult struct {
+	SessionID string          `json:"session_id"`
+	LeaseGen  string          `json:"lease_gen"`
+	Messages  []LeasedMessage `json:"messages"`
 }
 
 // Client is the sole HTTP client for the CLI.
@@ -403,6 +422,166 @@ func (c *Client) RecentEvents(token, projectID string, limit int) ([]EventRecord
 		}
 	}
 	return out, nil
+}
+
+// Lease fetches and leases up to limit queued control messages for a session.
+func (c *Client) Lease(token, harnessSessionID, projectKey string, limit int) (*LeaseResult, error) {
+	if limit <= 0 {
+		limit = 5
+	}
+	body := map[string]any{
+		"harness_session_id": harnessSessionID,
+		"project_key":        projectKey,
+		"limit":              limit,
+	}
+	status, raw, err := c.postJSON("/api/cote/lease", token, body)
+	if err != nil {
+		return nil, err
+	}
+	if status == http.StatusUnauthorized {
+		return nil, ErrUnauthorized
+	}
+	if status < 200 || status >= 300 {
+		return nil, fmt.Errorf("lease: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	var res LeaseResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return nil, fmt.Errorf("lease decode: %w", err)
+	}
+	return &res, nil
+}
+
+// Ack acknowledges leased messages using the matching lease generation.
+func (c *Client) Ack(token string, messageIDs []string, leaseGen string) error {
+	if len(messageIDs) == 0 {
+		return nil
+	}
+	body := map[string]any{
+		"message_ids": messageIDs,
+		"lease_gen":   leaseGen,
+	}
+	status, raw, err := c.postJSON("/api/cote/ack", token, body)
+	if err != nil {
+		return err
+	}
+	if status == http.StatusUnauthorized {
+		return ErrUnauthorized
+	}
+	if status < 200 || status >= 300 {
+		return fmt.Errorf("ack: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	return nil
+}
+
+// SubscribeMessages connects to PocketBase SSE /api/realtime and invokes onWake
+// whenever a "messages" event arrives. SSE is used strictly as a wake-up signal;
+// message content is never parsed from the SSE stream.
+func (c *Client) SubscribeMessages(ctx context.Context, token string, onWake func()) error {
+	streamClient := &http.Client{}
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		err := c.subscribeOnce(ctx, streamClient, token, onWake)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, ErrUnauthorized) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func (c *Client) subscribeOnce(ctx context.Context, streamClient *http.Client, token string, onWake func()) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/realtime", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+
+	resp, err := streamClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusUnauthorized {
+		return ErrUnauthorized
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("realtime: status %d", resp.StatusCode)
+	}
+
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 0, 16*1024), 256*1024)
+
+	var eventName string
+	var dataLines []string
+
+	dispatchEvent := func() error {
+		if eventName == "" && len(dataLines) == 0 {
+			return nil
+		}
+		ev := eventName
+		data := strings.Join(dataLines, "\n")
+		eventName = ""
+		dataLines = nil
+
+		if ev == "PB_CONNECT" {
+			var conn struct {
+				ClientID string `json:"clientId"`
+			}
+			if err := json.Unmarshal([]byte(data), &conn); err != nil || conn.ClientID == "" {
+				return fmt.Errorf("realtime connect decode: %w", err)
+			}
+			st, raw, err := c.postJSON("/api/realtime", token, map[string]any{
+				"clientId":      conn.ClientID,
+				"subscriptions": []string{"messages"},
+			})
+			if err != nil {
+				return err
+			}
+			if st == http.StatusUnauthorized {
+				return ErrUnauthorized
+			}
+			if st < 200 || st >= 300 {
+				return fmt.Errorf("realtime subscribe: status %d: %s", st, strings.TrimSpace(string(raw)))
+			}
+			return nil
+		}
+
+		if ev == "messages" && onWake != nil {
+			onWake()
+		}
+		return nil
+	}
+
+	for scanner.Scan() {
+		line := scanner.Text()
+		if line == "" {
+			if err := dispatchEvent(); err != nil {
+				return err
+			}
+			continue
+		}
+		if strings.HasPrefix(line, ":") {
+			continue
+		}
+		if strings.HasPrefix(line, "event:") {
+			eventName = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+		} else if strings.HasPrefix(line, "data:") {
+			dataLines = append(dataLines, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+		}
+	}
+	return scanner.Err()
 }
 
 func (c *Client) getJSON(path, token string) (int, []byte, error) {

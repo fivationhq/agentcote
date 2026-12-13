@@ -18,6 +18,11 @@
             "type": "command",
             "command": "cote emit --harness claude-code --from-hook Stop",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "cote inbox --harness claude-code --from-stop-hook",
+            "timeout": 5
           }
         ]
       }
