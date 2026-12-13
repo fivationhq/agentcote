@@ -176,6 +176,9 @@ function parseRoute() {
   if (path === '/doctor') {
     return { name: 'doctor', path, query };
   }
+  if (path === '/account') {
+    return { name: 'account', path, query };
+  }
   return { name: 'board', path: '/', query };
 }
 
@@ -1151,6 +1154,13 @@ function renderEnroll(prefillCode = '', requestedWorkspacesParam = '') {
     guideTabsEl.replaceChildren(...tabBtns);
 
     const cmds = enrollCommands(window.location.origin, selectedHarness, selectedOS);
+    const claudeTip =
+      selectedHarness === 'claude-code'
+        ? el('div', {
+            className: 'alert alert--warn',
+            text: 'In any already-open Claude Code session, run /reload-plugins (or restart Claude Code) to activate the AgentCote hooks. To disable hooks globally run cote setup-harness --harness claude-code --disable, or add a .cote-disable file in any repo.',
+          })
+        : null;
     guideStepsEl.replaceChildren(
       el('div', { className: 'guide-step' }, [
         el('div', {
@@ -1165,6 +1175,7 @@ function renderEnroll(prefillCode = '', requestedWorkspacesParam = '') {
           text: '2. Run one-command setup on your machine',
         }),
         createCommandBlock(cmds.init),
+        claudeTip,
         el('div', {
           className: 'field__hint',
           text: 'Once `cote init` or `cote setup-harness` installs the `project-ops` skill, you can also paste this prompt into Antigravity, Claude Code, or Codex (or point your agent to `llms.txt`):',
@@ -1861,6 +1872,473 @@ function renderWorkspaces() {
   loadWorkspaces();
 }
 
+function renderAccount() {
+  const pageMsg = el('div');
+  const summaryHost = el('div');
+  const passwordHost = el('div');
+  const totpHost = el('div');
+  const recoveryHost = el('div');
+
+  let accountData = null;
+
+  async function authedPost(url, body) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${pb.authStore.token}`,
+      },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { res, data };
+  }
+
+  function createRecoveryDisplay(codes, alertContainer) {
+    const codeItems = codes.map((c) => el('li', { className: 'recovery-code', text: String(c) }));
+    const grid = el('ul', { className: 'recovery-grid' }, codeItems);
+
+    const copyBtn = el('button', {
+      type: 'button',
+      className: 'btn',
+      text: 'Copy all codes',
+      onClick: async () => {
+        try {
+          await copyTextToClipboard(formatRecoveryCodesText(codes, window.location.origin));
+          copyBtn.textContent = 'Copied';
+          setTimeout(() => {
+            copyBtn.textContent = 'Copy all codes';
+          }, 1500);
+        } catch (_) {
+          showAlert(alertContainer, 'error', 'Could not copy recovery codes.');
+        }
+      },
+    });
+
+    const downloadBtn = el('button', {
+      type: 'button',
+      className: 'btn',
+      text: 'Download agentcote-recovery-codes.txt',
+      onClick: () => {
+        const text = formatRecoveryCodesText(codes, window.location.origin);
+        const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = el('a', {
+          href: url,
+          download: 'agentcote-recovery-codes.txt',
+        });
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      },
+    });
+
+    return el('div', { className: 'form' }, [
+      el('div', {
+        className: 'alert alert--warn',
+        text: 'Save these 8 one-time recovery codes now. They will NOT be shown again and any previous codes are invalidated.',
+      }),
+      grid,
+      el('div', { className: 'actions' }, [copyBtn, downloadBtn]),
+    ]);
+  }
+
+  function drawSummary() {
+    if (!accountData) {
+      summaryHost.replaceChildren();
+      return;
+    }
+    let mfaDesc = 'Email OTP (SMTP)';
+    if (accountData.totp_enabled) {
+      mfaDesc = `Authenticator App (TOTP) · ${accountData.recovery_codes_remaining ?? 0} / 8 recovery codes remaining`;
+    } else if (accountData.local_no_mfa) {
+      mfaDesc = 'Local loopback password-only mode';
+    }
+
+    const card = el('section', { className: 'panel panel--wide' }, [
+      el('h1', { className: 'page-title', text: 'Account & Security' }),
+      el('div', { className: 'list', style: { marginTop: '12px' } }, [
+        el('div', { className: 'list-item' }, [
+          el('div', { className: 'list-item__info' }, [
+            el('div', { className: 'list-item__title', text: accountData.name || 'Owner' }),
+            el('div', { className: 'list-item__meta', text: accountData.email || '' }),
+          ]),
+          el('span', {
+            className: `badge ${accountData.totp_enabled ? 'badge--active' : 'badge--warn'}`,
+            text: mfaDesc,
+          }),
+        ]),
+      ]),
+    ]);
+    summaryHost.replaceChildren(card);
+  }
+
+  function drawPasswordCard() {
+    const msgBox = el('div');
+    const curInput = el('input', {
+      className: 'input',
+      type: 'password',
+      required: true,
+      autocomplete: 'current-password',
+    });
+    const newInput = el('input', {
+      className: 'input',
+      type: 'password',
+      required: true,
+      minlength: '8',
+      autocomplete: 'new-password',
+    });
+    const confirmInput = el('input', {
+      className: 'input',
+      type: 'password',
+      required: true,
+      minlength: '8',
+      autocomplete: 'new-password',
+    });
+    const submitBtn = el('button', {
+      type: 'submit',
+      className: 'btn btn--primary',
+      text: 'Update password',
+    });
+
+    const form = el(
+      'form',
+      {
+        className: 'form',
+        onSubmit: async (ev) => {
+          ev.preventDefault();
+          if (newInput.value !== confirmInput.value) {
+            showAlert(msgBox, 'error', 'New password and confirmation do not match.');
+            return;
+          }
+          submitBtn.disabled = true;
+          showAlert(msgBox, 'info', 'Updating password…');
+          try {
+            const { res, data } = await authedPost('/api/cote/account/password', {
+              current_password: curInput.value,
+              new_password: newInput.value,
+              new_password_confirm: confirmInput.value,
+            });
+            if (!res.ok) {
+              showAlert(msgBox, 'error', `Password update failed: ${data.error || res.status}`);
+              return;
+            }
+            if (data.token && data.record) {
+              pb.authStore.save(data.token, data.record);
+            }
+            curInput.value = '';
+            newInput.value = '';
+            confirmInput.value = '';
+            showAlert(
+              msgBox,
+              'success',
+              data.message || 'Password updated. Other sessions have been signed out.'
+            );
+          } catch (err) {
+            showAlert(msgBox, 'error', errorMessage(err, 'Password update failed'));
+          } finally {
+            submitBtn.disabled = false;
+          }
+        },
+      },
+      [
+        el('label', { className: 'field' }, [
+          el('span', { className: 'field__label', text: 'Current password' }),
+          curInput,
+        ]),
+        el('label', { className: 'field' }, [
+          el('span', { className: 'field__label', text: 'New password (min 8 characters)' }),
+          newInput,
+        ]),
+        el('label', { className: 'field' }, [
+          el('span', { className: 'field__label', text: 'Confirm new password' }),
+          confirmInput,
+        ]),
+        el('div', { className: 'actions' }, [submitBtn]),
+      ]
+    );
+
+    passwordHost.replaceChildren(
+      el('section', { className: 'panel panel--wide' }, [
+        el('h2', { className: 'page-title', text: 'Change Password' }),
+        el('p', {
+          className: 'page-subtitle',
+          text: 'Updating your password keeps this browser signed in and signs out all other sessions.',
+        }),
+        msgBox,
+        form,
+      ])
+    );
+  }
+
+  function drawTotpCard() {
+    const msgBox = el('div');
+    const stepHost = el('div');
+    const resultHost = el('div');
+
+    const curPwInput = el('input', {
+      className: 'input',
+      type: 'password',
+      required: true,
+      autocomplete: 'current-password',
+    });
+
+    const isEnabled = Boolean(accountData && accountData.totp_enabled);
+    const initBtn = el('button', {
+      type: 'submit',
+      className: 'btn btn--primary',
+      text: isEnabled ? 'Generate new QR code' : 'Enable Authenticator App',
+    });
+
+    const initForm = el(
+      'form',
+      {
+        className: 'form',
+        onSubmit: async (ev) => {
+          ev.preventDefault();
+          initBtn.disabled = true;
+          showAlert(msgBox, 'info', 'Generating new QR code…');
+          const curPw = curPwInput.value;
+          try {
+            const { res, data } = await authedPost('/api/cote/account/totp/init', {
+              current_password: curPw,
+            });
+            if (!res.ok) {
+              showAlert(msgBox, 'error', `Could not generate QR code: ${data.error || res.status}`);
+              return;
+            }
+            showAlert(msgBox, '', '');
+            resultHost.replaceChildren();
+
+            const codeInput = el('input', {
+              className: 'input input--code',
+              type: 'text',
+              inputmode: 'numeric',
+              autocomplete: 'one-time-code',
+              required: true,
+              placeholder: '123456',
+            });
+            const confirmBtn = el('button', {
+              type: 'submit',
+              className: 'btn btn--primary',
+              text: 'Confirm & replace authenticator',
+            });
+
+            const confirmForm = el(
+              'form',
+              {
+                className: 'form',
+                style: { marginTop: '16px' },
+                onSubmit: async (cev) => {
+                  cev.preventDefault();
+                  confirmBtn.disabled = true;
+                  showAlert(msgBox, 'info', 'Confirming authenticator…');
+                  try {
+                    const confirmRes = await authedPost('/api/cote/account/totp/confirm', {
+                      current_password: curPw,
+                      totp_secret: data.secret,
+                      totp_code: codeInput.value.trim(),
+                    });
+                    if (!confirmRes.res.ok) {
+                      showAlert(
+                        msgBox,
+                        'error',
+                        `Confirmation failed: ${confirmRes.data.error || confirmRes.res.status}`
+                      );
+                      confirmBtn.disabled = false;
+                      return;
+                    }
+                    showAlert(
+                      msgBox,
+                      'success',
+                      confirmRes.data.message || 'Authenticator updated.'
+                    );
+                    curPwInput.value = '';
+                    stepHost.replaceChildren();
+                    if (Array.isArray(confirmRes.data.recovery_codes)) {
+                      resultHost.replaceChildren(
+                        createRecoveryDisplay(confirmRes.data.recovery_codes, msgBox)
+                      );
+                    }
+                    await refreshAccountSummary();
+                  } catch (err) {
+                    showAlert(msgBox, 'error', errorMessage(err, 'Confirmation failed'));
+                    confirmBtn.disabled = false;
+                  }
+                },
+              },
+              [
+                el('div', { className: 'qr-box' }, [
+                  el('img', {
+                    className: 'qr-img',
+                    src: data.qr_svg_data_url,
+                    alt: 'New authenticator QR code',
+                    width: '220',
+                    height: '220',
+                  }),
+                ]),
+                el('div', { className: 'field' }, [
+                  el('span', { className: 'field__label', text: 'Manual Base32 setup key' }),
+                  createCommandBlock(data.secret),
+                ]),
+                el('p', {
+                  className: 'field__hint',
+                  text: 'Your existing authenticator stays active until you confirm below.',
+                }),
+                el('label', { className: 'field' }, [
+                  el('span', { className: 'field__label', text: '6-digit verification code' }),
+                  codeInput,
+                ]),
+                el('div', { className: 'actions' }, [confirmBtn]),
+              ]
+            );
+
+            stepHost.replaceChildren(confirmForm);
+            codeInput.focus();
+          } catch (err) {
+            showAlert(msgBox, 'error', errorMessage(err, 'Could not generate QR code'));
+          } finally {
+            initBtn.disabled = false;
+          }
+        },
+      },
+      [
+        el('label', { className: 'field' }, [
+          el('span', { className: 'field__label', text: 'Current password' }),
+          curPwInput,
+        ]),
+        el('div', { className: 'actions' }, [initBtn]),
+      ]
+    );
+
+    totpHost.replaceChildren(
+      el('section', { className: 'panel panel--wide' }, [
+        el('h2', { className: 'page-title', text: 'Authenticator App / Migrate QR Code' }),
+        el('p', {
+          className: 'page-subtitle',
+          text: isEnabled
+            ? 'Move to a new phone or authenticator app without losing access.'
+            : 'Enable an authenticator app for zero-SMTP MFA.',
+        }),
+        msgBox,
+        initForm,
+        stepHost,
+        resultHost,
+      ])
+    );
+  }
+
+  function drawRecoveryCard() {
+    if (!accountData || !accountData.totp_enabled) {
+      recoveryHost.replaceChildren();
+      return;
+    }
+    const msgBox = el('div');
+    const resultHost = el('div');
+    const curPwInput = el('input', {
+      className: 'input',
+      type: 'password',
+      required: true,
+      autocomplete: 'current-password',
+    });
+    const regenBtn = el('button', {
+      type: 'submit',
+      className: 'btn',
+      text: 'Regenerate 8 recovery codes',
+    });
+
+    const form = el(
+      'form',
+      {
+        className: 'form',
+        onSubmit: async (ev) => {
+          ev.preventDefault();
+          regenBtn.disabled = true;
+          showAlert(msgBox, 'info', 'Generating new recovery codes…');
+          try {
+            const { res, data } = await authedPost('/api/cote/account/totp/recovery-codes', {
+              current_password: curPwInput.value,
+            });
+            if (!res.ok) {
+              showAlert(msgBox, 'error', `Regeneration failed: ${data.error || res.status}`);
+              return;
+            }
+            curPwInput.value = '';
+            showAlert(msgBox, 'success', data.message || 'New recovery codes generated.');
+            if (Array.isArray(data.recovery_codes)) {
+              resultHost.replaceChildren(createRecoveryDisplay(data.recovery_codes, msgBox));
+            }
+            await refreshAccountSummary();
+          } catch (err) {
+            showAlert(msgBox, 'error', errorMessage(err, 'Regeneration failed'));
+          } finally {
+            regenBtn.disabled = false;
+          }
+        },
+      },
+      [
+        el('label', { className: 'field' }, [
+          el('span', { className: 'field__label', text: 'Current password' }),
+          curPwInput,
+        ]),
+        el('div', { className: 'actions' }, [regenBtn]),
+      ]
+    );
+
+    recoveryHost.replaceChildren(
+      el('section', { className: 'panel panel--wide' }, [
+        el('h2', { className: 'page-title', text: 'Regenerate Recovery Codes' }),
+        el('p', {
+          className: 'page-subtitle',
+          text: 'Generate 8 fresh one-time recovery codes. Any unused previous codes will be invalidated immediately.',
+        }),
+        msgBox,
+        form,
+        resultHost,
+      ])
+    );
+  }
+
+  async function refreshAccountSummary() {
+    try {
+      const res = await fetch('/api/cote/account', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${pb.authStore.token}` },
+      });
+      if (res.status === 401) {
+        pb.authStore.clear();
+        window.location.hash = '#/login';
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showAlert(pageMsg, 'error', `Failed to load account: ${data.error || res.status}`);
+        return;
+      }
+      const wasEnabled = Boolean(accountData && accountData.totp_enabled);
+      accountData = data;
+      drawSummary();
+      if (!wasEnabled && accountData.totp_enabled) {
+        drawRecoveryCard();
+      }
+    } catch (err) {
+      showAlert(pageMsg, 'error', errorMessage(err, 'Failed to load account'));
+    }
+  }
+
+  async function initAccountPage() {
+    await refreshAccountSummary();
+    if (!accountData) return;
+    drawPasswordCard();
+    drawTotpCard();
+    drawRecoveryCard();
+  }
+
+  appEl.replaceChildren(pageMsg, summaryHost, passwordHost, totpHost, recoveryHost);
+  initAccountPage();
+}
+
 function renderRoute() {
   if (typeof activeCleanup === 'function') {
     activeCleanup();
@@ -1899,6 +2377,8 @@ function renderRoute() {
     renderWorkspaces();
   } else if (route.name === 'doctor') {
     renderDoctor();
+  } else if (route.name === 'account') {
+    renderAccount();
   } else {
     activeCleanup = renderBoard();
   }

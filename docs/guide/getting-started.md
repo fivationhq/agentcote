@@ -105,10 +105,11 @@ The scripts check the download against the release's `SHA256SUMS` and stop on a 
 
 `cote init` runs this step for you, or you can run `cote setup-harness` directly:
 
-- **Claude Code:** `cote setup-harness --harness claude-code` — registers the embedded plugin `agentcote@agentcote-local` (monitor-only hooks + `project-ops` skill). **Restart Claude Code** so the hooks load.
+- **Claude Code:** `cote setup-harness --harness claude-code` — registers the embedded plugin `agentcote@agentcote-local` (monitor-only hooks + `project-ops` skill). In any already-open Claude Code session, run `/reload-plugins` (or restart Claude Code) so the hooks load.
 - **Antigravity:** `cote setup-harness --harness antigravity` — installs `~/.agents/skills/project-ops/SKILL.md`.
 - **Codex:** `cote setup-harness --harness codex` — installs `~/.agents/skills/project-ops/SKILL.md`.
 - **All harnesses at once:** `cote setup-harness --harness all`.
+- **Disable or opt out:** run `cote setup-harness --harness <name> --disable` to remove a harness integration globally, set `COTE_DISABLED=1` for a single shell/session, or place a `.cote-disable` file in any repo to opt that repository out of reporting.
 
 ## 5. Connect a machine
 

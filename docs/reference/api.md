@@ -33,6 +33,11 @@ Errors are JSON: `{"error": "<code>"}`, sometimes with `detail`.
 | `POST /api/cote/project` | node | Create or update a project in the node's workspace |
 | `POST /api/cote/event` | node | Report a session event |
 | `GET /api/cote/status` | owner | Readiness and counts, for the dashboard's Doctor page |
+| `GET /api/cote/account` | owner | Owner account profile, MFA status, and remaining recovery codes (`Cache-Control: no-store`) |
+| `POST /api/cote/account/password` | owner | Change owner password, invalidate other sessions, and return a fresh token (`Cache-Control: no-store`) |
+| `POST /api/cote/account/totp/init` | owner | Generate a new candidate TOTP secret + SVG QR without replacing the active secret (`Cache-Control: no-store`) |
+| `POST /api/cote/account/totp/confirm` | owner | Verify a 6-digit code for the new secret, replace/enable TOTP, and issue 8 new recovery codes (`Cache-Control: no-store`) |
+| `POST /api/cote/account/totp/recovery-codes` | owner | Regenerate 8 single-use recovery codes, invalidating previous ones (`Cache-Control: no-store`) |
 
 ### `GET /api/cote/setup/info`
 
@@ -172,6 +177,55 @@ Errors: `400 invalid_event_fields`, `401` (not a node, or revoked).
 ### `GET /api/cote/status` (owner)
 
 Returns `ready`, `mfa_mode`, `smtp_configured`, `backups_s3_configured`, `counts` (`workspaces`, `active_nodes`, `revoked_nodes`, `projects`, `active_sessions`, `total_sessions`), `harnesses_enrolled` and an ordered list of `checks`.
+
+### `GET /api/cote/account` (owner)
+
+Returns `200` (`Cache-Control: no-store`):
+
+```json
+{ "email": "owner@example.com", "name": "Owner", "totp_enabled": true,
+  "recovery_codes_remaining": 8, "smtp_configured": false, "local_no_mfa": false }
+```
+
+### `POST /api/cote/account/password` (owner)
+
+```json
+{ "current_password": "…", "new_password": "…", "new_password_confirm": "…" }
+```
+
+Verifies `current_password`, updates the password (minimum 8 characters), invalidates other sessions, and returns `200` (`Cache-Control: no-store`) with `{"ok": true, "token": "…", "record": {…}, "message": "…"}`.
+
+Errors: `400 invalid_json` / `password_too_short` / `password_mismatch`, `403 invalid_current_password`.
+
+### `POST /api/cote/account/totp/init` (owner)
+
+```json
+{ "current_password": "…" }
+```
+
+Verifies `current_password` and returns `200` (`Cache-Control: no-store`) with `{"secret": "…", "otpauth_uri": "…", "qr_svg_data_url": "…"}`. Does **not** replace any existing authenticator secret until confirmed.
+
+Errors: `400 invalid_json`, `403 invalid_current_password`.
+
+### `POST /api/cote/account/totp/confirm` (owner)
+
+```json
+{ "current_password": "…", "totp_secret": "…", "totp_code": "123456" }
+```
+
+Verifies `current_password` and the 6-digit `totp_code` against `totp_secret`, atomically replaces (or enables) the owner's `totp_secrets` record, and returns `200` (`Cache-Control: no-store`) with `{"ok": true, "recovery_codes": […], "recovery_codes_remaining": 8, "message": "…"}`.
+
+Errors: `400 invalid_json` / `invalid_totp_secret` / `invalid_totp_code`, `403 invalid_current_password`.
+
+### `POST /api/cote/account/totp/recovery-codes` (owner)
+
+```json
+{ "current_password": "…" }
+```
+
+Verifies `current_password`, replaces the owner's recovery code hashes with 8 fresh single-use codes, and returns `200` (`Cache-Control: no-store`) with `{"ok": true, "recovery_codes": […], "recovery_codes_remaining": 8, "message": "…"}`.
+
+Errors: `400 invalid_json` / `totp_not_enabled`, `403 invalid_current_password`.
 
 ## Not part of the public API
 

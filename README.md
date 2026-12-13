@@ -137,10 +137,12 @@ The installers verify each download against the release's `SHA256SUMS` and refus
 
 | Harness | Command | What it installs |
 |---|---|---|
-| **Claude Code** | `cote setup-harness --harness claude-code` | Registers the embedded plugin `agentcote@agentcote-local` (monitor-only hooks + `project-ops` skill). **Restart Claude Code** to load hooks |
+| **Claude Code** | `cote setup-harness --harness claude-code` | Registers the embedded plugin `agentcote@agentcote-local` (monitor-only hooks + `project-ops` skill). Run `/reload-plugins` in open sessions (or restart Claude Code) to load hooks |
 | **Antigravity** | `cote setup-harness --harness antigravity` | Installs `~/.agents/skills/project-ops/SKILL.md` |
 | **Codex** | `cote setup-harness --harness codex` | Installs `~/.agents/skills/project-ops/SKILL.md` |
 | **All harnesses** | `cote setup-harness --harness all` | Installs Claude Code plugin + shared `project-ops` skill |
+
+To disable reporting later: run `cote setup-harness --harness <name> --disable` globally, set `COTE_DISABLED=1` in a shell, or add a `.cote-disable` file in any repository.
 
 ### 4. Connect a machine and a project
 

@@ -30,6 +30,8 @@ These rules are enforced in the server and pinned by a test that checks every co
   - TOTP uses RFC 6238 HMAC-SHA1 with a 160-bit Base32 secret stored in an internal `totp_secrets` collection whose REST API rules are all `null` (inaccessible to anonymous callers, nodes, and even owner collection reads).
   - The QR code is rendered server-side as an SVG data URL (zero third-party requests), paired with **8 SHA-256-hashed single-use recovery codes** shown once at setup.
   - Verification enforces ±1 time-step skew tolerance, `last_used_step` replay protection (a 6-digit code cannot be reused), and a 5-attempt lockout per MFA challenge (`429 mfa_locked`).
+  - From the dashboard's **Account** page (`#/account`), you can change your owner password (which immediately invalidates all other sessions), safely migrate to a new Authenticator QR code (keeping your old authenticator active until verified), or regenerate 8 fresh recovery codes.
+- **Opting out / disabling hooks:** Run `cote setup-harness --harness <name> --disable` to uninstall hooks/skills globally (in open Claude Code sessions, run `/reload-plugins` or restart), set `COTE_DISABLED=1` in your shell, or add a `.cote-disable` file to any repository to prevent reporting from that repo.
 - **Password-only login** (`COTE_LOCAL_NO_MFA=1`) exists for trying AgentCote on one machine. The server only honours it when `APP_URL` *and* the listen address are both loopback, never on Fly.io and never inside Docker. Don't try to work around this.
 - **The PocketBase admin UI** (`/_/`) is blocked from the public internet on Fly.io. Reach it through `fly proxy` (see [deploy-fly.md](../deploy-fly.md)).
 

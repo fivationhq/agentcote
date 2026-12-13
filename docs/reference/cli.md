@@ -52,13 +52,15 @@ Prints an 8-character code and the approval link (`<hub>/#/enroll`), then waits.
 ## `cote setup-harness`
 
 ```bash
-cote setup-harness --harness <claude-code|codex|antigravity|all>
+cote setup-harness --harness <claude-code|codex|antigravity|all> [--disable]
 ```
 
 | Harness | What gets installed |
 |---|---|
-| `claude-code` | The AgentCote plugin (hooks + `project-ops` skill), registered as a local plugin marketplace |
+| `claude-code` | The AgentCote plugin (hooks + `project-ops` skill), registered as a local plugin marketplace. In already-open Claude Code sessions, run `/reload-plugins` (or restart) to activate hooks |
 | `codex`, `antigravity` | The `project-ops` skill in `~/.agents/skills/project-ops` (override with `COTE_SKILLS_DIR`) |
+
+Pass `--disable` to uninstall/disable the harness integration cleanly.
 
 ## `cote rules`
 
@@ -124,7 +126,7 @@ Flags must precede the status text argument. Posts a status update and sets the 
 cote emit --harness <name> (--from-hook <HookEvent> | --type <event-type>) [--session-id <id>] [--payload-json '<json>'] [--profile <name>]
 ```
 
-Used by harness hooks; you rarely run it yourself. With `--from-hook`, it reads the hook's JSON from stdin and maps it (see [adding a harness](../agents/adding-a-harness.md)). It **always exits 0** and writes nothing to stdout, except the fixed status reminder for Claude Code's `PostToolUse`. Failures go to `emit-errors.log` in the state folder.
+Used by harness hooks; you rarely run it yourself. With `--from-hook`, it reads the hook's JSON from stdin and maps it (see [adding a harness](../agents/adding-a-harness.md)). It **always exits 0** and writes nothing to stdout, except the fixed status reminder for Claude Code's `PostToolUse`. Failures go to `emit-errors.log` in the state folder. Set `COTE_DISABLED=1` or place a `.cote-disable` file in a repository (or any parent directory) to silently no-op all hook emissions.
 
 Event types: `session.start`, `turn.end`, `status`, `question`, `permission.request`, `error`, `session.end`, `heartbeat`.
 

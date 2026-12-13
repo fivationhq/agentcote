@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Account & Security page (`#/account`):** Owner self-service password change (signing out other sessions), safe Authenticator App QR migration (`POST /api/cote/account/totp/{init,confirm}`), and one-time recovery code regeneration (`POST /api/cote/account/totp/recovery-codes`), all with `Cache-Control: no-store`.
+- **Harness opt-out & `/reload-plugins` guidance:** Added `cote setup-harness --harness <name> --disable`, `COTE_DISABLED=1` env opt-out, `.cote-disable` per-repo opt-out, and `/reload-plugins` activation tip for already-open Claude Code sessions.
+- **Board session deduplication:** Duplicate active sessions sharing the same `(project, node)` collapse into a single card with a `+N session` badge while keeping distinct nodes separate.
 - **Authenticator App QR MFA + 8 one-time recovery codes:** Zero-SMTP RFC 6238 TOTP MFA (`server/totp.go`, `server/pb_migrations/3_totp.js`, server-rendered SVG QR via `rsc.io/qr`, `last_used_step` replay protection, 5-attempt per-`mfaId` lockout, and 8 SHA-256-hashed single-use recovery codes with Copy/Download `.txt` on setup). Email OTP via SMTP remains supported as an optional alternative.
 - **`cote reset` CLI command:** Safely removes local CLI config (`config.json`), workspace rules (`rules.yaml`, optional `--keep-rules`), enrolled node credentials (macOS Keychain / `secrets.json`), session state cache, and optionally installed harness skills/plugins (`--skills`), with `--dry-run`, `--profile`, and non-interactive `--yes` safeguards while never touching `private-terms.txt`.
 

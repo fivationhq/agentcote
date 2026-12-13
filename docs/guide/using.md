@@ -68,12 +68,13 @@ Open your hub's URL in any browser. It's designed for phones first.
 
 | Page | What you do there |
 |---|---|
-| Board (`#/`) | See active sessions grouped by state (**Needs you**, **Working**, **Idle**, **Stale**) plus registered projects without active sessions below. Use workspace tabs to focus on one workspace; your choice is remembered |
+| Board (`#/`) | See active sessions grouped by state (**Needs you**, **Working**, **Idle**, **Stale**) plus registered projects without active sessions below. Duplicate active sessions on the same `(project, node)` collapse into one card with a `+N session` badge. Use workspace tabs to focus on one workspace; your choice is remembered |
 | Enroll (`#/enroll`) | Approve a machine's enrollment code, choose existing workspaces, or create new workspaces on the spot |
 | Nodes (`#/nodes`) | Inspect enrolled machines, harnesses, last-seen timestamps, and revoke compromised or retired nodes |
 | Workspaces (`#/workspaces`) | Create and rename workspaces, pick colors, and adjust default status intervals |
 | Status (`#/doctor`) | Check hub readiness: owner, auth mode, SMTP, S3 backups, enrolled harnesses, and counts of workspaces, nodes, projects, and sessions |
-| Login (`#/login`) | Sign in with password + email code (or password-only on loopback with `COTE_LOCAL_NO_MFA=1`) |
+| Account (`#/account`) | View MFA status and remaining recovery codes, change owner password (signing out other sessions), migrate or enable your Authenticator QR code, and regenerate 8 one-time recovery codes |
+| Login (`#/login`) | Sign in with password + Authenticator / recovery code or email OTP (or password-only on loopback with `COTE_LOCAL_NO_MFA=1`) |
 
 From the board you can also click any project (`#/p/<id>`) to edit its title, goal, status, environment (`dev`/`prod`), or archive it. A revoked node is refused immediately on its next call.
 
