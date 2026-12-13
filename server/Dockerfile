@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1
+
+FROM golang:1.27 AS builder
+
+WORKDIR /src/server
+COPY server/go.mod server/go.sum ./
+RUN go mod download
+
+COPY server/main.go ./
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -o /pb/pocketbase . \
+    && mkdir -p /pb/pb_data
+
+FROM gcr.io/distroless/static-debian12
+
+WORKDIR /pb
+COPY --from=builder /pb/pocketbase /pb/pocketbase
+COPY --from=builder /pb/pb_data /pb/pb_data
+COPY server/pb_migrations /pb/pb_migrations
+COPY server/pb_hooks /pb/pb_hooks
+COPY server/pb_public /pb/pb_public
+
+EXPOSE 8080
+
+ENTRYPOINT ["/pb/pocketbase"]
+CMD ["serve", "--http", "0.0.0.0:8080", "--dir", "/pb/pb_data", "--migrationsDir", "/pb/pb_migrations", "--hooksDir", "/pb/pb_hooks", "--publicDir", "/pb/pb_public"]
