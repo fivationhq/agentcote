@@ -1,0 +1,6 @@
+server/bin/
+server/pb_data/
+spikes/
+dashboard/node_modules/
+.DS_Store
+*.log
