@@ -1,0 +1,180 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseHTML } from 'linkedom';
+import { columns, ageLabel, renderCard } from './board.js';
+
+test('groups by state and excludes ended/archived', () => {
+  const sessions = [
+    {
+      id: 's1',
+      state: 'working',
+      workspace: 'ws-acme',
+      archived: false,
+      last_event_at: '2026-01-01T00:05:00Z',
+      title: 'demo-api',
+    },
+    {
+      id: 's2',
+      state: 'working',
+      workspace: 'ws-acme',
+      archived: false,
+      last_event_at: '2026-01-01T00:15:00Z',
+      title: 'demo-web',
+    },
+    {
+      id: 's3',
+      state: 'needs_you',
+      workspace: 'ws-personal',
+      archived: false,
+      last_event_at: '2026-01-01T00:10:00Z',
+      title: 'demo-notes',
+    },
+    {
+      id: 's4',
+      state: 'idle',
+      workspace: 'ws-acme',
+      archived: false,
+      last_event_at: '2026-01-01T00:01:00Z',
+      title: 'demo-cli',
+    },
+    {
+      id: 's5',
+      state: 'stale',
+      workspace: 'ws-globex',
+      archived: false,
+      last_event_at: '2025-12-31T22:00:00Z',
+      title: 'demo-batch',
+    },
+    {
+      id: 's6',
+      state: 'ended',
+      workspace: 'ws-acme',
+      archived: false,
+      last_event_at: '2026-01-01T00:20:00Z',
+      title: 'demo-finished',
+    },
+    {
+      id: 's7',
+      state: 'working',
+      workspace: 'ws-acme',
+      archived: true,
+      last_event_at: '2026-01-01T00:25:00Z',
+      title: 'demo-archived',
+    },
+    {
+      id: 's8',
+      state: 'idle',
+      expand: { project: { workspace: 'ws-acme', archived: true } },
+      last_event_at: '2026-01-01T00:30:00Z',
+      title: 'demo-archived-expanded',
+    },
+  ];
+
+  const grouped = columns(sessions, {});
+  assert.deepEqual(Object.keys(grouped), ['needs_you', 'working', 'idle', 'stale']);
+  assert.deepEqual(
+    grouped.working.map((s) => s.id),
+    ['s2', 's1'],
+    'working column sorted by last_event_at desc and excludes archived'
+  );
+  assert.deepEqual(
+    grouped.needs_you.map((s) => s.id),
+    ['s3']
+  );
+  assert.deepEqual(
+    grouped.idle.map((s) => s.id),
+    ['s4']
+  );
+  assert.deepEqual(
+    grouped.stale.map((s) => s.id),
+    ['s5']
+  );
+});
+
+test('focus filter keeps one workspace', () => {
+  const sessions = [
+    {
+      id: 's1',
+      state: 'working',
+      workspace: 'ws-acme',
+      archived: false,
+      last_event_at: '2026-01-01T00:10:00Z',
+      title: 'demo-acme',
+    },
+    {
+      id: 's2',
+      state: 'needs_you',
+      workspace: 'ws-personal',
+      archived: false,
+      last_event_at: '2026-01-01T00:12:00Z',
+      title: 'demo-personal',
+    },
+    {
+      id: 's3',
+      state: 'idle',
+      expand: { project: { workspace: 'ws-acme', archived: false } },
+      last_event_at: '2026-01-01T00:08:00Z',
+      title: 'demo-acme-2',
+    },
+  ];
+
+  const grouped = columns(sessions, { workspace: 'ws-acme' });
+  assert.deepEqual(
+    grouped.working.map((s) => s.id),
+    ['s1']
+  );
+  assert.deepEqual(
+    grouped.idle.map((s) => s.id),
+    ['s3']
+  );
+  assert.deepEqual(grouped.needs_you, []);
+  assert.deepEqual(grouped.stale, []);
+});
+
+test('ageLabel', () => {
+  assert.equal(
+    ageLabel('2026-01-01T00:00:00Z', Date.parse('2026-01-01T00:12:00Z')),
+    '12m'
+  );
+  assert.equal(
+    ageLabel('2026-01-01 00:00:00.000Z', Date.parse('2026-01-01T03:00:00Z')),
+    '3h'
+  );
+  assert.equal(
+    ageLabel('2026-01-01T00:00:00Z', Date.parse('2026-01-03T04:00:00Z')),
+    '2d'
+  );
+});
+
+test('renders text not html', () => {
+  const { document: doc } = parseHTML('<!doctype html><html><body></body></html>');
+  const el = renderCard(doc, {
+    id: 's-xss',
+    projectId: 'p-xss',
+    state: 'needs_you',
+    title: '<img src=x onerror=alert(1)>',
+    goal: '<script>alert(1)</script>',
+    status: '<b>hi</b>',
+    question: '<svg onload=alert(1)>',
+    workspaceName: '<i>Acme</i>',
+    machine: '<iframe src=x></iframe>',
+    harness: 'claude-code',
+    last_event_at: '2026-01-01T00:00:00Z',
+    now: Date.parse('2026-01-01T00:05:00Z'),
+  });
+
+  assert.equal(el.querySelector('img'), null);
+  assert.equal(el.querySelector('script'), null);
+  assert.equal(el.querySelector('svg'), null);
+  assert.equal(el.querySelector('b'), null);
+  assert.equal(el.querySelector('i'), null);
+  assert.equal(el.querySelector('iframe'), null);
+
+  const text = el.textContent;
+  assert.ok(text.includes('<img src=x onerror=alert(1)>'));
+  assert.ok(text.includes('<script>alert(1)</script>'));
+  assert.ok(text.includes('<b>hi</b>'));
+  assert.ok(text.includes('<svg onload=alert(1)>'));
+  assert.ok(text.includes('<i>Acme</i>'));
+  assert.ok(text.includes('<iframe src=x></iframe>'));
+});

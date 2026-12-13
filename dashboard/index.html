@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent Hub</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header id="topbar" class="topbar" hidden>
+      <div class="topbar__inner">
+        <a class="topbar__brand" href="#/">Agent Hub</a>
+        <nav class="topbar__nav" aria-label="Main navigation">
+          <a class="nav-link" href="#/" data-route="/">Board</a>
+          <a class="nav-link" href="#/enroll" data-route="/enroll">Enroll</a>
+          <a class="nav-link" href="#/nodes" data-route="/nodes">Nodes</a>
+          <a class="nav-link" href="#/workspaces" data-route="/workspaces">Workspaces</a>
+          <button type="button" id="signout-btn" class="nav-link nav-link--btn">Sign out</button>
+        </nav>
+      </div>
+    </header>
+    <main id="app" class="app" aria-live="polite"></main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

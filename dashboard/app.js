@@ -1,0 +1,1090 @@
+import PocketBase from './vendor/pocketbase.es.mjs';
+import { columns, ageLabel, renderCard } from './board.js';
+
+const pb = new PocketBase(window.location.origin);
+const FOCUS_KEY = 'hub.focus';
+const COLUMN_DEFS = [
+  { key: 'needs_you', label: 'Needs you' },
+  { key: 'working', label: 'Working' },
+  { key: 'idle', label: 'Idle' },
+  { key: 'stale', label: 'Stale' },
+];
+
+const appEl = document.getElementById('app');
+const topbarEl = document.getElementById('topbar');
+const signoutBtn = document.getElementById('signout-btn');
+
+let activeCleanup = null;
+
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'className') {
+      node.className = v;
+    } else if (k === 'text') {
+      node.textContent = String(v);
+    } else if (k === 'value') {
+      node.value = String(v);
+    } else if (k === 'checked') {
+      node.checked = Boolean(v);
+    } else if (k === 'disabled') {
+      node.disabled = Boolean(v);
+    } else if (k === 'onClick') {
+      node.addEventListener('click', v);
+    } else if (k === 'onSubmit') {
+      node.addEventListener('submit', v);
+    } else if (k === 'style' && typeof v === 'object') {
+      Object.assign(node.style, v);
+    } else {
+      node.setAttribute(k, String(v));
+    }
+  }
+  const list = Array.isArray(children) ? children : [children];
+  for (const child of list) {
+    if (child === null || child === undefined || child === false) continue;
+    if (typeof child === 'string') {
+      node.appendChild(document.createTextNode(child));
+    } else {
+      node.appendChild(child);
+    }
+  }
+  return node;
+}
+
+function showAlert(container, kind, text) {
+  container.replaceChildren();
+  if (!text) return;
+  container.appendChild(el('div', { className: `alert alert--${kind}`, text }));
+}
+
+function errorMessage(err, fallback = 'Request failed') {
+  if (!err) return fallback;
+  if (err.response && typeof err.response === 'object') {
+    if (err.response.error) return String(err.response.error);
+    if (err.response.message) return String(err.response.message);
+  }
+  if (err.message) return String(err.message);
+  return fallback;
+}
+
+function setNavState(routePath) {
+  const isPublic = routePath === '/login' || routePath.startsWith('/setup/');
+  topbarEl.hidden = isPublic || !pb.authStore.isValid;
+  const links = topbarEl.querySelectorAll('.nav-link[data-route]');
+  for (const link of links) {
+    const target = link.getAttribute('data-route');
+    if (target === routePath) {
+      link.classList.add('nav-link--active');
+    } else {
+      link.classList.remove('nav-link--active');
+    }
+  }
+}
+
+function parseRoute() {
+  const raw = (window.location.hash || '#/').replace(/^#/, '');
+  const path = raw.startsWith('/') ? raw : '/' + raw;
+
+  if (path.startsWith('/setup/')) {
+    return { name: 'setup', token: decodeURIComponent(path.slice('/setup/'.length)), path };
+  }
+  if (path === '/login') {
+    return { name: 'login', path };
+  }
+  if (path === '/enroll') {
+    return { name: 'enroll', path };
+  }
+  if (path.startsWith('/p/')) {
+    return { name: 'project', id: decodeURIComponent(path.slice('/p/'.length)), path };
+  }
+  if (path === '/nodes') {
+    return { name: 'nodes', path };
+  }
+  if (path === '/workspaces') {
+    return { name: 'workspaces', path };
+  }
+  return { name: 'board', path: '/' };
+}
+
+function renderSetup(token) {
+  const msgBox = el('div');
+  const nameInput = el('input', {
+    className: 'input',
+    type: 'text',
+    name: 'name',
+    placeholder: 'Owner',
+    autocomplete: 'name',
+  });
+  const emailInput = el('input', {
+    className: 'input',
+    type: 'email',
+    name: 'email',
+    required: true,
+    placeholder: 'owner@example.com',
+    autocomplete: 'email',
+  });
+  const passInput = el('input', {
+    className: 'input',
+    type: 'password',
+    name: 'password',
+    required: true,
+    minlength: '8',
+    autocomplete: 'new-password',
+  });
+
+  const smtpBtn = el('button', {
+    type: 'button',
+    className: 'btn',
+    text: 'Test SMTP',
+    onClick: async () => {
+      smtpBtn.disabled = true;
+      showAlert(msgBox, 'info', 'Sending SMTP check email…');
+      try {
+        const res = await fetch('/api/hub/setup/smtp-check', {
+          method: 'GET',
+          headers: { 'X-Setup-Token': token },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showAlert(msgBox, 'error', `SMTP check failed: ${data.error || res.status}`);
+        } else {
+          showAlert(msgBox, 'success', 'SMTP configuration verified.');
+        }
+      } catch (err) {
+        showAlert(msgBox, 'error', errorMessage(err, 'SMTP check failed'));
+      } finally {
+        smtpBtn.disabled = false;
+      }
+    },
+  });
+
+  const submitBtn = el('button', {
+    type: 'submit',
+    className: 'btn btn--primary',
+    text: 'Create owner account',
+  });
+
+  const form = el(
+    'form',
+    {
+      className: 'form',
+      onSubmit: async (ev) => {
+        ev.preventDefault();
+        submitBtn.disabled = true;
+        showAlert(msgBox, 'info', 'Creating owner account…');
+        try {
+          const res = await fetch('/api/hub/setup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              token,
+              name: nameInput.value.trim(),
+              email: emailInput.value.trim(),
+              password: passInput.value,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            showAlert(msgBox, 'error', `Setup failed: ${data.error || res.status}`);
+            submitBtn.disabled = false;
+            return;
+          }
+          const donePanel = el('section', { className: 'panel' }, [
+            el('h1', { className: 'page-title', text: 'Owner account created' }),
+            el('div', {
+              className: 'alert alert--success',
+              text: data.message || 'Owner created. MFA (password + email OTP) is required at first login.',
+            }),
+            el('div', { className: 'actions' }, [
+              el('a', { className: 'btn btn--primary', href: '#/login', text: 'Continue to Sign in' }),
+            ]),
+          ]);
+          appEl.replaceChildren(donePanel);
+        } catch (err) {
+          showAlert(msgBox, 'error', errorMessage(err, 'Setup failed'));
+          submitBtn.disabled = false;
+        }
+      },
+    },
+    [
+      el('label', { className: 'field' }, [
+        el('span', { className: 'field__label', text: 'Name' }),
+        nameInput,
+      ]),
+      el('label', { className: 'field' }, [
+        el('span', { className: 'field__label', text: 'Email' }),
+        emailInput,
+      ]),
+      el('label', { className: 'field' }, [
+        el('span', { className: 'field__label', text: 'Password' }),
+        passInput,
+        el('span', { className: 'field__hint', text: 'Minimum 8 characters. Email OTP MFA is required on login.' }),
+      ]),
+      el('div', { className: 'actions' }, [submitBtn, smtpBtn]),
+    ]
+  );
+
+  const panel = el('section', { className: 'panel' }, [
+    el('h1', { className: 'page-title', text: 'Agent Hub Setup' }),
+    el('p', { className: 'page-subtitle', text: 'Verify SMTP and create the owner account.' }),
+    msgBox,
+    form,
+  ]);
+
+  appEl.replaceChildren(panel);
+}
+
+function renderLogin() {
+  const msgBox = el('div');
+  const formHost = el('div');
+
+  let pendingEmail = '';
+  let pendingMfaId = '';
+  let pendingOtpId = '';
+
+  function showPasswordStep() {
+    const emailInput = el('input', {
+      className: 'input',
+      type: 'email',
+      required: true,
+      autocomplete: 'email',
+      value: pendingEmail,
+      placeholder: 'owner@example.com',
+    });
+    const passInput = el('input', {
+      className: 'input',
+      type: 'password',
+      required: true,
+      autocomplete: 'current-password',
+    });
+    const submitBtn = el('button', {
+      type: 'submit',
+      className: 'btn btn--primary',
+      text: 'Sign in',
+    });
+
+    const form = el(
+      'form',
+      {
+        className: 'form',
+        onSubmit: async (ev) => {
+          ev.preventDefault();
+          submitBtn.disabled = true;
+          showAlert(msgBox, 'info', 'Signing in…');
+          const email = emailInput.value.trim();
+          const password = passInput.value;
+
+          try {
+            await pb.collection('users').authWithPassword(email, password);
+            window.location.hash = '#/';
+          } catch (err) {
+            const mfaId = err && err.response && err.response.mfaId;
+            if (err && err.status === 401 && mfaId) {
+              pendingEmail = email;
+              pendingMfaId = mfaId;
+              try {
+                const otpRes = await pb.collection('users').requestOTP(email);
+                pendingOtpId = otpRes.otpId;
+                showAlert(msgBox, 'success', 'One-time code sent to your email.');
+                showOtpStep();
+              } catch (otpErr) {
+                showAlert(msgBox, 'error', `Failed to send OTP: ${errorMessage(otpErr)}`);
+                submitBtn.disabled = false;
+              }
+              return;
+            }
+            showAlert(msgBox, 'error', errorMessage(err, 'Invalid email or password'));
+            submitBtn.disabled = false;
+          }
+        },
+      },
+      [
+        el('label', { className: 'field' }, [
+          el('span', { className: 'field__label', text: 'Email' }),
+          emailInput,
+        ]),
+        el('label', { className: 'field' }, [
+          el('span', { className: 'field__label', text: 'Password' }),
+          passInput,
+        ]),
+        el('div', { className: 'actions' }, [submitBtn]),
+      ]
+    );
+
+    formHost.replaceChildren(form);
+  }
+
+  function showOtpStep() {
+    const codeInput = el('input', {
+      className: 'input input--code',
+      type: 'text',
+      inputmode: 'numeric',
+      autocomplete: 'one-time-code',
+      required: true,
+      placeholder: '123456',
+    });
+    const verifyBtn = el('button', {
+      type: 'submit',
+      className: 'btn btn--primary',
+      text: 'Verify code',
+    });
+    const resendBtn = el('button', {
+      type: 'button',
+      className: 'btn',
+      text: 'Resend code',
+      onClick: async () => {
+        resendBtn.disabled = true;
+        try {
+          const otpRes = await pb.collection('users').requestOTP(pendingEmail);
+          pendingOtpId = otpRes.otpId;
+          showAlert(msgBox, 'success', 'A new one-time code has been sent.');
+        } catch (err) {
+          showAlert(msgBox, 'error', `Resend failed: ${errorMessage(err)}`);
+        } finally {
+          resendBtn.disabled = false;
+        }
+      },
+    });
+    const backBtn = el('button', {
+      type: 'button',
+      className: 'btn',
+      text: 'Back',
+      onClick: () => {
+        showAlert(msgBox, '', '');
+        showPasswordStep();
+      },
+    });
+
+    const form = el(
+      'form',
+      {
+        className: 'form',
+        onSubmit: async (ev) => {
+          ev.preventDefault();
+          verifyBtn.disabled = true;
+          showAlert(msgBox, 'info', 'Verifying code…');
+          try {
+            await pb.collection('users').authWithOTP(pendingOtpId, codeInput.value.trim(), {
+              mfaId: pendingMfaId,
+            });
+            window.location.hash = '#/';
+          } catch (err) {
+            showAlert(msgBox, 'error', errorMessage(err, 'Invalid or expired code'));
+            verifyBtn.disabled = false;
+          }
+        },
+      },
+      [
+        el('label', { className: 'field' }, [
+          el('span', { className: 'field__label', text: `One-time code for ${pendingEmail}` }),
+          codeInput,
+        ]),
+        el('div', { className: 'actions' }, [verifyBtn, resendBtn, backBtn]),
+      ]
+    );
+
+    formHost.replaceChildren(form);
+    codeInput.focus();
+  }
+
+  showPasswordStep();
+
+  const panel = el('section', { className: 'panel' }, [
+    el('h1', { className: 'page-title', text: 'Sign in to Agent Hub' }),
+    el('p', { className: 'page-subtitle', text: 'Owner password and email OTP required.' }),
+    msgBox,
+    formHost,
+  ]);
+  appEl.replaceChildren(panel);
+}
+
+function renderBoard() {
+  const msgBox = el('div');
+  const tabsEl = el('div', { className: 'tabs', role: 'tablist', 'aria-label': 'Workspace focus' });
+  const boardEl = el('div', { className: 'board' });
+
+  let workspaces = [];
+  let enrichedSessions = [];
+  let activeFocus = localStorage.getItem(FOCUS_KEY) || '';
+  let refreshTimer = null;
+  let disposed = false;
+
+  function drawTabs() {
+    const items = [];
+    const allBtn = el('button', {
+      type: 'button',
+      className: `tab ${activeFocus === '' ? 'tab--active' : ''}`,
+      'aria-pressed': activeFocus === '' ? 'true' : 'false',
+      text: 'All',
+      onClick: () => {
+        activeFocus = '';
+        localStorage.setItem(FOCUS_KEY, '');
+        drawTabs();
+        drawColumns();
+      },
+    });
+    items.push(allBtn);
+
+    for (const ws of workspaces) {
+      const isSelected = activeFocus === ws.id;
+      const dot = el('span', {
+        className: 'ws-dot',
+        style: ws.color ? { backgroundColor: ws.color } : undefined,
+      });
+      const btn = el(
+        'button',
+        {
+          type: 'button',
+          className: `tab ${isSelected ? 'tab--active' : ''}`,
+          'aria-pressed': isSelected ? 'true' : 'false',
+          onClick: () => {
+            activeFocus = ws.id;
+            localStorage.setItem(FOCUS_KEY, ws.id);
+            drawTabs();
+            drawColumns();
+          },
+        },
+        [dot, el('span', { text: ws.name })]
+      );
+      items.push(btn);
+    }
+
+    tabsEl.replaceChildren(...items);
+  }
+
+  function drawColumns() {
+    const grouped = columns(enrichedSessions, { workspace: activeFocus || undefined });
+    const colEls = [];
+
+    for (const def of COLUMN_DEFS) {
+      const list = grouped[def.key] || [];
+      const header = el('div', { className: 'column__header' }, [
+        el('h2', { className: 'column__title' }, [
+          el('span', { className: `column__dot column__dot--${def.key}` }),
+          el('span', { text: def.label }),
+        ]),
+        el('span', { className: 'column__count', text: String(list.length) }),
+      ]);
+
+      const children = [header];
+      if (list.length === 0) {
+        children.push(el('p', { className: 'column__empty', text: 'None' }));
+      } else {
+        for (const s of list) {
+          children.push(renderCard(document, s));
+        }
+      }
+
+      colEls.push(el('section', { className: 'column' }, children));
+    }
+
+    boardEl.replaceChildren(...colEls);
+  }
+
+  async function loadBoardData() {
+    if (disposed) return;
+    try {
+      const [wsList, sessList, openReqs] = await Promise.all([
+        pb.collection('workspaces').getFullList({ sort: 'name' }),
+        pb.collection('sessions').getFullList({
+          expand: 'project,project.workspace,node',
+          sort: '-last_event_at',
+        }),
+        pb.collection('requests').getFullList({ filter: 'status = "open"' }),
+      ]);
+      if (disposed) return;
+
+      workspaces = wsList;
+      if (activeFocus && !workspaces.some((w) => w.id === activeFocus)) {
+        activeFocus = '';
+        localStorage.setItem(FOCUS_KEY, '');
+      }
+
+      const reqBySession = new Map();
+      for (const req of openReqs) {
+        reqBySession.set(req.session, req);
+      }
+
+      enrichedSessions = sessList.map((s) => {
+        const req = reqBySession.get(s.id);
+        return {
+          ...s,
+          question: req ? req.summary : '',
+          questionKind: req ? req.kind : '',
+          options: req && Array.isArray(req.options) ? req.options : [],
+        };
+      });
+
+      showAlert(msgBox, '', '');
+      drawTabs();
+      drawColumns();
+    } catch (err) {
+      if (disposed) return;
+      if (err && err.status === 401) {
+        pb.authStore.clear();
+        window.location.hash = '#/login';
+        return;
+      }
+      showAlert(msgBox, 'error', `Could not load board: ${errorMessage(err)}`);
+    }
+  }
+
+  function scheduleRefresh() {
+    if (disposed) return;
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
+      loadBoardData();
+    }, 200);
+  }
+
+  const refreshBtn = el('button', {
+    type: 'button',
+    className: 'btn',
+    text: 'Refresh',
+    onClick: () => loadBoardData(),
+  });
+
+  const header = el('div', { className: 'page-header' }, [
+    el('h1', { className: 'page-title', text: 'Sessions' }),
+    refreshBtn,
+  ]);
+
+  appEl.replaceChildren(header, msgBox, tabsEl, boardEl);
+  loadBoardData();
+
+  pb.collection('sessions').subscribe('*', scheduleRefresh).catch(() => {});
+  pb.collection('requests').subscribe('*', scheduleRefresh).catch(() => {});
+
+  return () => {
+    disposed = true;
+    if (refreshTimer) clearTimeout(refreshTimer);
+    pb.collection('sessions').unsubscribe('*').catch(() => {});
+    pb.collection('requests').unsubscribe('*').catch(() => {});
+  };
+}
+
+function renderEnroll() {
+  const msgBox = el('div');
+  const wsContainer = el('div', { className: 'checkbox-list' });
+  const codeInput = el('input', {
+    className: 'input input--code',
+    type: 'text',
+    required: true,
+    placeholder: 'XXXX-XXXX',
+    autocomplete: 'off',
+  });
+  const submitBtn = el('button', {
+    type: 'submit',
+    className: 'btn btn--primary',
+    text: 'Approve enrollment',
+  });
+
+  const checkboxes = [];
+
+  async function loadWorkspaces() {
+    try {
+      const list = await pb.collection('workspaces').getFullList({ sort: 'name' });
+      checkboxes.length = 0;
+      if (list.length === 0) {
+        wsContainer.replaceChildren(
+          el('p', { className: 'field__hint' }, [
+            'No workspaces yet. ',
+            el('a', { href: '#/workspaces', text: 'Create a workspace first.' }),
+          ])
+        );
+        return;
+      }
+      const rows = list.map((ws) => {
+        const cb = el('input', { type: 'checkbox', value: ws.id });
+        checkboxes.push(cb);
+        return el('label', { className: 'checkbox-row' }, [
+          cb,
+          el('span', {
+            className: 'ws-dot',
+            style: ws.color ? { backgroundColor: ws.color } : undefined,
+          }),
+          el('span', { text: ws.name }),
+        ]);
+      });
+      wsContainer.replaceChildren(...rows);
+    } catch (err) {
+      showAlert(msgBox, 'error', `Failed to load workspaces: ${errorMessage(err)}`);
+    }
+  }
+
+  const form = el(
+    'form',
+    {
+      className: 'form',
+      onSubmit: async (ev) => {
+        ev.preventDefault();
+        const code = codeInput.value.trim();
+        const workspaceIds = checkboxes.filter((cb) => cb.checked).map((cb) => cb.value);
+        if (!code) {
+          showAlert(msgBox, 'error', 'Enter the 8-character code shown by the CLI.');
+          return;
+        }
+        if (workspaceIds.length === 0) {
+          showAlert(msgBox, 'error', 'Select at least one workspace.');
+          return;
+        }
+
+        submitBtn.disabled = true;
+        showAlert(msgBox, 'info', 'Approving enrollment…');
+        try {
+          const data = await pb.send('/api/hub/enroll/approve', {
+            method: 'POST',
+            body: { code, workspace_ids: workspaceIds },
+          });
+          showAlert(
+            msgBox,
+            'success',
+            `Enrollment approved (${data.nodes_created || workspaceIds.length} node(s) created).`
+          );
+          codeInput.value = '';
+          for (const cb of checkboxes) cb.checked = false;
+        } catch (err) {
+          showAlert(msgBox, 'error', `Approval failed: ${errorMessage(err)}`);
+        } finally {
+          submitBtn.disabled = false;
+        }
+      },
+    },
+    [
+      el('label', { className: 'field' }, [
+        el('span', { className: 'field__label', text: 'Enrollment code' }),
+        codeInput,
+      ]),
+      el('div', { className: 'field' }, [
+        el('span', { className: 'field__label', text: 'Workspaces' }),
+        wsContainer,
+      ]),
+      el('div', { className: 'actions' }, [submitBtn]),
+    ]
+  );
+
+  const panel = el('section', { className: 'panel' }, [
+    el('h1', { className: 'page-title', text: 'Approve machine enrollment' }),
+    el('p', {
+      className: 'page-subtitle',
+      text: 'Enter the code from `hub enroll` and pick which workspaces this machine may report to.',
+    }),
+    msgBox,
+    form,
+  ]);
+
+  appEl.replaceChildren(panel);
+  loadWorkspaces();
+}
+
+function renderProject(projectId) {
+  const msgBox = el('div');
+  const host = el('div');
+
+  async function loadProject() {
+    try {
+      const proj = await pb.collection('projects').getOne(projectId, { expand: 'workspace' });
+      const wsName = (proj.expand && proj.expand.workspace && proj.expand.workspace.name) || '';
+
+      const titleInput = el('input', {
+        className: 'input',
+        type: 'text',
+        maxlength: '200',
+        required: true,
+        value: proj.title || '',
+      });
+      const goalInput = el('textarea', {
+        className: 'textarea',
+        maxlength: '1000',
+        value: proj.goal || '',
+      });
+      const statusInput = el('textarea', {
+        className: 'textarea',
+        maxlength: '1000',
+        value: proj.status || '',
+      });
+      const envSelect = el('select', { className: 'select' }, [
+        el('option', { value: 'dev', text: 'dev' }),
+        el('option', { value: 'prod', text: 'prod' }),
+      ]);
+      envSelect.value = proj.env === 'prod' ? 'prod' : 'dev';
+
+      const intervalInput = el('input', {
+        className: 'input',
+        type: 'number',
+        min: '5',
+        max: '60',
+        placeholder: 'Default (workspace or 30)',
+        value: proj.status_interval_min ? String(proj.status_interval_min) : '',
+      });
+
+      const saveBtn = el('button', {
+        type: 'submit',
+        className: 'btn btn--primary',
+        text: 'Save changes',
+      });
+
+      const archiveBtn = el('button', {
+        type: 'button',
+        className: 'btn btn--danger',
+        text: proj.archived ? 'Unarchive project' : 'Archive project',
+        onClick: async () => {
+          archiveBtn.disabled = true;
+          try {
+            const nextArchived = !proj.archived;
+            await pb.collection('projects').update(proj.id, { archived: nextArchived });
+            if (nextArchived) {
+              window.location.hash = '#/';
+            } else {
+              loadProject();
+            }
+          } catch (err) {
+            showAlert(msgBox, 'error', `Archive update failed: ${errorMessage(err)}`);
+            archiveBtn.disabled = false;
+          }
+        },
+      });
+
+      const form = el(
+        'form',
+        {
+          className: 'form',
+          onSubmit: async (ev) => {
+            ev.preventDefault();
+            saveBtn.disabled = true;
+            showAlert(msgBox, 'info', 'Saving…');
+            const rawInterval = intervalInput.value.trim();
+            const payload = {
+              title: titleInput.value.trim(),
+              goal: goalInput.value,
+              status: statusInput.value,
+              env: envSelect.value,
+              status_interval_min: rawInterval === '' ? null : Number(rawInterval),
+            };
+            try {
+              await pb.collection('projects').update(proj.id, payload);
+              showAlert(msgBox, 'success', 'Project updated.');
+            } catch (err) {
+              showAlert(msgBox, 'error', `Save failed: ${errorMessage(err)}`);
+            } finally {
+              saveBtn.disabled = false;
+            }
+          },
+        },
+        [
+          el('div', { className: 'field' }, [
+            el('span', { className: 'field__label', text: 'Workspace & key' }),
+            el('div', {
+              className: 'field__hint',
+              text: [wsName, proj.key].filter(Boolean).join(' · '),
+            }),
+          ]),
+          el('label', { className: 'field' }, [
+            el('span', { className: 'field__label', text: 'Title' }),
+            titleInput,
+          ]),
+          el('label', { className: 'field' }, [
+            el('span', { className: 'field__label', text: 'Goal' }),
+            goalInput,
+          ]),
+          el('label', { className: 'field' }, [
+            el('span', { className: 'field__label', text: 'Status' }),
+            statusInput,
+          ]),
+          el('label', { className: 'field' }, [
+            el('span', { className: 'field__label', text: 'Environment' }),
+            envSelect,
+          ]),
+          el('label', { className: 'field' }, [
+            el('span', { className: 'field__label', text: 'Status interval (minutes, 5–60)' }),
+            intervalInput,
+          ]),
+          el('div', { className: 'actions' }, [
+            saveBtn,
+            archiveBtn,
+            el('a', { className: 'btn', href: '#/', text: 'Back to board' }),
+          ]),
+        ]
+      );
+
+      host.replaceChildren(form);
+    } catch (err) {
+      showAlert(msgBox, 'error', `Failed to load project: ${errorMessage(err)}`);
+    }
+  }
+
+  const panel = el('section', { className: 'panel' }, [
+    el('h1', { className: 'page-title', text: 'Project settings' }),
+    msgBox,
+    host,
+  ]);
+  appEl.replaceChildren(panel);
+  loadProject();
+}
+
+function renderNodes() {
+  const msgBox = el('div');
+  const listEl = el('div', { className: 'list' });
+
+  async function loadNodes() {
+    try {
+      const nodes = await pb.collection('nodes').getFullList({
+        expand: 'workspace',
+        sort: '-last_seen',
+      });
+      if (nodes.length === 0) {
+        listEl.replaceChildren(
+          el('p', { className: 'field__hint', text: 'No nodes enrolled yet.' })
+        );
+        return;
+      }
+
+      const items = nodes.map((n) => {
+        const wsName = (n.expand && n.expand.workspace && n.expand.workspace.name) || n.workspace;
+        const lastSeen = n.last_seen ? `Last seen ${ageLabel(n.last_seen)} ago` : 'Never seen';
+        const statusBadge = el('span', {
+          className: `badge ${n.revoked ? 'badge--revoked' : 'badge--active'}`,
+          text: n.revoked ? 'Revoked' : 'Active',
+        });
+
+        const info = el('div', { className: 'list-item__info' }, [
+          el('div', { className: 'list-item__title', text: `${n.machine} · ${n.harness}` }),
+          el('div', { className: 'list-item__meta', text: `${wsName} · ${lastSeen}` }),
+        ]);
+
+        const right = [statusBadge];
+        if (!n.revoked) {
+          const revokeBtn = el('button', {
+            type: 'button',
+            className: 'btn btn--danger',
+            text: 'Revoke',
+            onClick: async () => {
+              revokeBtn.disabled = true;
+              try {
+                await pb.send('/api/hub/node/revoke', {
+                  method: 'POST',
+                  body: { node_id: n.id },
+                });
+                showAlert(msgBox, 'success', `Revoked ${n.machine} (${wsName}).`);
+                loadNodes();
+              } catch (err) {
+                showAlert(msgBox, 'error', `Revoke failed: ${errorMessage(err)}`);
+                revokeBtn.disabled = false;
+              }
+            },
+          });
+          right.push(revokeBtn);
+        }
+
+        return el('div', { className: 'list-item' }, [
+          info,
+          el('div', { className: 'actions' }, right),
+        ]);
+      });
+
+      listEl.replaceChildren(...items);
+    } catch (err) {
+      showAlert(msgBox, 'error', `Failed to load nodes: ${errorMessage(err)}`);
+    }
+  }
+
+  const panel = el('section', { className: 'panel panel--wide' }, [
+    el('div', { className: 'page-header' }, [
+      el('h1', { className: 'page-title', text: 'Enrolled nodes' }),
+      el('a', { className: 'btn btn--primary', href: '#/enroll', text: 'Enroll node' }),
+    ]),
+    msgBox,
+    listEl,
+  ]);
+  appEl.replaceChildren(panel);
+  loadNodes();
+}
+
+function renderWorkspaces() {
+  const msgBox = el('div');
+  const listEl = el('div', { className: 'list' });
+
+  const newName = el('input', {
+    className: 'input input--name',
+    type: 'text',
+    required: true,
+    placeholder: 'Workspace name (e.g. Acme)',
+  });
+  const newColor = el('input', {
+    className: 'input input--color',
+    type: 'color',
+    value: '#2563eb',
+    'aria-label': 'Workspace color',
+  });
+  const newInterval = el('input', {
+    className: 'input input--interval',
+    type: 'number',
+    min: '5',
+    max: '60',
+    value: '30',
+    'aria-label': 'Status interval in minutes',
+  });
+  const createBtn = el('button', {
+    type: 'submit',
+    className: 'btn btn--primary',
+    text: 'Create',
+  });
+
+  const createForm = el(
+    'form',
+    {
+      className: 'inline-form',
+      onSubmit: async (ev) => {
+        ev.preventDefault();
+        createBtn.disabled = true;
+        try {
+          await pb.collection('workspaces').create({
+            name: newName.value.trim(),
+            color: newColor.value,
+            status_interval_min: Number(newInterval.value || 30),
+          });
+          newName.value = '';
+          showAlert(msgBox, 'success', 'Workspace created.');
+          loadWorkspaces();
+        } catch (err) {
+          showAlert(msgBox, 'error', `Create failed: ${errorMessage(err)}`);
+        } finally {
+          createBtn.disabled = false;
+        }
+      },
+    },
+    [newName, newColor, newInterval, createBtn]
+  );
+
+  async function loadWorkspaces() {
+    try {
+      const list = await pb.collection('workspaces').getFullList({ sort: 'name' });
+      if (list.length === 0) {
+        listEl.replaceChildren(
+          el('p', { className: 'field__hint', text: 'No workspaces yet.' })
+        );
+        return;
+      }
+
+      const items = list.map((ws) => {
+        const nameInput = el('input', {
+          className: 'input input--name',
+          type: 'text',
+          required: true,
+          value: ws.name,
+          'aria-label': 'Workspace name',
+        });
+        const colorInput = el('input', {
+          className: 'input input--color',
+          type: 'color',
+          value: ws.color && /^#[0-9a-fA-F]{6}$/.test(ws.color) ? ws.color : '#2563eb',
+          'aria-label': 'Workspace color',
+        });
+        const intervalInput = el('input', {
+          className: 'input input--interval',
+          type: 'number',
+          min: '5',
+          max: '60',
+          value: String(ws.status_interval_min || 30),
+          'aria-label': 'Status interval in minutes',
+        });
+        const saveBtn = el('button', {
+          type: 'submit',
+          className: 'btn',
+          text: 'Save',
+        });
+
+        const form = el(
+          'form',
+          {
+            className: 'inline-form',
+            onSubmit: async (ev) => {
+              ev.preventDefault();
+              saveBtn.disabled = true;
+              try {
+                await pb.collection('workspaces').update(ws.id, {
+                  name: nameInput.value.trim(),
+                  color: colorInput.value,
+                  status_interval_min: Number(intervalInput.value || 30),
+                });
+                showAlert(msgBox, 'success', `Updated "${nameInput.value.trim()}".`);
+              } catch (err) {
+                showAlert(msgBox, 'error', `Update failed: ${errorMessage(err)}`);
+              } finally {
+                saveBtn.disabled = false;
+              }
+            },
+          },
+          [nameInput, colorInput, intervalInput, saveBtn]
+        );
+
+        return el('div', { className: 'list-item' }, [form]);
+      });
+
+      listEl.replaceChildren(...items);
+    } catch (err) {
+      showAlert(msgBox, 'error', `Failed to load workspaces: ${errorMessage(err)}`);
+    }
+  }
+
+  const panel = el('section', { className: 'panel panel--wide' }, [
+    el('h1', { className: 'page-title', text: 'Workspaces' }),
+    el('p', {
+      className: 'page-subtitle',
+      text: 'Create or rename workspaces and set their default status reminder interval (5–60 min).',
+    }),
+    msgBox,
+    el('div', { className: 'list-item', style: { marginBottom: '16px' } }, [createForm]),
+    listEl,
+  ]);
+  appEl.replaceChildren(panel);
+  loadWorkspaces();
+}
+
+function renderRoute() {
+  if (typeof activeCleanup === 'function') {
+    activeCleanup();
+    activeCleanup = null;
+  }
+
+  const route = parseRoute();
+  const isPublic = route.name === 'setup' || route.name === 'login';
+
+  if (!isPublic && !pb.authStore.isValid) {
+    setNavState('/login');
+    if (window.location.hash !== '#/login') {
+      window.location.hash = '#/login';
+      return;
+    }
+    renderLogin();
+    return;
+  }
+
+  setNavState(route.path);
+
+  if (route.name === 'setup') {
+    renderSetup(route.token);
+  } else if (route.name === 'login') {
+    renderLogin();
+  } else if (route.name === 'enroll') {
+    renderEnroll();
+  } else if (route.name === 'project') {
+    renderProject(route.id);
+  } else if (route.name === 'nodes') {
+    renderNodes();
+  } else if (route.name === 'workspaces') {
+    renderWorkspaces();
+  } else {
+    activeCleanup = renderBoard();
+  }
+}
+
+signoutBtn.addEventListener('click', () => {
+  pb.authStore.clear();
+  window.location.hash = '#/login';
+});
+
+window.addEventListener('hashchange', renderRoute);
+renderRoute();
