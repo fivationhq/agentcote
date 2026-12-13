@@ -341,6 +341,7 @@ func startHubWithEnv(t *testing.T, extraEnv map[string]string) *Hub {
 		"--dir", dataDir,
 		"--migrationsDir", migrationsDir,
 		"--hooksDir", hooksDir,
+		"--hooksWatch=false",
 		"--publicDir", publicDir,
 	)
 	cmd.Env = env

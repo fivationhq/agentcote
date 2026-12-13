@@ -1,0 +1,154 @@
+/// <reference path="../pb_data/types.d.ts" />
+
+onBootstrap((e) => {
+  e.next();
+
+  // Only generate a setup link when running `serve` (not CLI subcommands like `superuser upsert`).
+  const args = $os.args ? $os.args.slice(1) : [];
+  if (!args.includes("serve")) {
+    return;
+  }
+
+  // Ensure app migrations (pb_migrations/*.js) have run before querying setup_tokens.
+  e.app.runAllMigrations();
+
+  if (e.app.countRecords("users") > 0) {
+    return;
+  }
+
+  const unused = e.app.findRecordsByFilter("setup_tokens", "used = false", "", 1, 0);
+  if (unused && unused.length > 0) {
+    return;
+  }
+
+  const util = require(`${__hooks}/lib/util.js`);
+  const token = util.randomCode(32);
+
+  const col = e.app.findCollectionByNameOrId("setup_tokens");
+  const rec = new Record(col);
+  rec.set("token_hash", util.sha256hex(token));
+  rec.set("used", false);
+  e.app.save(rec);
+
+  const rawURL = $os.getenv("APP_URL") || e.app.settings().meta.appURL || "http://127.0.0.1:8090";
+  const appURL = String(rawURL).replace(/\/+$/, "");
+  console.log("SETUP LINK: " + appURL + "/#/setup/" + token);
+});
+
+routerAdd("GET", "/api/hub/setup/smtp-check", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  const info = e.requestInfo();
+  const token = (e.request.header.get("X-Setup-Token") || (info.query && info.query["token"]) || "").trim();
+
+  if (!token) {
+    return e.json(403, { error: "invalid_token" });
+  }
+  if ($app.countRecords("users") > 0) {
+    return e.json(403, { error: "already_initialized" });
+  }
+
+  const hash = util.sha256hex(token);
+  const matches = $app.findRecordsByFilter(
+    "setup_tokens",
+    "token_hash = {:hash} && used = false",
+    "",
+    1,
+    0,
+    { hash: hash }
+  );
+  if (!matches || matches.length === 0) {
+    return e.json(403, { error: "invalid_token" });
+  }
+
+  const settings = $app.settings();
+  if (!settings.smtp.enabled || !settings.smtp.host) {
+    return e.json(412, { error: "smtp_required" });
+  }
+
+  const senderAddr = settings.meta.senderAddress || "noreply@example.com";
+  const senderName = settings.meta.senderName || "Agent Hub";
+
+  try {
+    const message = new MailerMessage({
+      from: { address: senderAddr, name: senderName },
+      to: [{ address: senderAddr }],
+      subject: "Agent Hub SMTP check",
+      text: "SMTP configuration verified for Agent Hub owner MFA.",
+    });
+    $app.newMailClient().send(message);
+  } catch (err) {
+    return e.json(502, { error: "smtp_failed", detail: String(err) });
+  }
+
+  return e.json(200, { ok: true });
+});
+
+routerAdd("POST", "/api/hub/setup", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  const body = e.requestInfo().body || {};
+
+  const settings = $app.settings();
+  if (!settings.smtp.enabled || !settings.smtp.host) {
+    return e.json(412, { error: "smtp_required" });
+  }
+
+  const token = String(body.token || "").trim();
+  const email = String(body.email || "").trim();
+  const password = String(body.password || "");
+  const name = String(body.name || "").trim();
+
+  if (!token) {
+    return e.json(403, { error: "invalid_token" });
+  }
+  if (!email || !password) {
+    return e.json(400, { error: "email_and_password_required" });
+  }
+
+  const hash = util.sha256hex(token);
+  let status = 500;
+  let resp = { error: "setup_failed" };
+
+  $app.runInTransaction((txApp) => {
+    if (txApp.countRecords("users") > 0) {
+      status = 403;
+      resp = { error: "already_initialized" };
+      return;
+    }
+
+    const matches = txApp.findRecordsByFilter(
+      "setup_tokens",
+      "token_hash = {:hash} && used = false",
+      "",
+      1,
+      0,
+      { hash: hash }
+    );
+    if (!matches || matches.length === 0) {
+      status = 403;
+      resp = { error: "invalid_token" };
+      return;
+    }
+
+    const tokRec = matches[0];
+    const usersCol = txApp.findCollectionByNameOrId("users");
+    const user = new Record(usersCol);
+    user.set("email", email);
+    user.set("name", name || "Owner");
+    user.set("verified", true);
+    user.setPassword(password);
+    txApp.save(user);
+
+    tokRec.set("used", true);
+    txApp.save(tokRec);
+
+    status = 200;
+    resp = {
+      ok: true,
+      user_id: user.id,
+      mfa_required: true,
+      message: "Owner created. MFA (password + email OTP) is required at first login.",
+    };
+  });
+
+  return e.json(status, resp);
+});
