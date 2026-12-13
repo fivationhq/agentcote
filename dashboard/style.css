@@ -64,6 +64,7 @@ a:hover {
   position: sticky;
   top: 0;
   z-index: 20;
+  padding-top: env(safe-area-inset-top);
 }
 
 .topbar__inner {
@@ -141,7 +142,7 @@ a:hover {
 .app {
   max-width: 1280px;
   margin: 0 auto;
-  padding: 16px 12px 48px;
+  padding: 16px 12px calc(48px + env(safe-area-inset-bottom));
 }
 
 .page-header {
@@ -698,6 +699,25 @@ a:hover {
   font-size: 14px;
   font-weight: 600;
   color: #92400e;
+}
+
+.install-banner {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent-hover);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.install-banner__text {
+  font-size: 14px;
+  color: var(--text);
 }
 
 /* Status / Doctor page */

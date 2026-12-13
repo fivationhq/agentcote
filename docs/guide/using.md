@@ -84,6 +84,14 @@ From the board you can also click any project (`#/p/<id>`) or **History** on any
 - **From the web dashboard (`#/p/<id>`):** Click **Archive project** to end active sessions, ignore future hook events, and hide the project from the active board (you can view or **Unarchive** it anytime using **Show archived** at the bottom of the board). Click **Delete permanently** (with inline confirmation) to wipe the project and all of its sessions, events, requests, and messages from the database.
 - **Re-registering later:** Remove the `ignore` rule from `rules.yaml` (or delete `.cote-disable`) and run `cote add --title "..."` (or click **Unarchive** on the board).
 
+## Install on your phone (PWA / Add to Home Screen)
+
+The dashboard ships as an installable Progressive Web App (`manifest.webmanifest`, Home Screen icons, and a static-shell service worker that never caches API or auth responses):
+
+- **iPhone / iPad (Safari):** Open your hub URL, tap **Share**, then **Add to Home Screen**.
+- **Android (Chrome / Edge):** Tap the in-app **Install app** banner (or browser menu `⋮` → **Install app**).
+- You can also open **Account** (`#/account`) anytime for install instructions or the one-tap install button.
+
 ## Moving between machines
 
 On the other machine, in the same project:

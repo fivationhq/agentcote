@@ -16,10 +16,56 @@ import {
   formatRecoveryCodesText,
   mergeTimeline,
   filterTimeline,
+  detectInstallMode,
 } from './board.js';
 
 const pb = new PocketBase(window.location.origin);
 const FOCUS_KEY = 'cote.focus';
+const PWA_DISMISS_KEY = 'cote.pwa.dismissed';
+let deferredInstallPrompt = null;
+const pwaListeners = new Set();
+
+function isStandalonePWA() {
+  return Boolean(
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true
+  );
+}
+
+function currentInstallMode() {
+  return detectInstallMode({
+    isStandalone: isStandalonePWA(),
+    hasBeforeInstallPrompt: Boolean(deferredInstallPrompt),
+    userAgent: navigator.userAgent || '',
+  });
+}
+
+function notifyPWAChange() {
+  for (const fn of pwaListeners) {
+    try {
+      fn();
+    } catch (_) {
+      // ignore listener errors
+    }
+  }
+}
+
+window.addEventListener('beforeinstallprompt', (ev) => {
+  ev.preventDefault();
+  deferredInstallPrompt = ev;
+  notifyPWAChange();
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  notifyPWAChange();
+});
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
 const OS_TABS = [
   { id: 'unix', label: 'macOS / Linux' },
   { id: 'windows', label: 'Windows' },
@@ -885,6 +931,7 @@ function renderLogin() {
 
 function renderBoard() {
   const bannerBox = el('div');
+  const installBannerBox = el('div');
   const msgBox = el('div');
   const tabsEl = el('div', { className: 'tabs', role: 'tablist', 'aria-label': 'Workspace focus' });
   const boardEl = el('div', { className: 'board' });
@@ -1138,6 +1185,64 @@ function renderBoard() {
     archivedProjectsEl.replaceChildren(header, grid);
   }
 
+  function drawInstallBanner() {
+    installBannerBox.replaceChildren();
+    if (localStorage.getItem(PWA_DISMISS_KEY) === '1') return;
+    const mode = currentInstallMode();
+    if (mode === 'installed' || mode === 'none') return;
+
+    const dismissBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--sm',
+      text: 'Dismiss',
+      onClick: () => {
+        localStorage.setItem(PWA_DISMISS_KEY, '1');
+        installBannerBox.replaceChildren();
+      },
+    });
+
+    if (mode === 'prompt') {
+      const installBtn = el('button', {
+        type: 'button',
+        className: 'btn btn--primary btn--sm',
+        text: 'Install app',
+        onClick: async () => {
+          if (!deferredInstallPrompt) return;
+          installBtn.disabled = true;
+          try {
+            deferredInstallPrompt.prompt();
+            await deferredInstallPrompt.userChoice.catch(() => null);
+          } finally {
+            deferredInstallPrompt = null;
+            drawInstallBanner();
+          }
+        },
+      });
+      installBannerBox.appendChild(
+        el('div', { className: 'install-banner' }, [
+          el('span', {
+            className: 'install-banner__text',
+            text: 'Install AgentCote on your Home Screen for full-screen mobile access.',
+          }),
+          el('div', { className: 'actions' }, [installBtn, dismissBtn]),
+        ])
+      );
+      return;
+    }
+
+    if (mode === 'ios') {
+      installBannerBox.appendChild(
+        el('div', { className: 'install-banner' }, [
+          el('span', {
+            className: 'install-banner__text',
+            text: 'Add AgentCote to your Home Screen: tap Share, then "Add to Home Screen".',
+          }),
+          el('div', { className: 'actions' }, [dismissBtn]),
+        ])
+      );
+    }
+  }
+
   function drawSetupBanner(status) {
     bannerBox.replaceChildren();
     if (!status || status.ready) return;
@@ -1250,7 +1355,18 @@ function renderBoard() {
     refreshBtn,
   ]);
 
-  appEl.replaceChildren(header, bannerBox, msgBox, tabsEl, boardEl, idleProjectsEl, archivedProjectsEl);
+  appEl.replaceChildren(
+    header,
+    bannerBox,
+    installBannerBox,
+    msgBox,
+    tabsEl,
+    boardEl,
+    idleProjectsEl,
+    archivedProjectsEl
+  );
+  drawInstallBanner();
+  pwaListeners.add(drawInstallBanner);
   loadBoardData();
 
   pb.collection('sessions').subscribe('*', scheduleRefresh).catch(() => {});
@@ -1260,6 +1376,7 @@ function renderBoard() {
 
   return () => {
     disposed = true;
+    pwaListeners.delete(drawInstallBanner);
     if (refreshTimer) clearTimeout(refreshTimer);
     pb.collection('sessions').unsubscribe('*').catch(() => {});
     pb.collection('requests').unsubscribe('*').catch(() => {});
@@ -3156,7 +3273,57 @@ function renderAccount() {
     }
   }
 
+  const pwaHost = el('div');
+
+  function drawPwaCard() {
+    const mode = currentInstallMode();
+    const children = [
+      el('h2', { className: 'page-title', text: 'Mobile App (Add to Home Screen)' }),
+    ];
+    if (mode === 'installed') {
+      children.push(
+        el('p', {
+          className: 'page-subtitle',
+          text: 'AgentCote is running as an installed Home Screen app on this device.',
+        })
+      );
+    } else if (mode === 'prompt') {
+      const installBtn = el('button', {
+        type: 'button',
+        className: 'btn btn--primary',
+        text: 'Install AgentCote app',
+        onClick: async () => {
+          if (!deferredInstallPrompt) return;
+          installBtn.disabled = true;
+          try {
+            deferredInstallPrompt.prompt();
+            await deferredInstallPrompt.userChoice.catch(() => null);
+          } finally {
+            deferredInstallPrompt = null;
+            drawPwaCard();
+          }
+        },
+      });
+      children.push(
+        el('p', {
+          className: 'page-subtitle',
+          text: 'Install AgentCote directly to your Home Screen or desktop for quick full-screen access.',
+        }),
+        el('div', { className: 'actions', style: { marginTop: '12px' } }, [installBtn])
+      );
+    } else {
+      children.push(
+        el('p', {
+          className: 'page-subtitle',
+          text: 'iPhone / iPad (Safari): tap the Share button, then "Add to Home Screen". Android (Chrome): open the browser menu (⋮) and tap "Install app" or "Add to Home screen".',
+        })
+      );
+    }
+    pwaHost.replaceChildren(el('section', { className: 'panel panel--wide' }, children));
+  }
+
   async function initAccountPage() {
+    drawPwaCard();
     await refreshAccountSummary();
     if (!accountData) return;
     drawPasswordCard();
@@ -3164,7 +3331,7 @@ function renderAccount() {
     drawRecoveryCard();
   }
 
-  appEl.replaceChildren(pageMsg, summaryHost, passwordHost, totpHost, recoveryHost);
+  appEl.replaceChildren(pageMsg, summaryHost, passwordHost, totpHost, recoveryHost, pwaHost);
   initAccountPage();
 }
 

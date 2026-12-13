@@ -18,6 +18,7 @@ import {
   formatRecoveryCodesText,
   mergeTimeline,
   filterTimeline,
+  detectInstallMode,
 } from './board.js';
 
 test('groups by state and excludes ended/archived', () => {
@@ -707,4 +708,31 @@ test('mergeTimeline merges events and owner messages with session metadata and f
     ['m2', 'e2', 'm1', 'e1']
   );
   assert.equal(filterTimeline(items, 'all').length, 6);
+});
+
+test('detectInstallMode identifies standalone, native prompt, iOS Safari, and unsupported', () => {
+  assert.equal(
+    detectInstallMode({ isStandalone: true, hasBeforeInstallPrompt: true, userAgent: 'iPhone Safari' }),
+    'installed'
+  );
+  assert.equal(
+    detectInstallMode({ isStandalone: false, hasBeforeInstallPrompt: true, userAgent: 'Android Chrome' }),
+    'prompt'
+  );
+  assert.equal(
+    detectInstallMode({
+      isStandalone: false,
+      hasBeforeInstallPrompt: false,
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    }),
+    'ios'
+  );
+  assert.equal(
+    detectInstallMode({
+      isStandalone: false,
+      hasBeforeInstallPrompt: false,
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
+    }),
+    'none'
+  );
 });

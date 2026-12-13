@@ -1263,3 +1263,17 @@ export function filterTimeline(items, filterMode = 'updates') {
     return true;
   });
 }
+
+export function detectInstallMode({
+  isStandalone = false,
+  hasBeforeInstallPrompt = false,
+  userAgent = '',
+} = {}) {
+  if (isStandalone) return 'installed';
+  if (hasBeforeInstallPrompt) return 'prompt';
+  const ua = String(userAgent || '');
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const isSafari = /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS/i.test(ua);
+  if (isIOS && isSafari) return 'ios';
+  return 'none';
+}

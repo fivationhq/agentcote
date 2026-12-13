@@ -23,6 +23,11 @@ COPY dashboard/board.js /pb/pb_public/board.js
 COPY dashboard/style.css /pb/pb_public/style.css
 COPY dashboard/logo.svg /pb/pb_public/logo.svg
 COPY dashboard/favicon.svg /pb/pb_public/favicon.svg
+COPY dashboard/manifest.webmanifest /pb/pb_public/manifest.webmanifest
+COPY dashboard/sw.js /pb/pb_public/sw.js
+COPY dashboard/apple-touch-icon.png /pb/pb_public/apple-touch-icon.png
+COPY dashboard/icon-192.png /pb/pb_public/icon-192.png
+COPY dashboard/icon-512.png /pb/pb_public/icon-512.png
 COPY dashboard/vendor /pb/pb_public/vendor
 
 EXPOSE 8080
