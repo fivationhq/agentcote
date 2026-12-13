@@ -140,6 +140,18 @@ Errors: `400 code_required`, `400 workspace_ids_required`, `400 invalid_workspac
 
 The node is refused by every route from its next call, and live updates to it stop.
 
+### `POST /api/cote/node/token` (owner)
+
+```json
+{ "machine": "antigravity-cloud", "harness": "antigravity", "workspace_id": "<workspace id>" }
+```
+
+Creates a workspace-scoped node with a SHA-256-hashed revocable API token (`cote_nt_…`) for cloud sandboxes (Antigravity Remote Agents Network Secrets, Claude/Codex Cloud) and headless Linux/GPU servers. Returns `200` (`Cache-Control: no-store`) with `{"node_id", "workspace_id", "workspace_name", "machine", "harness", "token"}` **once**. Authenticate node calls via `X-Cote-Node-Token: cote_nt_…` (or `Authorization: Bearer cote_nt_…`). Revoking the node via `POST /api/cote/node/revoke` clears the token hash and invalidates it immediately.
+
+### `GET /api/cote/version`
+
+Public endpoint returning `200 {"server_version": "1.0.0", "latest_cli_version": "…", "release_repo": "fivationhq/agentcote"}` for CLI update checks.
+
 ### `GET /api/cote/me` (node)
 
 ```json

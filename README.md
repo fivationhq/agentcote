@@ -26,9 +26,9 @@ AgentCote is a small, self-hosted hub. Your agent sessions (Claude Code, Codex, 
 | Harness / environment | Status | Notes |
 |---|---|---|
 | **Claude Code** (local CLI / desktop) | ✅ Full support | Automatic lifecycle hooks + opt-in P2 Stop-hook delivery (`cote mode set control`) |
-| **Antigravity** (local) | ✅ Supported | Skill-driven (`project-ops` + `cote status` / `cote inbox`); native hooks planned for P3 |
+| **Antigravity** (local & Remote Agents / Cloud) | ✅ Full support | Native `hooks.json` adapter (`SessionStart`, `PreToolUse`, `PreInvocation`, `Stop` P2 control) + zero-exposure Network Secrets proxy auth (`COTE_AUTH_MODE=proxy`) |
 | **Codex CLI** (local macOS / Linux / Windows) | ⚠️ Supported (local CLI, escalated `cote`) | Skill-driven (`project-ops`); approve unsandboxed/escalated execution for `cote` commands so it can reach your hub and read macOS Keychain. Native hooks planned for P3 |
-| **Cloud sessions** (Claude, Antigravity, Codex) & **Cowork** | ⚠️ Untested / not yet supported | Isolated or ephemeral cloud sandboxes without outbound hub egress, persistent config, or local credentials |
+| **Cloud containers & headless Linux/GPU** (Claude/Codex Cloud, CI) | ✅ Supported (headless token) | Generate a revocable `cote_nt_…` node token on `#/enroll` and set `COTE_HUB_URL` + `COTE_NODE_TOKEN` (requires outbound HTTPS egress to your hub; isolated no-network Cowork sandboxes remain unsupported) |
 
 ## Why AgentCote
 

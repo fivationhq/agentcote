@@ -164,6 +164,17 @@ Unregisters the current project: archives it on AgentCote (ending active session
 
 You can also add `ignore` rules directly with `cote rules add --match "<glob>" --workspace ignore`.
 
+## `cote update`
+
+```bash
+cote update [--check] [--version <vX.Y.Z>] [--auto <on|off|status>] [--yes]
+```
+
+Checks for or installs checksum-verified (`SHA256SUMS`) AgentCote CLI updates, atomically replaces the binary, and automatically refreshes all installed harness integrations (`claude-code`, `antigravity`, `codex`). If `cote` was installed via Homebrew, prints `brew upgrade fivationhq/tap/cote` instead.
+
+- `--check`: check whether a newer release is available without modifying the binary.
+- `--auto on|off|status`: enable or disable automatic updates during `cote doctor` (checked at most once every 24 hours; never runs inside hooks). Set `COTE_NO_UPDATE_CHECK=1` to suppress all update checks.
+
 ## `cote reset`
 
 ```bash

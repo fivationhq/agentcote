@@ -20,7 +20,12 @@ Settings in the PocketBase admin UI (`/_/`) are overwritten from these variables
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `COTE_STATUS_INTERVAL_MIN` | `5` | Minutes between status reminders inside a session (5–60) |
+| `COTE_STATUS_INTERVAL_MIN` | `5` | Minutes between status reminders inside a session (5–60); overrides server-cached workspace/project interval |
+| `COTE_HUB_URL` | *(none)* | Hub base URL for zero-config headless/cloud mode (paired with `COTE_AUTH_MODE=proxy` or `COTE_NODE_TOKEN`) |
+| `COTE_AUTH_MODE` | *(none)* | Set to `proxy` in Antigravity Remote Agents so Network Secrets inject `X-Cote-Node-Token` without exposing the secret in the container |
+| `COTE_NODE_TOKEN` | *(none)* | Revocable `cote_nt_…` node token for headless cloud containers or Linux/GPU servers |
+| `COTE_MODE` | `monitor` | Headless mode cap (`monitor` or `control`) |
+| `COTE_NO_UPDATE_CHECK` | `0` | Set to `1` to disable the 24-hour cached CLI update check during `cote doctor` |
 | `COTE_SECRETS_BACKEND` | Keychain on macOS, file elsewhere | `file` forces `secrets.json` (mode 600) in the config folder |
 | `COTE_SKILLS_DIR` | `~/.agents/skills` | Where `setup-harness` installs the skill for Codex and Antigravity |
 | `COTE_CLAUDE_PLUGIN_DIR` | the copy built into `cote`, written to `<config dir>/claude-plugin/` | Use a different Claude Code plugin directory (for plugin development) |

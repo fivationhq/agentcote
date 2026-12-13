@@ -1342,15 +1342,15 @@ function renderEnroll(prefillCode = '', requestedWorkspacesParam = '') {
         ]),
         el('li', { className: 'support-matrix__item' }, [
           el('span', { className: 'badge badge--active', text: 'Supported' }),
-          el('span', { text: 'Antigravity (local) — skill-driven (cote status / cote inbox); native hooks in P3' }),
+          el('span', { text: 'Antigravity (local & Remote Agents / Cloud) — native hooks.json + Network Secrets proxy auth' }),
         ]),
         el('li', { className: 'support-matrix__item' }, [
           el('span', { className: 'badge badge--warn', text: 'Local CLI' }),
           el('span', { text: 'Codex CLI (local) — requires escalated/unsandboxed cote commands; native hooks in P3' }),
         ]),
         el('li', { className: 'support-matrix__item' }, [
-          el('span', { className: 'badge badge--revoked', text: 'Untested' }),
-          el('span', { text: 'Cloud sessions (Claude, Antigravity, Codex) & Cowork — not yet supported (isolated/ephemeral sandboxes without hub egress or persistent local credentials)' }),
+          el('span', { className: 'badge badge--active', text: 'Headless' }),
+          el('span', { text: 'Cloud containers & Linux/GPU servers — create a revocable node token below (requires outbound HTTPS to this hub)' }),
         ]),
       ]),
     ]);
@@ -1450,6 +1450,7 @@ function renderEnroll(prefillCode = '', requestedWorkspacesParam = '') {
     try {
       const list = await pb.collection('workspaces').getFullList({ sort: 'name' });
       const plan = planEnrollWorkspaces(list, requestedWorkspacesParam);
+      populateCloudWorkspaces(list);
       const initialIdSet = new Set(plan.precheckedIds);
 
       existingCheckboxes.length = 0;
@@ -1631,8 +1632,141 @@ function renderEnroll(prefillCode = '', requestedWorkspacesParam = '') {
     projectStepsEl,
   ]);
 
+  // Section 3: Cloud & Headless Node Token (Antigravity Remote Agents, Cloud containers, Linux/GPU servers)
+  const cloudMsgBox = el('div');
+  const cloudResultHost = el('div');
+  const cloudWsSelect = el('select', { className: 'select', 'aria-label': 'Workspace for cloud node token' });
+  const cloudHarnessSelect = el('select', { className: 'select', 'aria-label': 'Harness for cloud node token' }, [
+    el('option', { value: 'antigravity', text: 'antigravity (Remote Agents / Cloud)' }),
+    el('option', { value: 'claude-code', text: 'claude-code' }),
+    el('option', { value: 'codex', text: 'codex' }),
+    el('option', { value: 'opencode', text: 'opencode' }),
+  ]);
+  const cloudMachineInput = el('input', {
+    className: 'input',
+    type: 'text',
+    maxlength: '100',
+    required: true,
+    value: 'antigravity-cloud',
+    placeholder: 'e.g. antigravity-cloud or gpu-box-1',
+    'aria-label': 'Cloud or headless node label',
+  });
+  const cloudCreateBtn = el('button', {
+    type: 'submit',
+    className: 'btn btn--primary',
+    text: 'Create node token',
+  });
+
+  function populateCloudWorkspaces(list) {
+    const prev = cloudWsSelect.value;
+    cloudWsSelect.replaceChildren(
+      ...(list || []).map((ws) => el('option', { value: ws.id, text: ws.name }))
+    );
+    if (prev && (list || []).some((w) => w.id === prev)) {
+      cloudWsSelect.value = prev;
+    }
+  }
+
+  const cloudForm = el(
+    'form',
+    {
+      className: 'form',
+      onSubmit: async (ev) => {
+        ev.preventDefault();
+        const wsId = cloudWsSelect.value;
+        const machine = cloudMachineInput.value.trim();
+        const harness = cloudHarnessSelect.value;
+        if (!wsId || !machine) {
+          showAlert(cloudMsgBox, 'error', 'Choose a workspace and enter a node label.');
+          return;
+        }
+        cloudCreateBtn.disabled = true;
+        showAlert(cloudMsgBox, 'info', 'Creating revocable node token…');
+        try {
+          const data = await pb.send('/api/cote/node/token', {
+            method: 'POST',
+            body: { workspace_id: wsId, machine, harness },
+          });
+          showAlert(
+            cloudMsgBox,
+            'success',
+            `Created node token for ${data.machine} (${data.workspace_name}). Copy it now — it will not be shown again. Revoke anytime on Nodes.`
+          );
+          const hubOrigin = window.location.origin;
+          const hubHost = window.location.host;
+          const agyEnvSnippet = [
+            `# Antigravity Settings -> Environment -> Network secrets:`,
+            `#   Host: ${hubHost}`,
+            `#   Header: X-Cote-Node-Token`,
+            `#   Value: ${data.token}`,
+            ``,
+            `# Antigravity Settings -> Environment -> Environment variables:`,
+            `COTE_HUB_URL=${hubOrigin}`,
+            `COTE_AUTH_MODE=proxy`,
+            `COTE_WORKSPACE=${data.workspace_name}`,
+          ].join('\n');
+          const genericEnvSnippet = [
+            `export COTE_HUB_URL=${hubOrigin}`,
+            `export COTE_NODE_TOKEN=${data.token}`,
+            `export COTE_WORKSPACE=${data.workspace_name}`,
+          ].join('\n');
+
+          cloudResultHost.replaceChildren(
+            el('div', { className: 'guide-steps' }, [
+              el('div', { className: 'guide-step' }, [
+                el('div', { className: 'guide-step__title', text: 'One-time Node Token (store safely; never shown again)' }),
+                createCommandBlock(data.token),
+              ]),
+              el('div', { className: 'guide-step' }, [
+                el('div', { className: 'guide-step__title', text: 'Option A — Antigravity Remote Agents (Network Secrets proxy: zero secret exposure inside container)' }),
+                createCommandBlock(agyEnvSnippet),
+              ]),
+              el('div', { className: 'guide-step' }, [
+                el('div', { className: 'guide-step__title', text: 'Option B — Claude / Codex Cloud, CI, or headless Linux/GPU server' }),
+                createCommandBlock(genericEnvSnippet),
+              ]),
+            ])
+          );
+        } catch (err) {
+          showAlert(cloudMsgBox, 'error', `Token creation failed: ${errorMessage(err)}`);
+        } finally {
+          cloudCreateBtn.disabled = false;
+        }
+      },
+    },
+    [
+      el('label', { className: 'field' }, [
+        el('span', { className: 'field__label', text: 'Workspace' }),
+        cloudWsSelect,
+      ]),
+      el('label', { className: 'field' }, [
+        el('span', { className: 'field__label', text: 'Harness' }),
+        cloudHarnessSelect,
+      ]),
+      el('label', { className: 'field' }, [
+        el('span', { className: 'field__label', text: 'Node label' }),
+        cloudMachineInput,
+      ]),
+      el('div', { className: 'actions' }, [cloudCreateBtn]),
+    ]
+  );
+
+  const cloudPanel = el('section', { className: 'panel panel--wide' }, [
+    el('h2', {
+      className: 'page-title',
+      text: 'Cloud & headless node token (Antigravity Cloud, Claude/Codex Cloud, Linux/GPU)',
+    }),
+    el('p', {
+      className: 'page-subtitle',
+      text: 'For ephemeral cloud sandboxes or headless servers where interactive enrollment and macOS Keychain are unavailable. Revoke anytime on the Nodes page.',
+    }),
+    cloudMsgBox,
+    cloudForm,
+    cloudResultHost,
+  ]);
+
   drawGuide();
-  appEl.replaceChildren(connectPanel, registerPanel);
+  appEl.replaceChildren(connectPanel, registerPanel, cloudPanel);
   loadWorkspaces();
 }
 
