@@ -34,8 +34,16 @@ routerAdd("POST", "/api/cote/project", (e) => {
 
     if (existing && existing.length > 0) {
       const proj = existing[0];
+      let dirty = false;
+      if (proj.getBool("archived")) {
+        proj.set("archived", false);
+        dirty = true;
+      }
       if (body.status !== undefined) {
         proj.set("status", clipStr(body.status, 1000));
+        dirty = true;
+      }
+      if (dirty) {
         txApp.save(proj);
       }
       projectID = proj.id;
@@ -100,6 +108,7 @@ routerAdd("POST", "/api/cote/event", (e) => {
   let eventID = "";
   let sessionID = "";
   let projectID = "";
+  let ignoredArchived = false;
 
   $app.runInTransaction((txApp) => {
     const now = new DateTime();
@@ -117,6 +126,14 @@ routerAdd("POST", "/api/cote/event", (e) => {
     );
     if (projMatches && projMatches.length > 0) {
       proj = projMatches[0];
+      if (proj.getBool("archived")) {
+        projectID = proj.id;
+        ignoredArchived = true;
+        const freshNode = txApp.findRecordById("nodes", node.id);
+        freshNode.set("last_seen", now);
+        txApp.save(freshNode);
+        return;
+      }
     } else {
       const projCol = txApp.findCollectionByNameOrId("projects");
       proj = new Record(projCol);
@@ -235,11 +252,228 @@ routerAdd("POST", "/api/cote/event", (e) => {
     }
   });
 
+  if (ignoredArchived) {
+    return e.json(200, {
+      ok: true,
+      ignored: true,
+      reason: "project_archived",
+      project_id: projectID,
+    });
+  }
+
   return e.json(200, {
     ok: true,
     event_id: eventID,
     session_id: sessionID,
     project_id: projectID,
     truncated: trunc.truncated,
+  });
+});
+
+routerAdd("POST", "/api/cote/project/archive", (e) => {
+  if (!e || !e.auth) {
+    return e.json(401, { error: "unauthorized" });
+  }
+  const colName = e.auth.collection().name;
+  const isOwner = colName === "users";
+  const isNode = colName === "nodes";
+  if (!isOwner && !isNode) {
+    return e.json(401, { error: "unauthorized" });
+  }
+  if (isNode && e.auth.getBool("revoked")) {
+    return e.json(403, { error: "revoked" });
+  }
+
+  const body = e.requestInfo().body || {};
+  let projectID = "";
+  let key = "";
+  let targetArchived = true;
+
+  if (isOwner) {
+    projectID = String(body.project_id || "").trim();
+    if (!projectID) {
+      return e.json(400, { error: "project_id_required" });
+    }
+    targetArchived = body.archived === undefined ? true : Boolean(body.archived);
+  } else {
+    key = String(body.key || "").trim();
+    if (!key) {
+      return e.json(400, { error: "key_required" });
+    }
+    targetArchived = true;
+  }
+
+  let found = false;
+  let resolvedProjectID = "";
+  let sessionsEnded = 0;
+
+  $app.runInTransaction((txApp) => {
+    const now = new DateTime();
+    let proj = null;
+
+    if (isOwner) {
+      try {
+        proj = txApp.findRecordById("projects", projectID);
+      } catch (_) {
+        proj = null;
+      }
+    } else {
+      const wsID = e.auth.getString("workspace");
+      const matches = txApp.findRecordsByFilter(
+        "projects",
+        "workspace = {:ws} && key = {:key}",
+        "",
+        1,
+        0,
+        { ws: wsID, key: key }
+      );
+      if (matches && matches.length > 0) {
+        proj = matches[0];
+      }
+      const freshNode = txApp.findRecordById("nodes", e.auth.id);
+      freshNode.set("last_seen", now);
+      txApp.save(freshNode);
+    }
+
+    if (!proj) {
+      return;
+    }
+
+    found = true;
+    resolvedProjectID = proj.id;
+    proj.set("archived", targetArchived);
+    txApp.save(proj);
+
+    if (targetArchived) {
+      const sessions = txApp.findRecordsByFilter(
+        "sessions",
+        "project = {:pid}",
+        "",
+        500,
+        0,
+        { pid: proj.id }
+      ) || [];
+      for (let i = 0; i < sessions.length; i++) {
+        const s = sessions[i];
+        if (s.getString("state") !== "ended") {
+          s.set("state", "ended");
+          s.set("last_event_at", now);
+          txApp.save(s);
+          sessionsEnded++;
+        }
+        const openReqs = txApp.findRecordsByFilter(
+          "requests",
+          'session = {:sid} && status = "open"',
+          "",
+          200,
+          0,
+          { sid: s.id }
+        ) || [];
+        for (let j = 0; j < openReqs.length; j++) {
+          openReqs[j].set("status", "closed");
+          txApp.save(openReqs[j]);
+        }
+        const pendingMsgs = txApp.findRecordsByFilter(
+          "messages",
+          'session = {:sid} && (status = "queued" || status = "leased")',
+          "",
+          200,
+          0,
+          { sid: s.id }
+        ) || [];
+        for (let k = 0; k < pendingMsgs.length; k++) {
+          pendingMsgs[k].set("status", "cancelled");
+          txApp.save(pendingMsgs[k]);
+        }
+      }
+    }
+  });
+
+  if (isOwner && !found) {
+    return e.json(404, { error: "project_not_found" });
+  }
+
+  return e.json(200, {
+    found: found,
+    project_id: resolvedProjectID,
+    archived: found ? targetArchived : false,
+    sessions_ended: sessionsEnded,
+  });
+});
+
+routerAdd("POST", "/api/cote/project/delete", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  util.ownerOrDeny(e);
+
+  const body = e.requestInfo().body || {};
+  const projectID = String(body.project_id || "").trim();
+  if (!projectID) {
+    return e.json(400, { error: "project_id_required" });
+  }
+
+  let notFound = false;
+  let sessionsDeleted = 0;
+
+  $app.runInTransaction((txApp) => {
+    let proj = null;
+    try {
+      proj = txApp.findRecordById("projects", projectID);
+    } catch (_) {
+      proj = null;
+    }
+    if (!proj) {
+      notFound = true;
+      return;
+    }
+
+    while (true) {
+      const sessions = txApp.findRecordsByFilter(
+        "sessions",
+        "project = {:pid}",
+        "",
+        200,
+        0,
+        { pid: proj.id }
+      ) || [];
+      if (sessions.length === 0) {
+        break;
+      }
+      for (let i = 0; i < sessions.length; i++) {
+        const s = sessions[i];
+        const deleteBatch = (colName) => {
+          while (true) {
+            const recs = txApp.findRecordsByFilter(
+              colName,
+              "session = {:sid}",
+              "",
+              200,
+              0,
+              { sid: s.id }
+            ) || [];
+            if (recs.length === 0) break;
+            for (let j = 0; j < recs.length; j++) {
+              txApp.delete(recs[j]);
+            }
+          }
+        };
+        deleteBatch("messages");
+        deleteBatch("requests");
+        deleteBatch("events");
+        txApp.delete(s);
+        sessionsDeleted++;
+      }
+    }
+
+    txApp.delete(proj);
+  });
+
+  if (notFound) {
+    return e.json(404, { error: "project_not_found" });
+  }
+
+  return e.json(200, {
+    deleted: true,
+    project_id: projectID,
+    sessions_deleted: sessionsDeleted,
   });
 });
