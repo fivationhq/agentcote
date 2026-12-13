@@ -1,11 +1,24 @@
 ---
 name: project-ops
-description: Register projects with Agent Hub and emit concise status updates in monitor-only mode.
+description: Register projects with Agent Hub, run guided setup checks, and emit concise status updates in monitor-only mode.
 ---
 
 # Project Ops (Monitor-Only)
 
-Use this skill when the user asks to register a project with Agent Hub or when a status update reminder appears.
+Use this skill when the user asks to set up Agent Hub, check hub readiness, register a project, or when a status update reminder appears.
+
+## Setup & Readiness Check
+
+Run:
+```sh
+hub doctor --harness claude-code --json
+```
+
+Guide the user through any failing required check:
+1. **Hub URL:** `hub login --hub https://hub.example.com`
+2. **Workspace rules:** `hub rules init --workspace ask` and `hub rules add --match "github.com/acme/*" --workspace Acme`
+3. **Enrollment:** `hub enroll --harness claude-code` (approve the code in the hub dashboard)
+4. **Plugin/skill setup:** `hub setup-harness --harness claude-code`
 
 ## Registering a Project
 

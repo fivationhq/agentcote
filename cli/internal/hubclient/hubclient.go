@@ -249,6 +249,63 @@ func (c *Client) UpsertProject(token string, p Project) (string, error) {
 	return resp.ProjectID, nil
 }
 
+// Health checks GET /api/health on the hub.
+func (c *Client) Health() error {
+	status, raw, err := c.getJSON("/api/health", "")
+	if err != nil {
+		return err
+	}
+	if status < 200 || status >= 300 {
+		return fmt.Errorf("health: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	return nil
+}
+
+// Me verifies a node token against GET /api/hub/me and returns its node_id and workspace.
+func (c *Client) Me(token string) (nodeID, workspaceID string, err error) {
+	status, raw, err := c.getJSON("/api/hub/me", token)
+	if err != nil {
+		return "", "", err
+	}
+	if status == http.StatusUnauthorized {
+		return "", "", ErrUnauthorized
+	}
+	if status < 200 || status >= 300 {
+		return "", "", fmt.Errorf("me: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	var resp struct {
+		NodeID    string `json:"node_id"`
+		Workspace string `json:"workspace"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return "", "", fmt.Errorf("me decode: %w", err)
+	}
+	return resp.NodeID, resp.Workspace, nil
+}
+
+func (c *Client) getJSON(path, token string) (int, []byte, error) {
+	req, err := http.NewRequest(http.MethodGet, c.baseURL+path, nil)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return resp.StatusCode, nil, err
+	}
+	return resp.StatusCode, raw, nil
+}
+
 func (c *Client) postJSON(path, token string, payload any) (int, []byte, error) {
 	encoded, err := json.Marshal(payload)
 	if err != nil {

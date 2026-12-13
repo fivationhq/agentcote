@@ -22,12 +22,15 @@ func run(args []string) int {
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage: hub [--version] <command> [args]")
 		fmt.Fprintln(os.Stderr, "Commands:")
-		fmt.Fprintln(os.Stderr, "  login     Save hub URL for a profile")
-		fmt.Fprintln(os.Stderr, "  enroll    Enroll this machine and harness with the hub")
-		fmt.Fprintln(os.Stderr, "  add       Register the current project with the hub")
-		fmt.Fprintln(os.Stderr, "  status    Emit a short status update for the current session")
-		fmt.Fprintln(os.Stderr, "  emit      Emit a session event (monitor-only, always exits 0)")
-		fmt.Fprintln(os.Stderr, "  version   Print version")
+		fmt.Fprintln(os.Stderr, "  login          Save hub URL for a profile")
+		fmt.Fprintln(os.Stderr, "  enroll         Enroll this machine and harness with the hub")
+		fmt.Fprintln(os.Stderr, "  rules          Initialize, add, or list workspace rules")
+		fmt.Fprintln(os.Stderr, "  setup-harness  Install monitor-only skill/plugin for a harness")
+		fmt.Fprintln(os.Stderr, "  doctor         Check local hub readiness and node auth")
+		fmt.Fprintln(os.Stderr, "  add            Register the current project with the hub")
+		fmt.Fprintln(os.Stderr, "  status         Emit a short status update for the current session")
+		fmt.Fprintln(os.Stderr, "  emit           Emit a session event (monitor-only, always exits 0)")
+		fmt.Fprintln(os.Stderr, "  version        Print version")
 	}
 
 	if err := fs.Parse(args); err != nil {
@@ -49,6 +52,12 @@ func run(args []string) int {
 		return cmd.RunLogin(rest[1:], os.Stdout, os.Stderr)
 	case "enroll":
 		return cmd.RunEnroll(rest[1:], os.Stdout, os.Stderr)
+	case "rules":
+		return cmd.RunRules(rest[1:], os.Stdout, os.Stderr)
+	case "setup-harness":
+		return cmd.RunSetupHarness(rest[1:], os.Stdout, os.Stderr)
+	case "doctor":
+		return cmd.RunDoctor(rest[1:], os.Stdout, os.Stderr)
 	case "add":
 		return cmd.RunAdd(rest[1:], os.Stdin, os.Stdout, os.Stderr)
 	case "status":

@@ -11,12 +11,16 @@ import (
 
 	"agent-hub/cli/internal/claudecode"
 	"agent-hub/cli/internal/config"
+	"agent-hub/cli/internal/harness"
 	"agent-hub/cli/internal/hubclient"
 	"agent-hub/cli/internal/secrets"
 )
 
 // InstallClaudeCode is invoked after enrolling a claude-code harness.
 var InstallClaudeCode = claudecode.Install
+
+// InstallHarness is invoked after enrolling antigravity or codex harnesses.
+var InstallHarness = harness.Install
 
 // RunEnroll implements `hub enroll --harness claude-code [--machine name] [--profile P]`.
 func RunEnroll(args []string, stdout, stderr io.Writer) int {
@@ -121,6 +125,10 @@ func RunEnroll(args []string, stdout, stderr io.Writer) int {
 	if h == "claude-code" && InstallClaudeCode != nil {
 		if err := InstallClaudeCode(); err != nil {
 			fmt.Fprintf(stderr, "warning: claude-code plugin install: %v\n", err)
+		}
+	} else if (h == "antigravity" || h == "codex") && InstallHarness != nil {
+		if err := InstallHarness(h); err != nil {
+			fmt.Fprintf(stderr, "warning: %s skill install: %v\n", h, err)
 		}
 	}
 
