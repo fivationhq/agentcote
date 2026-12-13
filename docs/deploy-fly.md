@@ -14,7 +14,7 @@ Before running the commands below, make sure you have:
    - Linux: `curl -L https://fly.io/install.sh | sh`
    - Windows (PowerShell): `pwsh -Command "iwr https://fly.io/install.ps1 -useb | iex"`
    - Sign in and verify: `fly auth login && fly auth whoami`
-3. **A globally unique Fly app name** (for example `<your-name>-agentcote-staging`) and a Fly region (for example `arn` Stockholm, `fra` Frankfurt, or `iad` Virginia).
+3. **A globally unique Fly app name** (for example `<your-name>-agentcote-staging`) and an active Fly region (for example `fra` Frankfurt, `lhr` London, or `iad` Virginia; check `fly platform regions`).
 4. **An authenticator app** (1Password, Apple Passwords, Google Authenticator, or Authy) for QR-code MFA and a safe place to store the **8 one-time recovery codes** shown at setup. **No SMTP server is required.**
 5. **Optional:** S3-compatible bucket credentials (`BACKUP_S3_*`, such as Cloudflare R2 or AWS S3) for automated daily backups, and SMTP (`SMTP_*`) only if you prefer email OTP instead of an authenticator app.
 
@@ -24,10 +24,10 @@ Repeat the steps below for `<app>` = `<name>-staging`, then `<name>-prod`:
 
 ```bash
 # From the repository root:
-fly launch --no-deploy --copy-config --config server/fly.toml --name <app> --region arn
+fly launch --no-deploy --copy-config --config server/fly.toml --name <app> --region fra
 
 # Create the persistent SQLite volume (1 GB is plenty for P0):
-fly volumes create pb_data --size 1 --region arn --app <app>
+fly volumes create pb_data --size 1 --region fra --app <app>
 ```
 
 ## 2. Configure secrets
@@ -64,7 +64,7 @@ fly secrets set --app <app> \
 ## 3. Deploy
 
 ```bash
-fly deploy --config server/fly.toml --app <app>
+fly deploy --config server/fly.toml --app <app> --primary-region fra .
 ```
 
 Verify health:
