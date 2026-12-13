@@ -77,6 +77,19 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 	fromHook := fs.String("from-hook", "", "Claude Code hook event name")
 	profileFlag := fs.String("profile", "", "profile name")
 
+	for _, a := range args {
+		if a == "-h" || a == "--help" {
+			fs.SetOutput(stdout)
+			setUsage(fs,
+				"cote emit [--harness <name>] [--type <event>] [--session-id <id>] [--payload-json <json>] [--from-hook <Event>] [--profile <name>]",
+				"Emit a session event to AgentCote. Monitor-only: always exits 0 and never prints errors to stdout.",
+				"  cote emit --harness antigravity --type session.start --session-id agy-1\n  cote emit --harness claude-code --from-hook SessionStart",
+			)
+			fs.Usage()
+			return 0
+		}
+	}
+
 	if err := fs.Parse(args); err != nil {
 		logEmitError("parse flags: %v", err)
 		return 0

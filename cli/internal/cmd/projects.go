@@ -29,7 +29,7 @@ type ProjectSummary struct {
 func RunProjects(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("projects", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	harnessFlag := fs.String("harness", "claude-code", "harness name")
+	harnessFlag := fs.String("harness", "", "harness name (auto-detected if only one is enrolled)")
 	profileFlag := fs.String("profile", "", "profile name")
 	jsonOut := fs.Bool("json", false, "output JSON")
 	setUsage(fs,
@@ -40,10 +40,6 @@ func RunProjects(args []string, stdout, stderr io.Writer) int {
 
 	if done, code := parseFlags(fs, args); done {
 		return code
-	}
-	h := strings.TrimSpace(*harnessFlag)
-	if h == "" {
-		h = "claude-code"
 	}
 
 	cfg, err := config.Load()
@@ -56,6 +52,7 @@ func RunProjects(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
+	h := resolveHarness(profile, *harnessFlag, "")
 
 	prefix := h + "/"
 	var nodes []config.NodeRef

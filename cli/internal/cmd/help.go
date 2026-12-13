@@ -5,7 +5,37 @@ import (
 	"flag"
 	"fmt"
 	"strings"
+
+	"agentcote/cli/internal/config"
 )
+
+// resolveHarness returns flagVal if non-empty. Otherwise it inspects
+// profile.Nodes (filtered by workspace when non-empty, else across all nodes):
+// if exactly one harness is enrolled, that harness is returned; otherwise it
+// falls back to "claude-code".
+func resolveHarness(profile *config.Profile, flagVal, workspace string) string {
+	if h := strings.TrimSpace(flagVal); h != "" {
+		return h
+	}
+	if profile != nil && len(profile.Nodes) > 0 {
+		seen := map[string]struct{}{}
+		for k, ref := range profile.Nodes {
+			if workspace != "" && !strings.EqualFold(ref.WorkspaceName, workspace) {
+				continue
+			}
+			parts := strings.SplitN(k, "/", 2)
+			if len(parts) > 0 && parts[0] != "" {
+				seen[parts[0]] = struct{}{}
+			}
+		}
+		if len(seen) == 1 {
+			for h := range seen {
+				return h
+			}
+		}
+	}
+	return "claude-code"
+}
 
 // setUsage configures a consistent self-documenting Usage + Flags + Examples
 // help block for a subcommand.

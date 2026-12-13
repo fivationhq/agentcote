@@ -1,6 +1,6 @@
 {
   "name": "agentcote",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Monitor-only AgentCote adapter for Claude Code (status, questions, and project registration).",
   "license": "Apache-2.0"
 }

@@ -45,7 +45,7 @@ type DoctorReport struct {
 func RunDoctor(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	harnessFlag := fs.String("harness", "claude-code", "harness name (claude-code, antigravity, codex)")
+	harnessFlag := fs.String("harness", "", "harness name (auto-detected if only one is enrolled)")
 	profileFlag := fs.String("profile", "", "profile name")
 	jsonOut := fs.Bool("json", false, "output machine-readable JSON")
 	setUsage(fs,
@@ -58,14 +58,8 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 
-	h := strings.TrimSpace(*harnessFlag)
-	if h == "" {
-		h = "claude-code"
-	}
-
 	report := DoctorReport{
-		Harness: h,
-		Checks:  make([]DoctorCheck, 0, 7),
+		Checks: make([]DoctorCheck, 0, 7),
 	}
 
 	// 1. hub_configured
@@ -112,6 +106,9 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 			})
 		}
 	}
+
+	h := resolveHarness(profile, *harnessFlag, "")
+	report.Harness = h
 
 	// 2. hub_reachable
 	var client *coteclient.Client

@@ -15,6 +15,8 @@ func TestCLIHelpAndExamples(t *testing.T) {
 		{"add", "--help"},
 		{"enroll", "--help"},
 		{"doctor", "--help"},
+		{"help", "emit"},
+		{"scan", "--help"},
 	}
 
 	for _, args := range cases {

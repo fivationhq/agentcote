@@ -134,3 +134,7 @@ chmod 0755 "$STAGE_TARGET"
 mv "$STAGE_TARGET" "${PREFIX}/cote"
 
 echo "Installed cote (${VERSION}, ${OS}/${ARCH}) to ${PREFIX}/cote"
+case ":${PATH}:" in
+  *":${PREFIX}:"*) ;;
+  *) echo "Note: ${PREFIX} is not in your PATH. Add it with: export PATH=\"${PREFIX}:\$PATH\"" ;;
+esac

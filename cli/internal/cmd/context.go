@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"time"
 
 	"agentcote/cli/internal/config"
@@ -29,7 +28,7 @@ type ContextReport struct {
 func RunContext(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("context", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	harnessFlag := fs.String("harness", "claude-code", "harness name")
+	harnessFlag := fs.String("harness", "", "harness name (auto-detected if only one is enrolled)")
 	profileFlag := fs.String("profile", "", "profile name")
 	limitFlag := fs.Int("limit", 5, "maximum number of recent events")
 	jsonOut := fs.Bool("json", false, "output JSON")
@@ -41,10 +40,6 @@ func RunContext(args []string, stdout, stderr io.Writer) int {
 
 	if done, code := parseFlags(fs, args); done {
 		return code
-	}
-	h := strings.TrimSpace(*harnessFlag)
-	if h == "" {
-		h = "claude-code"
 	}
 
 	cwd, err := os.Getwd()
@@ -80,6 +75,7 @@ func RunContext(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
+	h := resolveHarness(profile, *harnessFlag, workspace)
 	node, ok := profile.FindNode(h, workspace)
 	if !ok {
 		fmt.Fprintf(stderr, "error: not enrolled for workspace %q (harness %q)\n", workspace, h)

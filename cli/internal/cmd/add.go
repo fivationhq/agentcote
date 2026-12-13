@@ -40,7 +40,7 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 	goal := fs.String("goal", "", "project goal")
 	status := fs.String("status", "", "initial project status")
 	workspaceFlag := fs.String("workspace", "", "target workspace name (overrides rules.yaml)")
-	harness := fs.String("harness", "claude-code", "harness name")
+	harness := fs.String("harness", "", "harness name (auto-detected if only one is enrolled)")
 	profileFlag := fs.String("profile", "", "profile name")
 	setUsage(fs,
 		"cote add --title <title> [--goal <goal>] [--status <status>] [--workspace <name>] [--harness <name>] [--profile <name>]",
@@ -55,10 +55,6 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 	if t == "" {
 		fmt.Fprintln(stderr, "error: --title is required")
 		return 2
-	}
-	h := strings.TrimSpace(*harness)
-	if h == "" {
-		h = "claude-code"
 	}
 
 	cwd, err := os.Getwd()
@@ -83,6 +79,7 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
+	h := resolveHarness(profile, *harness, strings.TrimSpace(*workspaceFlag))
 
 	workspace := strings.TrimSpace(*workspaceFlag)
 	ok := workspace != ""

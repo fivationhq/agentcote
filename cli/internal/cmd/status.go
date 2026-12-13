@@ -22,7 +22,7 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	sessionFlag := fs.String("session-id", "", "harness session id (defaults to last active session)")
-	harnessFlag := fs.String("harness", "", "harness name (defaults to claude-code)")
+	harnessFlag := fs.String("harness", "", "harness name (auto-detected if only one is enrolled)")
 	profileFlag := fs.String("profile", "", "profile name")
 	setUsage(fs,
 		"cote status [--session-id <id>] [--harness <name>] [--profile <name>] \"<summary>\"",
@@ -81,10 +81,7 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	h := strings.TrimSpace(*harnessFlag)
-	if h == "" {
-		h = defaultHarnessForWorkspace(profile, workspace)
-	}
+	h := resolveHarness(profile, *harnessFlag, workspace)
 	node, ok := profile.FindNode(h, workspace)
 	if !ok {
 		fmt.Fprintf(stderr, "error: not enrolled for workspace %q (harness %q)\n", workspace, h)
@@ -128,24 +125,4 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stdout, "Status updated.")
 	return 0
-}
-
-func defaultHarnessForWorkspace(p *config.Profile, workspace string) string {
-	var found string
-	for k, ref := range p.Nodes {
-		if strings.EqualFold(ref.WorkspaceName, workspace) {
-			if idx := strings.IndexByte(k, '/'); idx > 0 {
-				h := k[:idx]
-				if found == "" {
-					found = h
-				} else if found != h {
-					return "claude-code"
-				}
-			}
-		}
-	}
-	if found != "" {
-		return found
-	}
-	return "claude-code"
 }

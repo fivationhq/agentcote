@@ -31,22 +31,18 @@ type scannedRepo struct {
 func RunScan(args []string, stdout, stderr io.Writer) int {
 	fsFlags := flag.NewFlagSet("scan", flag.ContinueOnError)
 	fsFlags.SetOutput(stderr)
-	harnessFlag := fsFlags.String("harness", "claude-code", "harness name")
+	harnessFlag := fsFlags.String("harness", "", "harness name (auto-detected if only one is enrolled)")
 	depthFlag := fsFlags.Int("depth", 2, "maximum directory depth to scan")
 	registerFlag := fsFlags.Bool("register", false, "register matched repositories with the hub")
 	profileFlag := fsFlags.String("profile", "", "profile name")
 	setUsage(fsFlags,
-		"cote scan [dir] [--harness <name>] [--depth <n>] [--register] [--profile <name>]",
+		"cote scan [--harness <name>] [--depth <n>] [--register] [--profile <name>] [dir]",
 		"Discover local git repositories and optionally register matched ones with AgentCote.",
-		"  cote scan .\n  cote scan --harness antigravity --register ~/src",
+		"  cote scan .\n  cote scan --register ~/src",
 	)
 
 	if done, code := parseFlags(fsFlags, args); done {
 		return code
-	}
-	h := strings.TrimSpace(*harnessFlag)
-	if h == "" {
-		h = "claude-code"
 	}
 	maxDepth := *depthFlag
 	if maxDepth < 1 {
@@ -111,6 +107,7 @@ func RunScan(args []string, stdout, stderr io.Writer) int {
 			skipped++
 			continue
 		}
+		h := resolveHarness(profile, *harnessFlag, r.Workspace)
 		node, ok := profile.FindNode(h, r.Workspace)
 		if !ok {
 			fmt.Fprintf(stdout, "skip %-20s (not enrolled for workspace %s)\n", r.Name, r.Workspace)

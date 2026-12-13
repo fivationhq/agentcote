@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 version: 2
 
 project_name: agentcote
@@ -45,24 +46,22 @@ release:
     - glob: install.sh
     - glob: install.ps1
 
-# Homebrew tap formula (forks: replace farhad-abtahi with your GitHub owner and set
+# Homebrew tap cask (forks: replace farhad-abtahi with your GitHub owner and set
 # HOMEBREW_TAP_GITHUB_TOKEN in GitHub Actions secrets before tagging a release).
-brews:
+homebrew_casks:
   - name: cote
     ids:
       - cote-archive
+    binaries:
+      - cote
     repository:
       owner: farhad-abtahi
       name: homebrew-tap
-      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
-    skip_upload: "{{ if .Env.HOMEBREW_TAP_GITHUB_TOKEN }}false{{ else }}true{{ end }}"
+      token: '{{ envOrDefault "HOMEBREW_TAP_GITHUB_TOKEN" "" }}'
+    skip_upload: '{{ if isEnvSet "HOMEBREW_TAP_GITHUB_TOKEN" }}false{{ else }}true{{ end }}'
     homepage: "https://github.com/farhad-abtahi/agentcote"
     description: "CLI for AgentCote, a self-hosted monitor-only coding-agent hub"
     license: "Apache-2.0"
-    install: |
-      bin.install "cote"
-    test: |
-      system "#{bin}/cote", "--version"
 
 # Scoop bucket manifest for Windows (forks: replace farhad-abtahi and set
 # SCOOP_BUCKET_GITHUB_TOKEN in GitHub Actions secrets when ready).
@@ -73,8 +72,25 @@ scoops:
     repository:
       owner: farhad-abtahi
       name: scoop-bucket
-      token: "{{ .Env.SCOOP_BUCKET_GITHUB_TOKEN }}"
-    skip_upload: "{{ if .Env.SCOOP_BUCKET_GITHUB_TOKEN }}false{{ else }}true{{ end }}"
+      token: '{{ envOrDefault "SCOOP_BUCKET_GITHUB_TOKEN" "" }}'
+    skip_upload: '{{ if isEnvSet "SCOOP_BUCKET_GITHUB_TOKEN" }}false{{ else }}true{{ end }}'
+    homepage: "https://github.com/farhad-abtahi/agentcote"
+    description: "CLI for AgentCote, a self-hosted monitor-only coding-agent hub"
+    license: "Apache-2.0"
+
+# Linux native packages (.deb, .rpm, .apk).
+nfpms:
+  - id: cote-pkg
+    package_name: cote
+    ids:
+      - cote
+    formats:
+      - deb
+      - rpm
+      - apk
+    bindir: /usr/bin
+    vendor: AgentCote
+    maintainer: "The AgentCote Authors <https://github.com/farhad-abtahi/agentcote>"
     homepage: "https://github.com/farhad-abtahi/agentcote"
     description: "CLI for AgentCote, a self-hosted monitor-only coding-agent hub"
     license: "Apache-2.0"

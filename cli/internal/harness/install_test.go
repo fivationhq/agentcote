@@ -42,3 +42,28 @@ func TestHarnessInstallAntigravityAndCodex(t *testing.T) {
 		t.Fatal("expected IsInstalled(codex) == true after Install")
 	}
 }
+
+func TestClaudeCodeNotInstalledWhenOnlyAgentSkillExists(t *testing.T) {
+	tmp := t.TempDir()
+	skillsDir := filepath.Join(tmp, "skills")
+	pluginsFile := filepath.Join(tmp, "installed_plugins.json")
+	t.Setenv("COTE_SKILLS_DIR", skillsDir)
+	t.Setenv("COTE_CLAUDE_PLUGINS_FILE", pluginsFile)
+
+	if err := Install("antigravity"); err != nil {
+		t.Fatalf("Install(antigravity) failed: %v", err)
+	}
+	if !IsInstalled("antigravity") {
+		t.Fatal("expected IsInstalled(antigravity) == true")
+	}
+	if IsInstalled("claude-code") {
+		t.Fatal("expected IsInstalled(claude-code) == false when only antigravity skill is installed")
+	}
+
+	if err := os.WriteFile(pluginsFile, []byte(`{"plugins":{"agentcote@agentcote-local":{"version":"1.0.0"}}}`), 0600); err != nil {
+		t.Fatalf("write plugins file: %v", err)
+	}
+	if !IsInstalled("claude-code") {
+		t.Fatal("expected IsInstalled(claude-code) == true when plugins file lists agentcote")
+	}
+}
