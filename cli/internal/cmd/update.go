@@ -21,6 +21,7 @@ import (
 
 	"agentcote/cli/internal/config"
 	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/debuglog"
 	"agentcote/cli/internal/harness"
 )
 
@@ -35,20 +36,38 @@ type updateCheckCache struct {
 	LatestVersion string    `json:"latest_version"`
 }
 
-// RunUpdate implements `cote update [--check] [--version vX.Y.Z] [--auto on|off|status] [--release-base URL] [--target PATH] [--yes]`.
+// UpdateResult is the structured JSON output for `cote update --json`.
+type UpdateResult struct {
+	Action          string   `json:"action"`
+	CurrentVersion  string   `json:"current_version,omitempty"`
+	LatestVersion   string   `json:"latest_version,omitempty"`
+	UpdateAvailable bool     `json:"update_available"`
+	Updated         bool     `json:"updated"`
+	Forced          bool     `json:"forced,omitempty"`
+	Source          string   `json:"source,omitempty"`
+	Target          string   `json:"target,omitempty"`
+	RefreshedHooks  []string `json:"refreshed_hooks,omitempty"`
+	Error           string   `json:"error,omitempty"`
+	Hint            string   `json:"hint,omitempty"`
+}
+
+// RunUpdate implements `cote update [--check] [--version vX.Y.Z] [--force] [--refresh-hooks] [--auto on|off|status] [--release-base URL] [--target PATH] [--yes] [--json]`.
 func RunUpdate(args []string, currentVersion string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	checkOnly := fs.Bool("check", false, "check whether a newer version is available without installing")
 	versionFlag := fs.String("version", "", "install a specific release tag (e.g. v1.1.0)")
-	autoFlag := fs.String("auto", "", "configure automatic updates on `cote doctor` (on, off, status)")
+	forceFlag := fs.Bool("force", false, "reinstall even if already on the target version")
+	refreshHooks := fs.Bool("refresh-hooks", false, "refresh installed harness skills/hooks without downloading a binary")
+	autoFlag := fs.String("auto", "", "configure automatic update notices on `cote doctor` (on, off, status)")
 	releaseBase := fs.String("release-base", "", "override release base URL (for mirrors or testing)")
 	targetFlag := fs.String("target", "", "override binary destination path (for testing)")
+	jsonOut := fs.Bool("json", false, "output machine-readable JSON")
 	_ = fs.Bool("yes", false, "non-interactive confirmation")
 	setUsage(fs,
-		"cote update [--check] [--version <vX.Y.Z>] [--auto <on|off|status>] [--yes]",
+		"cote update [--check] [--version <vX.Y.Z>] [--force] [--refresh-hooks] [--auto <on|off|status>] [--release-base <url>] [--target <path>] [--yes] [--json]",
 		"Check for or install checksum-verified AgentCote CLI updates and refresh installed harness skills/hooks.",
-		"  cote update --check\n  cote update\n  cote update --auto on\n  cote update --version v1.1.0",
+		"  cote update --check\n  cote update --check --json\n  cote update\n  cote update --force --version v1.1.0\n  cote update --refresh-hooks\n  cote update --auto on",
 	)
 
 	if done, code := parseFlags(fs, args); done {
@@ -56,7 +75,29 @@ func RunUpdate(args []string, currentVersion string, stdout, stderr io.Writer) i
 	}
 
 	if autoVal := strings.ToLower(strings.TrimSpace(*autoFlag)); autoVal != "" {
-		return runUpdateAuto(autoVal, stdout, stderr)
+		return runUpdateAuto(autoVal, *jsonOut, stdout, stderr)
+	}
+
+	if *refreshHooks {
+		refreshed := harness.RefreshInstalled()
+		if refreshed == nil {
+			refreshed = []string{}
+		}
+		debuglog.Logf("update", "refresh-hooks completed refreshed=%v", refreshed)
+		if *jsonOut {
+			writeUpdateJSON(stdout, UpdateResult{
+				Action:         "refresh_hooks",
+				CurrentVersion: currentVersion,
+				RefreshedHooks: refreshed,
+			})
+			return 0
+		}
+		if len(refreshed) == 0 {
+			fmt.Fprintln(stdout, "No installed harness integrations found to refresh.")
+		} else {
+			fmt.Fprintf(stdout, "✓ Refreshed installed harness integrations: %s\n", strings.Join(refreshed, ", "))
+		}
+		return 0
 	}
 
 	targetPath := strings.TrimSpace(*targetFlag)
@@ -70,7 +111,16 @@ func RunUpdate(args []string, currentVersion string, stdout, stderr io.Writer) i
 			exe = resolved
 		}
 		targetPath = exe
-		if !*checkOnly && strings.TrimSpace(*releaseBase) == "" && isHomebrewPath(targetPath) {
+		if !*checkOnly && !*forceFlag && strings.TrimSpace(*releaseBase) == "" && isHomebrewPath(targetPath) {
+			if *jsonOut {
+				writeUpdateJSON(stdout, UpdateResult{
+					Action:         "homebrew",
+					CurrentVersion: currentVersion,
+					Target:         targetPath,
+					Hint:           "brew upgrade fivationhq/tap/cote",
+				})
+				return 0
+			}
 			fmt.Fprintln(stdout, "cote is managed by Homebrew. Update with:")
 			fmt.Fprintln(stdout, "  brew upgrade fivationhq/tap/cote")
 			return 0
@@ -83,22 +133,48 @@ func RunUpdate(args []string, currentVersion string, stdout, stderr io.Writer) i
 	}
 
 	wantVersion := strings.TrimSpace(*versionFlag)
+	source := "flag"
 	if wantVersion == "" {
-		apiURL := strings.TrimSpace(os.Getenv("COTE_UPDATE_URL"))
-		if apiURL == "" && baseURL != "" {
-			apiURL = baseURL + "/latest.json"
-		}
-		tag, err := coteclient.LatestReleaseTag(apiURL, 5*time.Second)
+		tag, src, err := resolveLatestVersion(baseURL)
 		if err != nil {
+			hint := friendlyUpdateErrorHint(err)
+			debuglog.Logf("update", "latest version check failed source=%s err=%v", src, err)
+			if *jsonOut {
+				writeUpdateJSON(stdout, UpdateResult{
+					Action:         "check",
+					CurrentVersion: currentVersion,
+					Source:         src,
+					Error:          err.Error(),
+					Hint:           hint,
+				})
+				return 1
+			}
 			fmt.Fprintf(stderr, "error: check latest release: %v\n", err)
+			if hint != "" {
+				fmt.Fprintf(stderr, "Hint: %s\n", hint)
+			}
 			return 1
 		}
 		wantVersion = tag
+		source = src
 		_ = saveUpdateCheckCache(wantVersion)
 	}
 
 	newer := isNewerVersion(currentVersion, wantVersion)
+	debuglog.Logf("update", "version check current=%s latest=%s newer=%v source=%s check_only=%v force=%v", currentVersion, wantVersion, newer, source, *checkOnly, *forceFlag)
+
 	if *checkOnly {
+		if *jsonOut {
+			writeUpdateJSON(stdout, UpdateResult{
+				Action:          "check",
+				CurrentVersion:  currentVersion,
+				LatestVersion:   wantVersion,
+				UpdateAvailable: newer,
+				Updated:         false,
+				Source:          source,
+			})
+			return 0
+		}
 		if newer {
 			fmt.Fprintf(stdout, "Update available: %s -> %s (run `cote update`)\n", currentVersion, wantVersion)
 		} else {
@@ -107,24 +183,129 @@ func RunUpdate(args []string, currentVersion string, stdout, stderr io.Writer) i
 		return 0
 	}
 
-	if !newer && strings.TrimSpace(*versionFlag) == "" {
-		fmt.Fprintf(stdout, "cote is already up to date (%s).\n", currentVersion)
+	if !newer && !*forceFlag && strings.TrimSpace(*versionFlag) == "" {
+		if *jsonOut {
+			writeUpdateJSON(stdout, UpdateResult{
+				Action:          "update",
+				CurrentVersion:  currentVersion,
+				LatestVersion:   wantVersion,
+				UpdateAvailable: false,
+				Updated:         false,
+				Source:          source,
+				Target:          targetPath,
+			})
+			return 0
+		}
+		fmt.Fprintf(stdout, "cote is already up to date (%s). Pass --force to reinstall.\n", currentVersion)
 		return 0
 	}
 
 	if err := downloadAndInstallBinary(wantVersion, baseURL, targetPath); err != nil {
+		hint := friendlyUpdateErrorHint(err)
+		debuglog.Logf("update", "install failed version=%s err=%v", wantVersion, err)
+		if *jsonOut {
+			writeUpdateJSON(stdout, UpdateResult{
+				Action:          "update",
+				CurrentVersion:  currentVersion,
+				LatestVersion:   wantVersion,
+				UpdateAvailable: newer,
+				Updated:         false,
+				Forced:          *forceFlag,
+				Source:          source,
+				Target:          targetPath,
+				Error:           err.Error(),
+				Hint:            hint,
+			})
+			return 1
+		}
 		fmt.Fprintf(stderr, "error: update failed: %v\n", err)
+		if hint != "" {
+			fmt.Fprintf(stderr, "Hint: %s\n", hint)
+		}
 		return 1
 	}
 
+	refreshed := harness.RefreshInstalled()
+	debuglog.Logf("update", "updated binary to %s target=%s refreshed=%v", wantVersion, targetPath, refreshed)
+
+	if *jsonOut {
+		writeUpdateJSON(stdout, UpdateResult{
+			Action:          "update",
+			CurrentVersion:  currentVersion,
+			LatestVersion:   wantVersion,
+			UpdateAvailable: newer,
+			Updated:         true,
+			Forced:          *forceFlag,
+			Source:          source,
+			Target:          targetPath,
+			RefreshedHooks:  refreshed,
+		})
+		return 0
+	}
+
 	fmt.Fprintf(stdout, "✓ Updated cote to %s (%s)\n", wantVersion, targetPath)
-	if refreshed := harness.RefreshInstalled(); len(refreshed) > 0 {
+	if len(refreshed) > 0 {
 		fmt.Fprintf(stdout, "✓ Refreshed installed harness integrations: %s\n", strings.Join(refreshed, ", "))
 	}
 	return 0
 }
 
-func runUpdateAuto(mode string, stdout, stderr io.Writer) int {
+func resolveLatestVersion(releaseBase string) (tag string, source string, err error) {
+	if apiURL := strings.TrimSpace(os.Getenv("COTE_UPDATE_URL")); apiURL != "" {
+		t, err := coteclient.LatestReleaseTag(apiURL, 5*time.Second)
+		return t, "env", err
+	}
+	if releaseBase != "" {
+		t, err := coteclient.LatestReleaseTag(releaseBase+"/latest.json", 5*time.Second)
+		return t, "release-base", err
+	}
+
+	// Prefer configured hub's /api/cote/version if a profile or headless hub is configured.
+	hubURL := configuredHubURLForUpdate()
+	if hubURL != "" {
+		verURL := strings.TrimRight(hubURL, "/") + "/api/cote/version"
+		if t, hubErr := coteclient.LatestReleaseTag(verURL, 3*time.Second); hubErr == nil && t != "" {
+			debuglog.Logf("update", "resolved latest version %s from hub %s", t, verURL)
+			return t, "hub", nil
+		} else {
+			debuglog.Logf("update", "hub version check skipped/fallback (%s): %v", verURL, hubErr)
+		}
+	}
+
+	t, err := coteclient.LatestReleaseTag("", 5*time.Second)
+	return t, "github", err
+}
+
+func configuredHubURLForUpdate() string {
+	if hl := ResolveHeadless(); hl.Active && strings.TrimSpace(hl.HubURL) != "" {
+		return strings.TrimSpace(hl.HubURL)
+	}
+	cfg, err := config.Load()
+	if err != nil || cfg == nil {
+		return ""
+	}
+	p, err := cfg.Active("")
+	if err != nil || p == nil {
+		return ""
+	}
+	return strings.TrimSpace(p.HubURL)
+}
+
+func friendlyUpdateErrorHint(err error) string {
+	var httpErr *coteclient.HTTPStatusError
+	if errors.As(err, &httpErr) && httpErr.StatusCode == 404 {
+		return "No public GitHub release was found (the repository may be private or no release tag has been published yet). You can pass --version <vX.Y.Z>, point to a mirror with --release-base <url>, export GITHUB_TOKEN (for private GitHub repos), or build locally from source with `go build ./cmd/cote`."
+	}
+	return ""
+}
+
+func writeUpdateJSON(w io.Writer, res UpdateResult) {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(res)
+}
+
+func runUpdateAuto(mode string, jsonOut bool, stdout, stderr io.Writer) int {
 	cfg, err := config.Load()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -136,6 +317,12 @@ func runUpdateAuto(mode string, stdout, stderr io.Writer) int {
 	}
 	switch mode {
 	case "status":
+		if jsonOut {
+			enc := json.NewEncoder(stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(map[string]any{"auto_update": cfg.AutoUpdate})
+			return 0
+		}
 		state := "off"
 		if cfg.AutoUpdate {
 			state = "on"
@@ -148,13 +335,25 @@ func runUpdateAuto(mode string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "error: save config: %v\n", err)
 			return 1
 		}
-		fmt.Fprintln(stdout, "✓ Auto-update enabled (checked once every 24h during `cote doctor`).")
+		if jsonOut {
+			enc := json.NewEncoder(stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(map[string]any{"auto_update": true})
+			return 0
+		}
+		fmt.Fprintln(stdout, "✓ Auto-update enabled (checked once every 24h during `cote doctor`; pass `cote doctor --apply-update` or `cote update` to install).")
 		return 0
 	case "off", "false", "0":
 		cfg.AutoUpdate = false
 		if err := cfg.Save(); err != nil {
 			fmt.Fprintf(stderr, "error: save config: %v\n", err)
 			return 1
+		}
+		if jsonOut {
+			enc := json.NewEncoder(stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(map[string]any{"auto_update": false})
+			return 0
 		}
 		fmt.Fprintln(stdout, "✓ Auto-update disabled.")
 		return 0

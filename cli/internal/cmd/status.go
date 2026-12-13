@@ -12,6 +12,7 @@ import (
 	"agentcote/cli/internal/claudecode"
 	"agentcote/cli/internal/config"
 	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/debuglog"
 	"agentcote/cli/internal/projectkey"
 	"agentcote/cli/internal/rules"
 	"agentcote/cli/internal/secrets"
@@ -60,7 +61,7 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if hl := ResolveHeadless(); hl.Active {
-		client := coteclient.New(hl.HubURL, 5*time.Second)
+		client := newCoteClient(hl.HubURL, 5*time.Second, hl.ModeCap)
 		ev := coteclient.Event{
 			HarnessSessionID: sessionID,
 			ProjectKey:       key,
@@ -68,10 +69,12 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 			Payload:          map[string]any{"text": text},
 		}
 		if err := client.Event(hl.Token, ev); err != nil {
+			debuglog.Logf("status", "headless send failed: %v", err)
 			fmt.Fprintf(stderr, "error: send status: %v\n", err)
 			return 1
 		}
 		_ = claudecode.TouchLastStatus(sessionID, time.Now())
+		debuglog.Logf("status", "headless ok project=%s", key)
 		fmt.Fprintln(stdout, "✓ Status updated.")
 		return 0
 	}
@@ -81,8 +84,9 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: load rules: %v\n", err)
 		return 1
 	}
-	workspace, ok := rules.Resolve(ruleList, cwd, remote)
-	if !ok {
+	workspace, ruleStatus, ruleMode := rules.ResolveMatch(ruleList, cwd, remote)
+	if ruleStatus != rules.StatusMatched {
+		debuglog.Logf("status", "no workspace matched cwd=%s status=%s", cwd, ruleStatus)
 		fmt.Fprintln(stderr, "error: no workspace matched current directory")
 		return 1
 	}
@@ -98,6 +102,7 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	effMode := rules.EffectiveMode(ruleMode, profile.ModeCap)
 	h := resolveHarness(profile, *harnessFlag, workspace)
 	node, ok := profile.FindNode(h, workspace)
 	if !ok {
@@ -111,9 +116,10 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	client := coteclient.New(profile.HubURL, 2*time.Second)
+	client := newCoteClient(profile.HubURL, 2*time.Second, effMode)
 	token, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
 	if err != nil {
+		debuglog.Logf("status", "auth failed node=%s err=%v", node.NodeID, err)
 		fmt.Fprintf(stderr, "error: authenticate node: %v\n", err)
 		return 1
 	}
@@ -133,9 +139,11 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if err != nil {
+		debuglog.Logf("status", "emit failed workspace=%s harness=%s err=%v", workspace, h, err)
 		fmt.Fprintf(stderr, "error: emit status: %v\n", err)
 		return 1
 	}
+	debuglog.Logf("status", "ok workspace=%s harness=%s mode=%s project=%s", workspace, h, effMode, key)
 
 	if err := claudecode.TouchLastStatus(sessionID, time.Now()); err != nil {
 		fmt.Fprintf(stderr, "warning: update last-status: %v\n", err)

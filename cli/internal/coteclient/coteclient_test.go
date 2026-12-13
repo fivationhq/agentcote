@@ -167,3 +167,53 @@ func TestOnlyCoteclientImportsNetHTTP(t *testing.T) {
 		t.Fatalf("walk cli root: %v", err)
 	}
 }
+
+func TestTelemetryHeadersAndGitHubTokenHostGuard(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("COTE_ANTIGRAVITY_HOOKS_FILE", filepath.Join(t.TempDir(), "hooks.json"))
+	t.Setenv("GITHUB_TOKEN", "ghp_super_secret_should_not_leak")
+
+	var gotMode, gotVer, gotAuthOnUpdate string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/cote/me":
+			gotMode = r.Header.Get("X-Cote-Mode")
+			gotVer = r.Header.Get("X-Cote-Version")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"node_id":"n1","workspace":"w1"}`))
+		case "/latest.json":
+			gotAuthOnUpdate = r.Header.Get("Authorization")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"tag_name":"v1.2.3"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	c := New(srv.URL, 2*time.Second).WithTelemetry("control", "v1.2.3")
+	if _, _, err := c.Me("tok"); err != nil {
+		t.Fatalf("Me failed: %v", err)
+	}
+	if gotMode != "control" || gotVer != "v1.2.3" {
+		t.Fatalf("expected X-Cote-Mode=control and X-Cote-Version=v1.2.3, got mode=%q ver=%q", gotMode, gotVer)
+	}
+
+	// Non-GitHub host MUST NEVER receive GITHUB_TOKEN
+	tag, err := LatestReleaseTag(srv.URL+"/latest.json", 2*time.Second)
+	if err != nil || tag != "v1.2.3" {
+		t.Fatalf("LatestReleaseTag failed: tag=%q err=%v", tag, err)
+	}
+	if gotAuthOnUpdate != "" {
+		t.Fatalf("GITHUB_TOKEN leaked to non-GitHub host! Authorization=%q", gotAuthOnUpdate)
+	}
+
+	// Verify host guard helper directly
+	if !isGitHubHost("api.github.com") || !isGitHubHost("github.com") {
+		t.Fatalf("expected api.github.com and github.com to be allowed")
+	}
+	if isGitHubHost("evil.github.com.example.com") || isGitHubHost("127.0.0.1") {
+		t.Fatalf("expected non-GitHub hosts to be rejected")
+	}
+}

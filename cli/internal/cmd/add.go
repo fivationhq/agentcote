@@ -15,6 +15,7 @@ import (
 
 	"agentcote/cli/internal/config"
 	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/debuglog"
 	"agentcote/cli/internal/projectkey"
 	"agentcote/cli/internal/rules"
 	"agentcote/cli/internal/secrets"
@@ -70,7 +71,7 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 	remote := projectkey.Remote(cwd)
 
 	if hl := ResolveHeadless(); hl.Active {
-		client := coteclient.New(hl.HubURL, 5*time.Second)
+		client := newCoteClient(hl.HubURL, 5*time.Second, hl.ModeCap)
 		proj := coteclient.Project{
 			Key:    key,
 			Title:  t,
@@ -78,6 +79,7 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 			Status: strings.TrimSpace(*status),
 		}
 		if _, err := client.UpsertProject(hl.Token, proj); err != nil {
+			debuglog.Logf("add", "headless upsert failed: %v", err)
 			fmt.Fprintf(stderr, "error: upsert project: %v\n", err)
 			return 1
 		}
@@ -85,6 +87,7 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 		if wsLabel == "" {
 			wsLabel = "headless (" + hl.AuthMode + ")"
 		}
+		debuglog.Logf("add", "headless ok project=%s workspace=%s", key, wsLabel)
 		fmt.Fprintf(stdout, "✓ Project %q → workspace %s\n", t, wsLabel)
 		return 0
 	}
@@ -106,7 +109,7 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 		fmt.Fprintf(stderr, "error: load rules: %v\n", err)
 		return 1
 	}
-	resolvedWS, ruleStatus := rules.ResolveDetailed(ruleList, cwd, remote)
+	resolvedWS, ruleStatus, ruleMode := rules.ResolveMatch(ruleList, cwd, remote)
 
 	workspace := strings.TrimSpace(*workspaceFlag)
 	ok := workspace != ""
@@ -181,9 +184,11 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 		return 1
 	}
 
-	client := coteclient.New(profile.HubURL, 2*time.Second)
+	effMode := rules.EffectiveMode(ruleMode, profile.ModeCap)
+	client := newCoteClient(profile.HubURL, 2*time.Second, effMode)
 	token, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
 	if err != nil {
+		debuglog.Logf("add", "auth failed node=%s err=%v", node.NodeID, err)
 		fmt.Fprintf(stderr, "error: authenticate node: %v\n", err)
 		return 1
 	}
@@ -203,9 +208,11 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 		}
 	}
 	if err != nil {
+		debuglog.Logf("add", "upsert failed workspace=%s harness=%s err=%v", workspace, h, err)
 		fmt.Fprintf(stderr, "error: upsert project: %v\n", err)
 		return 1
 	}
+	debuglog.Logf("add", "ok project=%s workspace=%s harness=%s mode=%s", key, node.WorkspaceName, h, effMode)
 
 	fmt.Fprintf(stdout, "✓ Project %q → workspace %s\n", t, node.WorkspaceName)
 	if ruleStatus == rules.StatusIgnore || isEmitDisabled() {

@@ -20,6 +20,7 @@ import (
 
 	"agentcote/cli/internal/config"
 	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/debuglog"
 	"agentcote/cli/internal/projectkey"
 	"agentcote/cli/internal/rules"
 	"agentcote/cli/internal/secrets"
@@ -62,6 +63,7 @@ func RunListen(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	if *stopHookFlag && isEmitDisabled() {
+		debuglog.Logf("listen", "skipped: disabled via env or .cote-disable")
 		return 0
 	}
 
@@ -86,12 +88,33 @@ func RunListen(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		modeCap = profile.ModeCap
 	}
 
+	cwd, err := os.Getwd()
+	if err != nil {
+		return listenError(*stopHookFlag, stderr, "getwd: %v", err)
+	}
+
+	var matchedWS string
+	var matchedStatus string
+	var ruleMode string
+	if !hl.Active {
+		remote := projectkey.Remote(cwd)
+		if ruleList, rErr := rules.LoadDefault(); rErr == nil {
+			matchedWS, matchedStatus, ruleMode = rules.ResolveMatch(ruleList, cwd, remote)
+		}
+	}
+	effMode := rules.EffectiveMode(ruleMode, modeCap)
+
 	// CRITICAL monitor-mode guardrail: zero HTTP calls, instant exit 0 in stop hook.
-	if modeCap != config.ModeControl {
+	if effMode != config.ModeControl {
+		debuglog.Logf("listen", "skipped: effective mode is %s (profile=%s rule=%s)", effMode, modeCap, ruleMode)
 		if *stopHookFlag {
 			return 0
 		}
-		fmt.Fprintln(stderr, `error: local mode is "monitor". Run "cote mode set control" to opt in before using cote listen.`)
+		if ruleMode == config.ModeMonitor {
+			fmt.Fprintln(stderr, `error: effective mode for this directory is "monitor" (overridden in rules.yaml).`)
+		} else {
+			fmt.Fprintln(stderr, `error: local mode is "monitor". Run "cote mode set control" to opt in before using cote listen.`)
+		}
 		return 1
 	}
 
@@ -106,10 +129,6 @@ func RunListen(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 
-	cwd, err := os.Getwd()
-	if err != nil {
-		return listenError(*stopHookFlag, stderr, "getwd: %v", err)
-	}
 	key, err := projectkey.Key(cwd)
 	if err != nil {
 		return listenError(*stopHookFlag, stderr, "project key: %v", err)
@@ -126,20 +145,25 @@ func RunListen(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var sseToken string
 
 	if hl.Active {
-		client = coteclient.New(hl.HubURL, 2*time.Second)
+		client = newCoteClient(hl.HubURL, 2*time.Second, effMode)
 		sseToken = hl.Token
 		leaseFn = func() ([]coteclient.LeasedMessage, error) {
 			return leaseAndAckWithToken(client, hl.Token, sessionID, key)
 		}
+		debuglog.Logf("listen", "starting headless mode=%s project=%s", effMode, key)
 	} else {
-		remote := projectkey.Remote(cwd)
-		ruleList, err := rules.LoadDefault()
-		if err != nil {
-			return listenError(*stopHookFlag, stderr, "load rules: %v", err)
-		}
-		workspace, ok := rules.Resolve(ruleList, cwd, remote)
-		if !ok {
-			return listenError(*stopHookFlag, stderr, "no workspace matched current directory")
+		workspace := matchedWS
+		if matchedStatus != rules.StatusMatched {
+			remote := projectkey.Remote(cwd)
+			ruleList, err := rules.LoadDefault()
+			if err != nil {
+				return listenError(*stopHookFlag, stderr, "load rules: %v", err)
+			}
+			var ok bool
+			workspace, ok = rules.Resolve(ruleList, cwd, remote)
+			if !ok {
+				return listenError(*stopHookFlag, stderr, "no workspace matched current directory")
+			}
 		}
 
 		h := resolveHarness(profile, *harnessFlag, workspace)
@@ -152,7 +176,7 @@ func RunListen(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return listenError(*stopHookFlag, stderr, "load secret: %v", err)
 		}
 
-		client = coteclient.New(profile.HubURL, 2*time.Second)
+		client = newCoteClient(profile.HubURL, 2*time.Second, effMode)
 		leaseFn = func() ([]coteclient.LeasedMessage, error) {
 			return leaseAndAckInbox(client, node, pw, sessionID, key, time.Now())
 		}
@@ -161,6 +185,7 @@ func RunListen(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return listenError(*stopHookFlag, stderr, "auth node: %v", err)
 		}
 		sseToken = tok
+		debuglog.Logf("listen", "starting workspace=%s harness=%s mode=%s project=%s", workspace, h, effMode, key)
 	}
 
 	// Ensure at most one background listener runs per (projectKey, sessionID).

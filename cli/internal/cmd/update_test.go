@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"agentcote/cli/internal/antigravity"
+	"agentcote/cli/internal/config"
 )
 
 func buildTestReleaseArchive(t *testing.T, archiveName, binName string, content []byte) []byte {
@@ -124,5 +128,105 @@ func TestUpdateChecksumVerifiedTamperRejectedAndAutoToggle(t *testing.T) {
 	out.Reset()
 	if code := RunUpdate([]string{"--auto", "off"}, "1.0.0", &out, &errBuf); code != 0 {
 		t.Fatalf("--auto off failed: %s", errBuf.String())
+	}
+}
+
+func TestUpdateHubVersionForceJSONRefreshHooksAnd404Hint(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("COTE_SKILLS_DIR", t.TempDir())
+	t.Setenv("COTE_ANTIGRAVITY_HOOKS_FILE", filepath.Join(t.TempDir(), "hooks.json"))
+	t.Setenv("COTE_CLAUDE_PLUGINS_FILE", filepath.Join(t.TempDir(), "installed_plugins.json"))
+	t.Setenv("COTE_UPDATE_URL", "")
+	t.Setenv("COTE_RELEASE_BASE", "")
+
+	archiveName, binName := archiveNameForPlatform()
+	goodBin := []byte("#!/bin/sh\necho v2.0.0\n")
+	goodArchive := buildTestReleaseArchive(t, archiveName, binName, goodBin)
+	goodSum := sha256.Sum256(goodArchive)
+	goodHash := hex.EncodeToString(goodSum[:])
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/cote/version":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"server_version":"1.0.0","latest_cli_version":"v2.0.0"}`))
+		case "/latest.json":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"tag_name":"v2.0.0"}`))
+		case "/v2.0.0/SHA256SUMS":
+			_, _ = fmt.Fprintf(w, "%s  %s\n", goodHash, archiveName)
+		case "/v2.0.0/" + archiveName:
+			_, _ = w.Write(goodArchive)
+		case "/missing/latest.json":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	// Configure profile pointing to our test hub
+	cfg := &config.Config{
+		Default:    "default",
+		AutoUpdate: true,
+		Profiles: map[string]config.Profile{
+			"default": {HubURL: srv.URL, ModeCap: config.ModeMonitor},
+		},
+	}
+	if err := cfg.Save(); err != nil {
+		t.Fatalf("save config: %v", err)
+	}
+
+	targetBin := filepath.Join(t.TempDir(), "cote")
+	_ = os.WriteFile(targetBin, []byte("old"), 0755)
+
+	// 1. Hub /api/cote/version preferred over GitHub + --check --json
+	var out, errBuf bytes.Buffer
+	if code := RunUpdate([]string{"--check", "--json", "--target", targetBin}, "v1.0.0", &out, &errBuf); code != 0 {
+		t.Fatalf("--check --json failed: code=%d err=%s", code, errBuf.String())
+	}
+	var res UpdateResult
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+		t.Fatalf("decode json: %v (raw=%s)", err, out.String())
+	}
+	if !res.UpdateAvailable || res.LatestVersion != "v2.0.0" || res.Source != "hub" {
+		t.Fatalf("expected hub v2.0.0 update available, got %+v", res)
+	}
+
+	// 2. --force reinstalls even when currentVersion == latestVersion
+	out.Reset()
+	errBuf.Reset()
+	if code := RunUpdate([]string{"--force", "--json", "--release-base", srv.URL, "--target", targetBin, "--yes"}, "v2.0.0", &out, &errBuf); code != 0 {
+		t.Fatalf("--force failed: code=%d out=%s err=%s", code, out.String(), errBuf.String())
+	}
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil || !res.Updated || !res.Forced {
+		t.Fatalf("expected forced update result, got %+v err=%v", res, err)
+	}
+	if got, _ := os.ReadFile(targetBin); !bytes.Equal(got, goodBin) {
+		t.Fatalf("expected forced binary write, got %q", string(got))
+	}
+
+	// 3. --refresh-hooks refreshes installed Antigravity hooks without downloading binary
+	if err := antigravity.Install(); err != nil {
+		t.Fatalf("seed antigravity: %v", err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := RunUpdate([]string{"--refresh-hooks", "--json"}, "v2.0.0", &out, &errBuf); code != 0 {
+		t.Fatalf("--refresh-hooks failed: code=%d err=%s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), `"antigravity"`) {
+		t.Fatalf("expected antigravity in refreshed_hooks, got %s", out.String())
+	}
+
+	// 4. HTTP 404 yields friendly hint mentioning --version, --release-base, GITHUB_TOKEN
+	out.Reset()
+	errBuf.Reset()
+	if code := RunUpdate([]string{"--check", "--release-base", srv.URL + "/missing", "--target", targetBin}, "v1.0.0", &out, &errBuf); code == 0 {
+		t.Fatalf("expected non-zero exit on 404")
+	}
+	if !strings.Contains(errBuf.String(), "--version") || !strings.Contains(errBuf.String(), "GITHUB_TOKEN") {
+		t.Fatalf("expected friendly 404 hint, got %q", errBuf.String())
 	}
 }

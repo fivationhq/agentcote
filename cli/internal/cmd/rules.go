@@ -88,10 +88,11 @@ func runRulesAdd(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	match := fs.String("match", "", "glob pattern for path or git remote")
 	ws := fs.String("workspace", "", "workspace name (or ask, ignore)")
+	modeFlag := fs.String("mode", "", "optional per-rule mode override (monitor or control)")
 	setUsage(fs,
-		"cote rules add --match <glob> --workspace <name>",
-		"Add a workspace matching rule before any catch-all '*' rule (use --workspace ignore to silence a repo).",
-		"  cote rules add --match \"github.com/acme/*\" --workspace Acme\n  cote rules add --match \"github.com/acme/demo-old\" --workspace ignore",
+		"cote rules add --match <glob> --workspace <name> [--mode <monitor|control>]",
+		"Add a workspace matching rule before any catch-all '*' rule (use --workspace ignore to silence a repo, or --mode to override local mode).",
+		"  cote rules add --match \"github.com/acme/*\" --workspace Acme\n  cote rules add --match \"github.com/acme/sandbox\" --workspace Acme --mode control\n  cote rules add --match \"github.com/acme/demo-old\" --workspace ignore",
 	)
 
 	if done, code := parseFlags(fs, args); done {
@@ -103,6 +104,11 @@ func runRulesAdd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error: --match and --workspace are required")
 		return 2
 	}
+	mode := strings.ToLower(strings.TrimSpace(*modeFlag))
+	if mode != "" && mode != config.ModeMonitor && mode != config.ModeControl {
+		fmt.Fprintf(stderr, "error: invalid --mode %q (expected monitor or control)\n", *modeFlag)
+		return 2
+	}
 
 	path := filepath.Join(config.ConfigDir(), "rules.yaml")
 	existing, err := rules.Load(path)
@@ -111,7 +117,7 @@ func runRulesAdd(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	newRule := rules.Rule{Match: m, Workspace: w}
+	newRule := rules.Rule{Match: m, Workspace: w, Mode: mode}
 	if strings.EqualFold(w, "ignore") {
 		newRule.Workspace = "ignore"
 		filtered := make([]rules.Rule, 0, len(existing)+1)
@@ -147,7 +153,11 @@ func runRulesAdd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: write %s: %v\n", path, err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "Added rule: %q -> %s\n", m, newRule.Workspace)
+	if newRule.Mode != "" {
+		fmt.Fprintf(stdout, "Added rule: %q -> %s (mode: %s)\n", m, newRule.Workspace, newRule.Mode)
+	} else {
+		fmt.Fprintf(stdout, "Added rule: %q -> %s\n", m, newRule.Workspace)
+	}
 	return 0
 }
 
@@ -198,7 +208,11 @@ func runRulesList(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	for i, r := range list {
-		fmt.Fprintf(stdout, "%d. %s -> %s\n", i+1, r.Match, r.Workspace)
+		if r.Mode != "" {
+			fmt.Fprintf(stdout, "%d. %s -> %s [mode: %s]\n", i+1, r.Match, r.Workspace, r.Mode)
+		} else {
+			fmt.Fprintf(stdout, "%d. %s -> %s\n", i+1, r.Match, r.Workspace)
+		}
 	}
 	return 0
 }

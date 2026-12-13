@@ -5,9 +5,46 @@ import (
 	"flag"
 	"fmt"
 	"strings"
+	"time"
 
 	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/projectkey"
+	"agentcote/cli/internal/rules"
 )
+
+func newCoteClient(baseURL string, timeout time.Duration, mode string) *coteclient.Client {
+	return coteclient.New(baseURL, timeout).WithTelemetry(mode, CLIVersion)
+}
+
+func effectiveModeForDir(cwd, profileModeCap string) (effective, ruleMode string) {
+	if cwd != "" {
+		if ruleList, err := rules.LoadDefault(); err == nil && len(ruleList) > 0 {
+			remote := projectkey.Remote(cwd)
+			_, _, ruleMode = rules.ResolveMatch(ruleList, cwd, remote)
+		}
+	}
+	return rules.EffectiveMode(ruleMode, profileModeCap), ruleMode
+}
+
+func resolveProfileName(cfg *config.Config, profileFlag string) string {
+	name := strings.TrimSpace(profileFlag)
+	if name != "" {
+		return name
+	}
+	if cfg == nil {
+		return "default"
+	}
+	if cfg.Default != "" {
+		return cfg.Default
+	}
+	if len(cfg.Profiles) == 1 {
+		for k := range cfg.Profiles {
+			return k
+		}
+	}
+	return "default"
+}
 
 // resolveHarness returns flagVal if non-empty. Otherwise it inspects
 // profile.Nodes (filtered by workspace when non-empty, else across all nodes):

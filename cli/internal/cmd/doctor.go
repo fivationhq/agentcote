@@ -15,8 +15,9 @@ import (
 	"time"
 
 	"agentcote/cli/internal/config"
-	"agentcote/cli/internal/harness"
 	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/debuglog"
+	"agentcote/cli/internal/harness"
 	"agentcote/cli/internal/projectkey"
 	"agentcote/cli/internal/rules"
 	"agentcote/cli/internal/secrets"
@@ -37,28 +38,31 @@ type DoctorCheck struct {
 
 // DoctorReport is the structured output of `cote doctor --json`.
 type DoctorReport struct {
-	Ready      bool          `json:"ready"`
-	Harness    string        `json:"harness"`
-	Profile    string        `json:"profile,omitempty"`
-	HubURL     string        `json:"hub_url,omitempty"`
-	ModeCap    string        `json:"mode_cap,omitempty"`
-	ProjectKey string        `json:"project_key,omitempty"`
-	Workspace  string        `json:"workspace,omitempty"`
-	Checks     []DoctorCheck `json:"checks"`
+	Ready         bool          `json:"ready"`
+	Harness       string        `json:"harness"`
+	Profile       string        `json:"profile,omitempty"`
+	HubURL        string        `json:"hub_url,omitempty"`
+	ModeCap       string        `json:"mode_cap,omitempty"`
+	EffectiveMode string        `json:"effective_mode,omitempty"`
+	DebugMode     bool          `json:"debug_mode"`
+	ProjectKey    string        `json:"project_key,omitempty"`
+	Workspace     string        `json:"workspace,omitempty"`
+	Checks        []DoctorCheck `json:"checks"`
 }
 
-// RunDoctor implements `cote doctor [--harness claude-code|antigravity|codex] [--profile P] [--smoke] [--json]`.
+// RunDoctor implements `cote doctor [--harness claude-code|antigravity|codex] [--profile P] [--smoke] [--apply-update] [--json]`.
 func RunDoctor(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	harnessFlag := fs.String("harness", "", "harness name (auto-detected if only one is enrolled)")
 	profileFlag := fs.String("profile", "", "profile name")
 	smokeFlag := fs.Bool("smoke", false, "run a self-cleaning live round-trip smoke test")
+	applyUpdate := fs.Bool("apply-update", false, "install an available CLI update if one is detected")
 	jsonOut := fs.Bool("json", false, "output machine-readable JSON")
 	setUsage(fs,
-		"cote doctor [--harness <name>] [--profile <name>] [--smoke] [--json]",
+		"cote doctor [--harness <name>] [--profile <name>] [--smoke] [--apply-update] [--json]",
 		"Check local AgentCote configuration, server reachability, rules, node auth, harness skill, and optional live smoke test.",
-		"  cote doctor --harness claude-code\n  cote doctor --smoke --json",
+		"  cote doctor --harness claude-code\n  cote doctor --smoke --json\n  cote doctor --apply-update",
 	)
 
 	if done, code := parseFlags(fs, args); done {
@@ -66,8 +70,10 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 	}
 
 	report := DoctorReport{
-		Checks: make([]DoctorCheck, 0, 8),
+		DebugMode: debuglog.Enabled(),
+		Checks:    make([]DoctorCheck, 0, 8),
 	}
+	debuglog.Logf("doctor", "start harness_flag=%q profile=%q smoke=%v apply_update=%v", *harnessFlag, *profileFlag, *smokeFlag, *applyUpdate)
 
 	// Headless cloud/proxy fast-path: verify HubURL, /api/health, and /api/cote/me
 	// without requiring config.json, rules.yaml, or macOS Keychain.
@@ -75,6 +81,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 		report.Profile = "headless (" + hl.AuthMode + ")"
 		report.HubURL = hl.HubURL
 		report.ModeCap = hl.ModeCap
+		report.EffectiveMode = hl.ModeCap
 		report.Harness = strings.TrimSpace(*harnessFlag)
 		if report.Harness == "" {
 			report.Harness = "antigravity"
@@ -90,7 +97,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 			Required: true,
 			Detail:   fmt.Sprintf("%s (auth: %s)", hl.HubURL, hl.AuthMode),
 		})
-		hlClient := coteclient.New(hl.HubURL, 3*time.Second)
+		hlClient := newCoteClient(hl.HubURL, 3*time.Second, hl.ModeCap)
 		if err := hlClient.Health(); err != nil {
 			report.Checks = append(report.Checks, DoctorCheck{
 				ID:       "hub_reachable",
@@ -142,6 +149,9 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 			_ = enc.Encode(report)
 		} else {
 			fmt.Fprintf(stdout, "Mode: %s (headless: %s)\n", report.ModeCap, hl.AuthMode)
+			if report.DebugMode {
+				fmt.Fprintf(stdout, "Debug mode: enabled (%s)\n", debuglog.LogPath())
+			}
 			for _, c := range report.Checks {
 				mark := "✓"
 				if !c.OK {
@@ -200,6 +210,8 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 			report.Profile = pName
 			report.HubURL = p.HubURL
 			report.ModeCap = p.ModeCap
+			report.EffectiveMode = p.ModeCap
+			report.DebugMode = config.IsDebugEnabled(cfg)
 			report.Checks = append(report.Checks, DoctorCheck{
 				ID:       "hub_configured",
 				Label:    "Hub configured",
@@ -225,7 +237,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 			Fix:      "cote login --url https://cote.example.com",
 		})
 	} else {
-		client = coteclient.New(profile.HubURL, 2*time.Second)
+		client = newCoteClient(profile.HubURL, 2*time.Second, profile.ModeCap)
 		if err := client.Health(); err != nil {
 			report.Checks = append(report.Checks, DoctorCheck{
 				ID:       "hub_reachable",
@@ -406,7 +418,12 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 		key, _ := projectkey.Key(cwd)
 		remote := projectkey.Remote(cwd)
 		report.ProjectKey = key
-		ws, status := rules.ResolveDetailed(ruleList, cwd, remote)
+		ws, status, ruleMode := rules.ResolveMatch(ruleList, cwd, remote)
+		effMode := rules.EffectiveMode(ruleMode, report.ModeCap)
+		report.EffectiveMode = effMode
+		if client != nil {
+			client.SetTelemetry(effMode, CLIVersion)
+		}
 		if isEmitDisabled() {
 			report.Workspace = "ignore"
 			report.Checks = append(report.Checks, DoctorCheck{
@@ -427,12 +444,16 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 			})
 		} else if status == rules.StatusMatched {
 			report.Workspace = ws
+			detail := fmt.Sprintf("%s -> %s", key, ws)
+			if ruleMode != "" {
+				detail += fmt.Sprintf(" (mode override: %s)", ruleMode)
+			}
 			report.Checks = append(report.Checks, DoctorCheck{
 				ID:       "project_workspace",
 				Label:    "Current directory workspace",
 				OK:       true,
 				Required: false,
-				Detail:   fmt.Sprintf("%s -> %s", key, ws),
+				Detail:   detail,
 			})
 		} else {
 			report.Workspace = "ask"
@@ -449,15 +470,46 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 
 	// 8. optional live self-cleaning smoke test (--smoke)
 	if *smokeFlag {
-		smokeChk := runDoctorSmoke(client, profile, h, report.ProjectKey, report.Workspace)
+		smokeChk := runDoctorSmoke(client, profile, h, report.ProjectKey, report.Workspace, report.EffectiveMode)
 		report.Checks = append(report.Checks, smokeChk)
 	}
 
-	// 9. 24h cached CLI update check (non-blocking, informational unless auto_update is on)
+	// 9. 24h cached CLI update check (non-blocking, never auto-downloads unless --apply-update is passed)
 	if latest := CheckForUpdateCached(CLIVersion, report.HubURL); latest != "" {
-		if cfg != nil && cfg.AutoUpdate && !*jsonOut {
-			fmt.Fprintf(stdout, "Auto-updating cote (%s -> %s)…\n", CLIVersion, latest)
-			_ = RunUpdate([]string{"--version", latest, "--yes"}, CLIVersion, stdout, stderr)
+		if *applyUpdate {
+			debuglog.Logf("doctor", "applying update %s -> %s via --apply-update", CLIVersion, latest)
+			var uOut, uErr strings.Builder
+			uCode := RunUpdate([]string{"--version", latest, "--yes"}, CLIVersion, &uOut, &uErr)
+			if !*jsonOut && uOut.Len() > 0 {
+				_, _ = io.WriteString(stdout, uOut.String())
+			}
+			if uCode == 0 {
+				report.Checks = append(report.Checks, DoctorCheck{
+					ID:       "cli_update",
+					Label:    "CLI update applied",
+					OK:       true,
+					Required: false,
+					Detail:   fmt.Sprintf("%s -> %s", CLIVersion, latest),
+				})
+			} else {
+				report.Checks = append(report.Checks, DoctorCheck{
+					ID:       "cli_update",
+					Label:    "CLI update",
+					OK:       false,
+					Required: false,
+					Detail:   strings.TrimSpace(uErr.String()),
+					Fix:      "cote update",
+				})
+			}
+		} else if cfg != nil && cfg.AutoUpdate {
+			report.Checks = append(report.Checks, DoctorCheck{
+				ID:       "cli_update",
+				Label:    "CLI update available (auto-update enabled)",
+				OK:       false,
+				Required: false,
+				Detail:   fmt.Sprintf("%s -> %s", CLIVersion, latest),
+				Fix:      "cote doctor --apply-update (or cote update)",
+			})
 		} else {
 			report.Checks = append(report.Checks, DoctorCheck{
 				ID:       "cli_update",
@@ -478,6 +530,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	report.Ready = ready
+	debuglog.Logf("doctor", "done ready=%v harness=%s mode=%s effective_mode=%s workspace=%s", report.Ready, report.Harness, report.ModeCap, report.EffectiveMode, report.Workspace)
 
 	if *jsonOut {
 		enc := json.NewEncoder(stdout)
@@ -485,7 +538,14 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 		_ = enc.Encode(report)
 	} else {
 		if report.ModeCap != "" {
-			fmt.Fprintf(stdout, "Mode: %s (harness: %s)\n", report.ModeCap, report.Harness)
+			if report.EffectiveMode != "" && report.EffectiveMode != report.ModeCap {
+				fmt.Fprintf(stdout, "Mode: %s (effective: %s via rules.yaml, harness: %s)\n", report.ModeCap, report.EffectiveMode, report.Harness)
+			} else {
+				fmt.Fprintf(stdout, "Mode: %s (harness: %s)\n", report.ModeCap, report.Harness)
+			}
+		}
+		if report.DebugMode {
+			fmt.Fprintf(stdout, "Debug mode: enabled (%s)\n", debuglog.LogPath())
 		}
 		for _, c := range report.Checks {
 			mark := "✓"
@@ -518,7 +578,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 	return 1
 }
 
-func runDoctorSmoke(client *coteclient.Client, profile *config.Profile, harnessName, projKey, workspace string) DoctorCheck {
+func runDoctorSmoke(client *coteclient.Client, profile *config.Profile, harnessName, projKey, workspace, effectiveMode string) DoctorCheck {
 	chk := DoctorCheck{
 		ID:       "smoke_test",
 		Label:    "Live smoke test",
@@ -575,7 +635,7 @@ func runDoctorSmoke(client *coteclient.Client, profile *config.Profile, harnessN
 		chk.Detail = fmt.Sprintf("turn.end failed: %v", err)
 		return chk
 	}
-	if profile.ModeCap == config.ModeControl {
+	if effectiveMode == config.ModeControl {
 		if _, err := client.Lease(tok, smokeID, projKey, 1); err != nil {
 			_ = emitEvent("session.end", nil)
 			chk.Detail = fmt.Sprintf("control lease failed: %v", err)
@@ -588,7 +648,7 @@ func runDoctorSmoke(client *coteclient.Client, profile *config.Profile, harnessN
 	}
 
 	chk.OK = true
-	if profile.ModeCap == config.ModeControl {
+	if effectiveMode == config.ModeControl {
 		chk.Detail = fmt.Sprintf("session %s verified (events + control lease + cleanup)", smokeID)
 	} else {
 		chk.Detail = fmt.Sprintf("session %s verified (events + cleanup)", smokeID)

@@ -17,6 +17,7 @@ import (
 	"agentcote/cli/internal/claudecode"
 	"agentcote/cli/internal/config"
 	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/debuglog"
 	"agentcote/cli/internal/projectkey"
 	"agentcote/cli/internal/rules"
 	"agentcote/cli/internal/secrets"
@@ -118,6 +119,7 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 	}
 
 	if isEmitDisabled() {
+		debuglog.Logf("emit", "skipped: disabled via env or .cote-disable")
 		return 0
 	}
 
@@ -204,8 +206,10 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 
 	// Headless / cloud proxy or token mode: zero config/rules/Keychain required.
 	if hl := ResolveHeadless(); hl.Active {
-		client := coteclient.New(hl.HubURL, emitHTTPTimeout)
+		client := newCoteClient(hl.HubURL, emitHTTPTimeout, hl.ModeCap)
+		debuglog.Logf("emit", "headless event=%s harness=%s mode=%s project=%s", ev.Type, *harness, hl.ModeCap, ev.ProjectKey)
 		if err := client.Event(hl.Token, ev); err != nil {
+			debuglog.Logf("emit", "headless emit error: %v", err)
 			logEmitError("headless emit: %v", err)
 		}
 		return 0
@@ -218,8 +222,9 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 		logEmitError("load rules: %v", err)
 		return 0
 	}
-	workspace, ok := rules.Resolve(ruleList, cwd, remote)
-	if !ok {
+	workspace, ruleStatus, ruleMode := rules.ResolveMatch(ruleList, cwd, remote)
+	if ruleStatus != rules.StatusMatched {
+		debuglog.Logf("emit", "skipped: rules status=%s cwd=%s", ruleStatus, cwd)
 		logEmitError("not enrolled for workspace (rules returned no workspace for %s)", cwd)
 		return 0
 	}
@@ -235,12 +240,14 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 		return 0
 	}
 
+	effMode := rules.EffectiveMode(ruleMode, profile.ModeCap)
 	h := strings.TrimSpace(*harness)
 	if h == "" {
 		h = "claude-code"
 	}
 	node, ok := profile.FindNode(h, workspace)
 	if !ok {
+		debuglog.Logf("emit", "skipped: not enrolled workspace=%s harness=%s", workspace, h)
 		logEmitError("not enrolled for workspace %q (harness %q)", workspace, h)
 		return 0
 	}
@@ -251,9 +258,10 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 		return 0
 	}
 
-	client := coteclient.New(profile.HubURL, emitHTTPTimeout)
+	client := newCoteClient(profile.HubURL, emitHTTPTimeout, effMode)
 	token, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
 	if err != nil {
+		debuglog.Logf("emit", "auth failed node=%s err=%v", node.NodeID, err)
 		logEmitError("auth node %s: %v", node.NodeID, err)
 		return 0
 	}
@@ -267,7 +275,10 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 		}
 	}
 	if err != nil {
+		debuglog.Logf("emit", "failed event=%s harness=%s workspace=%s mode=%s err=%v", ev.Type, h, workspace, effMode, err)
 		logEmitError("emit event %s: %v", ev.Type, err)
+	} else {
+		debuglog.Logf("emit", "ok event=%s harness=%s workspace=%s mode=%s project=%s", ev.Type, h, workspace, effMode, ev.ProjectKey)
 	}
 	return 0
 }

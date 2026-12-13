@@ -14,6 +14,7 @@ import (
 	"agentcote/cli/internal/antigravity"
 	"agentcote/cli/internal/config"
 	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/debuglog"
 	"agentcote/cli/internal/projectkey"
 	"agentcote/cli/internal/rules"
 	"agentcote/cli/internal/secrets"
@@ -70,6 +71,7 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	if *stopHookFlag && isEmitDisabled() {
+		debuglog.Logf("inbox", "skipped: disabled via env or .cote-disable")
 		return emptyStopReturn()
 	}
 
@@ -104,15 +106,6 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		modeCap = profile.ModeCap
 	}
 
-	// CRITICAL monitor-mode guardrail: zero HTTP calls, zero/empty stdout in stop hook.
-	if modeCap != config.ModeControl {
-		if *stopHookFlag {
-			return emptyStopReturn()
-		}
-		fmt.Fprintln(stdout, `Local mode is "monitor" (read-only). Run "cote mode set control" to opt in.`)
-		return 0
-	}
-
 	sessionID := strings.TrimSpace(*sessionFlag)
 	hookCWD := ""
 	if *stopHookFlag && sessionID == "" {
@@ -120,6 +113,7 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if isAgyStop {
 			agyIn := antigravity.ParseInput(rawIn)
 			if agyIn.ContinuationActive || strings.EqualFold(strings.TrimSpace(agyIn.TerminationReason), "USER_CANCELED") {
+				debuglog.Logf("inbox", "skipped: antigravity continuation=%v reason=%s", agyIn.ContinuationActive, agyIn.TerminationReason)
 				return emptyStopReturn()
 			}
 			sessionID = strings.TrimSpace(agyIn.ConversationID)
@@ -146,6 +140,32 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return inboxError(*stopHookFlag, stderr, "getwd: %v", err)
 		}
 	}
+
+	var matchedWS string
+	var matchedStatus string
+	var ruleMode string
+	if !hl.Active {
+		remote := projectkey.Remote(cwd)
+		if ruleList, rErr := rules.LoadDefault(); rErr == nil {
+			matchedWS, matchedStatus, ruleMode = rules.ResolveMatch(ruleList, cwd, remote)
+		}
+	}
+	effMode := rules.EffectiveMode(ruleMode, modeCap)
+
+	// CRITICAL monitor-mode guardrail: zero HTTP calls, zero/empty stdout in stop hook.
+	if effMode != config.ModeControl {
+		debuglog.Logf("inbox", "skipped: effective mode is %s (profile=%s rule=%s)", effMode, modeCap, ruleMode)
+		if *stopHookFlag {
+			return emptyStopReturn()
+		}
+		if ruleMode == config.ModeMonitor {
+			fmt.Fprintln(stdout, `Effective mode for this directory is "monitor" (overridden in rules.yaml).`)
+		} else {
+			fmt.Fprintln(stdout, `Local mode is "monitor" (read-only). Run "cote mode set control" to opt in.`)
+		}
+		return 0
+	}
+
 	key, err := projectkey.Key(cwd)
 	if err != nil {
 		return inboxError(*stopHookFlag, stderr, "project key: %v", err)
@@ -154,8 +174,9 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		sessionID = ReadLastSession(key)
 	}
 	if sessionID == "" {
+		debuglog.Logf("inbox", "skipped: no active session_id for project=%s", key)
 		if *stopHookFlag {
-			return 0
+			return emptyStopReturn()
 		}
 		fmt.Fprintln(stderr, "error: no active session_id found; pass --session-id")
 		return 1
@@ -163,25 +184,31 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	var delivered []coteclient.LeasedMessage
 	if hl.Active {
-		client := coteclient.New(hl.HubURL, inboxHTTPTimeout)
+		client := newCoteClient(hl.HubURL, inboxHTTPTimeout, effMode)
 		var lerr error
 		delivered, lerr = leaseAndAckWithToken(client, hl.Token, sessionID, key)
 		if lerr != nil {
+			debuglog.Logf("inbox", "headless lease error: %v", lerr)
 			return inboxError(*stopHookFlag, stderr, "headless inbox lease/ack: %v", lerr)
 		}
 	} else {
-		remote := projectkey.Remote(cwd)
-		ruleList, err := rules.LoadDefault()
-		if err != nil {
-			return inboxError(*stopHookFlag, stderr, "load rules: %v", err)
-		}
-		workspace, ok := rules.Resolve(ruleList, cwd, remote)
-		if !ok {
-			if *stopHookFlag {
-				return emptyStopReturn()
+		workspace := matchedWS
+		if matchedStatus != rules.StatusMatched {
+			remote := projectkey.Remote(cwd)
+			ruleList, err := rules.LoadDefault()
+			if err != nil {
+				return inboxError(*stopHookFlag, stderr, "load rules: %v", err)
 			}
-			fmt.Fprintln(stderr, "error: no workspace matched current directory")
-			return 1
+			var ok bool
+			workspace, ok = rules.Resolve(ruleList, cwd, remote)
+			if !ok {
+				debuglog.Logf("inbox", "skipped: no workspace matched cwd=%s", cwd)
+				if *stopHookFlag {
+					return emptyStopReturn()
+				}
+				fmt.Fprintln(stderr, "error: no workspace matched current directory")
+				return 1
+			}
 		}
 
 		h := resolveHarness(profile, *harnessFlag, workspace)
@@ -195,12 +222,14 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return inboxError(*stopHookFlag, stderr, "load secret: %v", err)
 		}
 
-		client := coteclient.New(profile.HubURL, inboxHTTPTimeout)
+		client := newCoteClient(profile.HubURL, inboxHTTPTimeout, effMode)
 		var lerr error
 		delivered, lerr = leaseAndAckInbox(client, node, pw, sessionID, key, start)
 		if lerr != nil {
+			debuglog.Logf("inbox", "lease error workspace=%s harness=%s err=%v", workspace, h, lerr)
 			return inboxError(*stopHookFlag, stderr, "inbox lease/ack: %v", lerr)
 		}
+		debuglog.Logf("inbox", "ok workspace=%s harness=%s mode=%s delivered=%d", workspace, h, effMode, len(delivered))
 	}
 
 	if *stopHookFlag {

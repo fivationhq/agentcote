@@ -89,3 +89,29 @@ func TestRulesIgnore(t *testing.T) {
 		t.Fatalf("expected case-insensitive IGNORE to return StatusIgnore, got %q", status)
 	}
 }
+
+func TestRulesModeOverrideAndEffectiveMode(t *testing.T) {
+	r := []Rule{
+		{Match: "github.com/acme/sandbox", Workspace: "Acme", Mode: "control"},
+		{Match: "github.com/acme/*", Workspace: "Acme", Mode: "monitor"},
+		{Match: "*", Workspace: "Personal"},
+	}
+
+	ws, st, mode := ResolveMatch(r, "", "github.com/acme/sandbox")
+	if ws != "Acme" || st != StatusMatched || mode != "control" {
+		t.Fatalf("unexpected match: ws=%q st=%q mode=%q", ws, st, mode)
+	}
+	if eff := EffectiveMode(mode, "monitor"); eff != "control" {
+		t.Fatalf("expected effective control, got %q", eff)
+	}
+
+	_, _, mode = ResolveMatch(r, "", "github.com/acme/prod")
+	if eff := EffectiveMode(mode, "control"); eff != "monitor" {
+		t.Fatalf("expected effective monitor, got %q", eff)
+	}
+
+	_, _, mode = ResolveMatch(r, "/tmp/other", "")
+	if mode != "" || EffectiveMode(mode, "control") != "control" {
+		t.Fatalf("expected fallback to profile mode control, got mode=%q eff=%q", mode, EffectiveMode(mode, "control"))
+	}
+}

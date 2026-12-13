@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"agentcote/cli/internal/config"
@@ -48,6 +49,14 @@ func RunMode(args []string, stdout, stderr io.Writer) int {
 	rest := fs.Args()
 	if len(rest) == 0 {
 		fmt.Fprintf(stdout, "mode: %s (profile %q)\n", profile.ModeCap, pName)
+		if cwd, err := os.Getwd(); err == nil {
+			eff, ruleMode := effectiveModeForDir(cwd, profile.ModeCap)
+			if ruleMode != "" {
+				fmt.Fprintf(stdout, "effective mode (current directory): %s (overridden by rules.yaml)\n", eff)
+			} else {
+				fmt.Fprintf(stdout, "effective mode (current directory): %s\n", eff)
+			}
+		}
 		return 0
 	}
 

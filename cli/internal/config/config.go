@@ -20,6 +20,16 @@ type Config struct {
 	Profiles   map[string]Profile `json:"profiles"`
 	Default    string             `json:"default"`
 	AutoUpdate bool               `json:"auto_update,omitempty"`
+	Debug      bool               `json:"debug,omitempty"`
+}
+
+// IsDebugEnabled reports whether CLI debug logging is active via COTE_DEBUG
+// (1/true) or cfg.Debug.
+func IsDebugEnabled(cfg *Config) bool {
+	if v := strings.ToLower(strings.TrimSpace(os.Getenv("COTE_DEBUG"))); v == "1" || v == "true" {
+		return true
+	}
+	return cfg != nil && cfg.Debug
 }
 
 // Profile describes a single hub target and its enrolled nodes.

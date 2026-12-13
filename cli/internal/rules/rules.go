@@ -10,10 +10,12 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Rule maps a path or remote glob pattern to a workspace name (or "ask").
+// Rule maps a path or remote glob pattern to a workspace name (or "ask")
+// and an optional per-rule mode override ("monitor" or "control").
 type Rule struct {
 	Match     string `yaml:"match"`
 	Workspace string `yaml:"workspace"`
+	Mode      string `yaml:"mode,omitempty"`
 }
 
 // Load parses a rules.yaml file. It supports either a top-level YAML sequence
@@ -59,12 +61,9 @@ const (
 	StatusIgnore  = "ignore"
 )
 
-// ResolveDetailed evaluates rules in order against both path and normalized remote.
-// Globs allow '*' to match across '/'. First match wins:
-//   - "ignore" (case-insensitive) returns ("", StatusIgnore)
-//   - "ask" (case-insensitive), empty workspace, or no match returns ("", StatusAsk)
-//   - any other workspace name returns (ws, StatusMatched)
-func ResolveDetailed(rules []Rule, path, remote string) (workspace string, status string) {
+// ResolveMatch evaluates rules in order against both path and normalized remote,
+// returning (workspace, status, modeOverride). modeOverride is "", "monitor", or "control".
+func ResolveMatch(rules []Rule, path, remote string) (workspace string, status string, mode string) {
 	for _, r := range rules {
 		if r.Match == "" {
 			continue
@@ -74,16 +73,50 @@ func ResolveDetailed(rules []Rule, path, remote string) (workspace string, statu
 		if !matched {
 			continue
 		}
+		m := normalizeRuleMode(r.Mode)
 		ws := strings.TrimSpace(r.Workspace)
 		if strings.EqualFold(ws, "ignore") {
-			return "", StatusIgnore
+			return "", StatusIgnore, m
 		}
 		if ws == "" || strings.EqualFold(ws, "ask") {
-			return "", StatusAsk
+			return "", StatusAsk, m
 		}
-		return ws, StatusMatched
+		return ws, StatusMatched, m
 	}
-	return "", StatusAsk
+	return "", StatusAsk, ""
+}
+
+// EffectiveMode returns ruleMode if explicitly set to "monitor" or "control",
+// otherwise falls back to profileModeCap (defaulting to "monitor").
+func EffectiveMode(ruleMode, profileModeCap string) string {
+	if m := normalizeRuleMode(ruleMode); m != "" {
+		return m
+	}
+	if m := normalizeRuleMode(profileModeCap); m != "" {
+		return m
+	}
+	return config.ModeMonitor
+}
+
+func normalizeRuleMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case config.ModeMonitor:
+		return config.ModeMonitor
+	case config.ModeControl:
+		return config.ModeControl
+	default:
+		return ""
+	}
+}
+
+// ResolveDetailed evaluates rules in order against both path and normalized remote.
+// Globs allow '*' to match across '/'. First match wins:
+//   - "ignore" (case-insensitive) returns ("", StatusIgnore)
+//   - "ask" (case-insensitive), empty workspace, or no match returns ("", StatusAsk)
+//   - any other workspace name returns (ws, StatusMatched)
+func ResolveDetailed(rules []Rule, path, remote string) (workspace string, status string) {
+	ws, st, _ := ResolveMatch(rules, path, remote)
+	return ws, st
 }
 
 // Resolve evaluates rules in order against both path and normalized remote.

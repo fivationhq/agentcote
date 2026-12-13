@@ -44,7 +44,14 @@ func printRootHelp(w io.Writer) {
 	fmt.Fprintln(w, "  inbox          Lease and acknowledge queued owner messages (control mode)")
 	fmt.Fprintln(w, "  listen         Subscribe to SSE wake-up events for queued messages (control mode)")
 	fmt.Fprintln(w, "  emit           Emit a session event (monitor-only, always exits 0)")
+	fmt.Fprintln(w, "  ls             List active sessions across enrolled workspaces")
+	fmt.Fprintln(w, "  watch          Continuously refresh active sessions table")
+	fmt.Fprintln(w, "  owner-login    Redeem a single-use pairing code for owner CLI access")
+	fmt.Fprintln(w, "  steer          Send an owner instruction or answer to an active session")
+	fmt.Fprintln(w, "  hook-test      Validate installed hooks, effective mode, and hub reachability")
+	fmt.Fprintln(w, "  debug          Inspect or toggle redacted local CLI debug logging")
 	fmt.Fprintln(w, "  update         Check for or install checksum-verified CLI updates")
+	fmt.Fprintln(w, "  completion     Generate shell completion script (zsh, bash, fish)")
 	fmt.Fprintln(w, "  reset          Remove local CLI config, credentials, state, and optional skills")
 	fmt.Fprintln(w, "  help           Show help for cote or a specific subcommand")
 	fmt.Fprintln(w, "  version        Print version")
@@ -129,6 +136,20 @@ func dispatch(sub string, subArgs []string, stdin io.Reader, stdout, stderr io.W
 		return cmd.RunListen(subArgs, stdin, stdout, stderr)
 	case "emit":
 		return cmd.RunEmit(subArgs, stdin, stdout)
+	case "debug":
+		return cmd.RunDebug(subArgs, stdout, stderr)
+	case "ls":
+		return cmd.RunLs(subArgs, stdout, stderr)
+	case "watch":
+		return cmd.RunWatch(subArgs, stdout, stderr)
+	case "owner-login":
+		return cmd.RunOwnerLogin(subArgs, stdout, stderr)
+	case "steer":
+		return cmd.RunSteer(subArgs, stdout, stderr)
+	case "hook-test":
+		return cmd.RunHookTest(subArgs, stdout, stderr)
+	case "completion":
+		return cmd.RunCompletion(subArgs, stdout, stderr)
 	case "reset":
 		return cmd.RunReset(subArgs, stdin, stdout, stderr)
 	case "version":

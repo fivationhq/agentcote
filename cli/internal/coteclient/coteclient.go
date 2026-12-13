@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -100,10 +101,30 @@ type LeaseResult struct {
 	Messages  []LeasedMessage `json:"messages"`
 }
 
+// SessionSummary describes an active session returned by GET /api/cote/sessions.
+type SessionSummary struct {
+	ID            string `json:"id"`
+	ProjectID     string `json:"project_id"`
+	ProjectKey    string `json:"project_key"`
+	ProjectTitle  string `json:"project_title"`
+	WorkspaceID   string `json:"workspace_id"`
+	WorkspaceName string `json:"workspace_name"`
+	NodeID        string `json:"node_id"`
+	Machine       string `json:"machine"`
+	NodeLabel     string `json:"node_label"`
+	Harness       string `json:"harness"`
+	ModeCap       string `json:"mode_cap"`
+	State         string `json:"state"`
+	LastEventAt   string `json:"last_event_at"`
+	OpenRequest   any    `json:"open_request,omitempty"`
+}
+
 // Client is the sole HTTP client for the CLI.
 type Client struct {
 	baseURL    string
 	httpClient *http.Client
+	mode       string
+	cliVersion string
 
 	mu        sync.Mutex
 	memTokens map[string]string
@@ -119,6 +140,29 @@ func New(baseURL string, timeout time.Duration) *Client {
 		httpClient: &http.Client{Timeout: timeout},
 		memTokens:  map[string]string{},
 	}
+}
+
+// SetTelemetry configures X-Cote-Mode and X-Cote-Version headers sent on hub requests.
+func (c *Client) SetTelemetry(mode, cliVersion string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	m := strings.ToLower(strings.TrimSpace(mode))
+	if m == config.ModeMonitor || m == config.ModeControl {
+		c.mode = m
+	} else if m == "" {
+		c.mode = ""
+	}
+	v := strings.TrimSpace(cliVersion)
+	if len(v) > 40 {
+		v = v[:40]
+	}
+	c.cliVersion = v
+}
+
+// WithTelemetry sets telemetry headers and returns c for chaining.
+func (c *Client) WithTelemetry(mode, cliVersion string) *Client {
+	c.SetTelemetry(mode, cliVersion)
+	return c
 }
 
 // EnrollStart initiates node enrollment for (machine, harness).
@@ -528,6 +572,98 @@ func (c *Client) Ack(token string, messageIDs []string, leaseGen string) error {
 	return nil
 }
 
+// ListSessions fetches active sessions via GET /api/cote/sessions.
+// Accessible to owner JWTs (all workspaces, optional filter) or node tokens (own workspace).
+func (c *Client) ListSessions(token, workspace string) ([]SessionSummary, error) {
+	path := "/api/cote/sessions"
+	if ws := strings.TrimSpace(workspace); ws != "" {
+		path += "?workspace=" + url.QueryEscape(ws)
+	}
+	status, raw, err := c.getJSON(path, token)
+	if err != nil {
+		return nil, err
+	}
+	if status == http.StatusUnauthorized {
+		return nil, ErrUnauthorized
+	}
+	if status < 200 || status >= 300 {
+		return nil, fmt.Errorf("list sessions: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	var resp struct {
+		Sessions []SessionSummary `json:"sessions"`
+		Items    []SessionSummary `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, fmt.Errorf("list sessions decode: %w", err)
+	}
+	if resp.Sessions != nil {
+		return resp.Sessions, nil
+	}
+	return resp.Items, nil
+}
+
+// RedeemQRCode exchanges a single-use 8-char PC QR pairing code for an owner JWT
+// via POST /api/cote/auth/qr/redeem.
+func (c *Client) RedeemQRCode(code string) (token, email string, err error) {
+	status, raw, err := c.postJSON("/api/cote/auth/qr/redeem", "", map[string]string{
+		"code": strings.TrimSpace(code),
+	})
+	if err != nil {
+		return "", "", err
+	}
+	if status == http.StatusUnauthorized {
+		return "", "", fmt.Errorf("%w: invalid or expired pairing code", ErrUnauthorized)
+	}
+	if status == http.StatusTooManyRequests {
+		return "", "", errors.New("pairing code locked out after too many failed attempts; generate a new code on the dashboard")
+	}
+	if status < 200 || status >= 300 {
+		return "", "", fmt.Errorf("redeem qr code: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	var resp struct {
+		OK     bool   `json:"ok"`
+		Token  string `json:"token"`
+		Record struct {
+			Email string `json:"email"`
+		} `json:"record"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return "", "", fmt.Errorf("redeem qr code decode: %w", err)
+	}
+	if strings.TrimSpace(resp.Token) == "" {
+		return "", "", errors.New("redeem qr code: empty token in response")
+	}
+	return resp.Token, resp.Record.Email, nil
+}
+
+// SendMessage sends an owner-only steering message via POST /api/cote/message.
+func (c *Client) SendMessage(token, sessionID, kind, body string) (string, error) {
+	payload := map[string]string{
+		"session_id": strings.TrimSpace(sessionID),
+		"kind":       strings.TrimSpace(kind),
+		"body":       strings.TrimSpace(body),
+	}
+	status, raw, err := c.postJSON("/api/cote/message", token, payload)
+	if err != nil {
+		return "", err
+	}
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return "", fmt.Errorf("%w: owner authentication required", ErrUnauthorized)
+	}
+	if status < 200 || status >= 300 {
+		return "", fmt.Errorf("send message: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	var resp struct {
+		ID        string `json:"id"`
+		MessageID string `json:"message_id"`
+	}
+	_ = json.Unmarshal(raw, &resp)
+	if resp.MessageID != "" {
+		return resp.MessageID, nil
+	}
+	return resp.ID, nil
+}
+
 // SubscribeMessages connects to PocketBase SSE /api/realtime and invokes onWake
 // whenever a "messages" event arrives. SSE is used strictly as a wake-up signal;
 // message content is never parsed from the SSE stream.
@@ -561,6 +697,7 @@ func (c *Client) subscribeOnce(ctx context.Context, streamClient *http.Client, t
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	c.setTelemetryHeaders(req)
 
 	resp, err := streamClient.Do(req)
 	if err != nil {
@@ -650,6 +787,19 @@ func setAuthHeader(req *http.Request, token string) {
 	req.Header.Set("Authorization", "Bearer "+token)
 }
 
+func (c *Client) setTelemetryHeaders(req *http.Request) {
+	c.mu.Lock()
+	mode := c.mode
+	ver := c.cliVersion
+	c.mu.Unlock()
+	if mode != "" {
+		req.Header.Set("X-Cote-Mode", mode)
+	}
+	if ver != "" {
+		req.Header.Set("X-Cote-Version", ver)
+	}
+}
+
 func (c *Client) getJSON(path, token string) (int, []byte, error) {
 	req, err := http.NewRequest(http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
@@ -657,6 +807,7 @@ func (c *Client) getJSON(path, token string) (int, []byte, error) {
 	}
 	req.Header.Set("Accept", "application/json")
 	setAuthHeader(req, token)
+	c.setTelemetryHeaders(req)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -682,6 +833,7 @@ func (c *Client) postJSON(path, token string, payload any) (int, []byte, error) 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	setAuthHeader(req, token)
+	c.setTelemetryHeaders(req)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {

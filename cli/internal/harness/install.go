@@ -26,10 +26,11 @@ One-command setup (login, initial rules, harness skill, and enrollment):
 cote init --url https://cote.example.com --harness <claude-code|antigravity|codex>
 ` + "```" + `
 
-Inspect flags and examples for any command with ` + "`cote help <command>`" + `, or check readiness at any time (` + "`--harness`" + ` is auto-detected when only one harness is enrolled; add ` + "`--smoke`" + ` for a self-cleaning round-trip check):
+Inspect flags and examples for any command with ` + "`cote help <command>`" + `, or check readiness at any time (` + "`--harness`" + ` is auto-detected when only one harness is enrolled; add ` + "`--smoke`" + ` for a self-cleaning round-trip check, ` + "`cote hook-test --two-way`" + ` to verify hooks and control readiness, ` + "`cote debug on|tail`" + ` for redacted local diagnostics, and ` + "`cote update --check`" + ` to check for CLI updates):
 ` + "```sh" + `
 cote doctor --json
 cote doctor --smoke
+cote hook-test --two-way
 ` + "```" + `
 
 Inspect the JSON checklist and guide the user through any failing required step:
