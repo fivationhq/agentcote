@@ -1,6 +1,6 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-routerAdd("POST", "/api/hub/enroll/start", (e) => {
+routerAdd("POST", "/api/cote/enroll/start", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
   const body = e.requestInfo().body || {};
 
@@ -25,7 +25,7 @@ routerAdd("POST", "/api/hub/enroll/start", (e) => {
     return e.json(429, { error: "too_many_pending_enrollments" });
   }
 
-  const rawTTL = parseInt($os.getenv("HUB_ENROLL_TTL_SEC") || "600", 10);
+  const rawTTL = parseInt($os.getenv("COTE_ENROLL_TTL_SEC") || $os.getenv("HUB_ENROLL_TTL_SEC") || "600", 10);
   const ttlSec = rawTTL > 0 ? rawTTL : 600;
   const expiresISO = new Date(Date.now() + ttlSec * 1000).toISOString();
 
@@ -51,7 +51,7 @@ routerAdd("POST", "/api/hub/enroll/start", (e) => {
   });
 });
 
-routerAdd("POST", "/api/hub/enroll/approve", (e) => {
+routerAdd("POST", "/api/cote/enroll/approve", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
   util.ownerOrDeny(e);
 
@@ -154,7 +154,7 @@ routerAdd("POST", "/api/hub/enroll/approve", (e) => {
 
     for (let i = 0; i < workspaces.length; i++) {
       const ws = workspaces[i];
-      const identity = "node-" + $security.randomString(16).toLowerCase() + "@nodes.agent-hub.local";
+      const identity = "node-" + $security.randomString(16).toLowerCase() + "@nodes.agentcote.local";
       const password = $security.randomString(40);
 
       const node = new Record(nodesCol);
@@ -191,7 +191,7 @@ routerAdd("POST", "/api/hub/enroll/approve", (e) => {
   return e.json(status, resp);
 });
 
-routerAdd("POST", "/api/hub/enroll/poll", (e) => {
+routerAdd("POST", "/api/cote/enroll/poll", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
   const body = e.requestInfo().body || {};
 
@@ -269,7 +269,7 @@ routerAdd("POST", "/api/hub/enroll/poll", (e) => {
   return e.json(status, resp);
 });
 
-routerAdd("POST", "/api/hub/node/revoke", (e) => {
+routerAdd("POST", "/api/cote/node/revoke", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
   util.ownerOrDeny(e);
 
@@ -304,7 +304,7 @@ routerAdd("POST", "/api/hub/node/revoke", (e) => {
   return e.json(status, resp);
 });
 
-routerAdd("GET", "/api/hub/me", (e) => {
+routerAdd("GET", "/api/cote/me", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
   const node = util.nodeOrDeny(e);
 

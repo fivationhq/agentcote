@@ -34,7 +34,7 @@ func TestEnrollHappyPath(t *testing.T) {
 	})
 
 	// 1. Start enrollment
-	sStatus, sBody := hub.Anon.Do(http.MethodPost, "/api/hub/enroll/start", map[string]any{
+	sStatus, sBody := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/start", map[string]any{
 		"machine": "demo-laptop",
 		"harness": "claude-code",
 	})
@@ -49,7 +49,7 @@ func TestEnrollHappyPath(t *testing.T) {
 	}
 
 	// Poll while pending
-	pStatus0, pBody0 := hub.Anon.Do(http.MethodPost, "/api/hub/enroll/poll", map[string]any{
+	pStatus0, pBody0 := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/poll", map[string]any{
 		"enroll_id":   enrollID,
 		"poll_secret": pollSecret,
 	})
@@ -59,7 +59,7 @@ func TestEnrollHappyPath(t *testing.T) {
 
 	// 2. Approve with hyphenated lowercase code (XXXX-XXXX) and both workspaces
 	hyphenatedCode := code[:4] + "-" + code[4:]
-	aStatus, aBody := owner.Do(http.MethodPost, "/api/hub/enroll/approve", map[string]any{
+	aStatus, aBody := owner.Do(http.MethodPost, "/api/cote/enroll/approve", map[string]any{
 		"code":          hyphenatedCode,
 		"workspace_ids": []string{wsAcmeID, wsPersonalID},
 	})
@@ -68,7 +68,7 @@ func TestEnrollHappyPath(t *testing.T) {
 	}
 
 	// 3. Poll returns 2 credentials
-	pStatus, pBody := hub.Anon.Do(http.MethodPost, "/api/hub/enroll/poll", map[string]any{
+	pStatus, pBody := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/poll", map[string]any{
 		"enroll_id":   enrollID,
 		"poll_secret": pollSecret,
 	})
@@ -104,10 +104,10 @@ func TestEnrollHappyPath(t *testing.T) {
 		tok, _ := authBody["token"].(string)
 		nodeClient := newClient(hub.URL, tok)
 
-		// Verify /api/hub/me
-		meStatus, meBody := nodeClient.Do(http.MethodGet, "/api/hub/me", nil)
+		// Verify /api/cote/me
+		meStatus, meBody := nodeClient.Do(http.MethodGet, "/api/cote/me", nil)
 		if meStatus != http.StatusOK || meBody["node_id"] != nodeID || meBody["workspace"] != wsID {
-			t.Fatalf("/api/hub/me mismatch for %s: %d %v", wsName, meStatus, meBody)
+			t.Fatalf("/api/cote/me mismatch for %s: %d %v", wsName, meStatus, meBody)
 		}
 
 		// Verify workspace scoping on projects
@@ -139,7 +139,7 @@ func TestEnrollCredentialsOnlyOnce(t *testing.T) {
 		"status_interval_min": 30,
 	})
 
-	_, sBody := hub.Anon.Do(http.MethodPost, "/api/hub/enroll/start", map[string]any{
+	_, sBody := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/start", map[string]any{
 		"machine": "demo-box",
 		"harness": "claude-code",
 	})
@@ -147,7 +147,7 @@ func TestEnrollCredentialsOnlyOnce(t *testing.T) {
 	code, _ := sBody["code"].(string)
 	pollSecret, _ := sBody["poll_secret"].(string)
 
-	aStatus, aBody := owner.Do(http.MethodPost, "/api/hub/enroll/approve", map[string]any{
+	aStatus, aBody := owner.Do(http.MethodPost, "/api/cote/enroll/approve", map[string]any{
 		"code":          code,
 		"workspace_ids": []string{wsID},
 	})
@@ -156,7 +156,7 @@ func TestEnrollCredentialsOnlyOnce(t *testing.T) {
 	}
 
 	// First poll -> 200 with credentials
-	p1Status, p1Body := hub.Anon.Do(http.MethodPost, "/api/hub/enroll/poll", map[string]any{
+	p1Status, p1Body := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/poll", map[string]any{
 		"enroll_id":   enrollID,
 		"poll_secret": pollSecret,
 	})
@@ -165,7 +165,7 @@ func TestEnrollCredentialsOnlyOnce(t *testing.T) {
 	}
 
 	// Second poll -> 410 Gone
-	p2Status, p2Body := hub.Anon.Do(http.MethodPost, "/api/hub/enroll/poll", map[string]any{
+	p2Status, p2Body := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/poll", map[string]any{
 		"enroll_id":   enrollID,
 		"poll_secret": pollSecret,
 	})
@@ -190,7 +190,7 @@ func TestEnrollCredentialsOnlyOnce(t *testing.T) {
 
 func TestEnrollExpired(t *testing.T) {
 	hub := startHubWithEnv(t, map[string]string{
-		"HUB_ENROLL_TTL_SEC": "1",
+		"COTE_ENROLL_TTL_SEC": "1",
 	})
 	owner := hub.NewUser(t)
 	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{
@@ -198,7 +198,7 @@ func TestEnrollExpired(t *testing.T) {
 		"status_interval_min": 30,
 	})
 
-	sStatus, sBody := hub.Anon.Do(http.MethodPost, "/api/hub/enroll/start", map[string]any{
+	sStatus, sBody := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/start", map[string]any{
 		"machine": "demo-exp",
 		"harness": "claude-code",
 	})
@@ -212,7 +212,7 @@ func TestEnrollExpired(t *testing.T) {
 	time.Sleep(1500 * time.Millisecond)
 
 	// Approve after expiry -> 410
-	aStatus, aBody := owner.Do(http.MethodPost, "/api/hub/enroll/approve", map[string]any{
+	aStatus, aBody := owner.Do(http.MethodPost, "/api/cote/enroll/approve", map[string]any{
 		"code":          code,
 		"workspace_ids": []string{wsID},
 	})
@@ -221,7 +221,7 @@ func TestEnrollExpired(t *testing.T) {
 	}
 
 	// Poll after expiry -> 410
-	pStatus, pBody := hub.Anon.Do(http.MethodPost, "/api/hub/enroll/poll", map[string]any{
+	pStatus, pBody := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/poll", map[string]any{
 		"enroll_id":   enrollID,
 		"poll_secret": pollSecret,
 	})
@@ -238,14 +238,14 @@ func TestEnrollWrongPollSecret(t *testing.T) {
 		"status_interval_min": 30,
 	})
 
-	_, sBody := hub.Anon.Do(http.MethodPost, "/api/hub/enroll/start", map[string]any{
+	_, sBody := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/start", map[string]any{
 		"machine": "demo-wrong-secret",
 		"harness": "claude-code",
 	})
 	enrollID, _ := sBody["enroll_id"].(string)
 	code, _ := sBody["code"].(string)
 
-	aStatus, _ := owner.Do(http.MethodPost, "/api/hub/enroll/approve", map[string]any{
+	aStatus, _ := owner.Do(http.MethodPost, "/api/cote/enroll/approve", map[string]any{
 		"code":          code,
 		"workspace_ids": []string{wsID},
 	})
@@ -253,7 +253,7 @@ func TestEnrollWrongPollSecret(t *testing.T) {
 		t.Fatalf("approve failed: %d", aStatus)
 	}
 
-	pStatus, pBody := hub.Anon.Do(http.MethodPost, "/api/hub/enroll/poll", map[string]any{
+	pStatus, pBody := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/poll", map[string]any{
 		"enroll_id":   enrollID,
 		"poll_secret": "wrong-secret-value-0000000000000000000000000000",
 	})
@@ -273,14 +273,14 @@ func TestEnrollApproveRequiresOwner(t *testing.T) {
 	})
 	nodeClient, _ := hub.NewNode(t, wsID)
 
-	_, sBody := hub.Anon.Do(http.MethodPost, "/api/hub/enroll/start", map[string]any{
+	_, sBody := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/start", map[string]any{
 		"machine": "demo-authz",
 		"harness": "claude-code",
 	})
 	code, _ := sBody["code"].(string)
 
 	// Anon approve -> 401
-	anonStatus, anonBody := hub.Anon.Do(http.MethodPost, "/api/hub/enroll/approve", map[string]any{
+	anonStatus, anonBody := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/approve", map[string]any{
 		"code":          code,
 		"workspace_ids": []string{wsID},
 	})
@@ -289,7 +289,7 @@ func TestEnrollApproveRequiresOwner(t *testing.T) {
 	}
 
 	// Node approve -> 403
-	nodeStatus, nodeBody := nodeClient.Do(http.MethodPost, "/api/hub/enroll/approve", map[string]any{
+	nodeStatus, nodeBody := nodeClient.Do(http.MethodPost, "/api/cote/enroll/approve", map[string]any{
 		"code":          code,
 		"workspace_ids": []string{wsID},
 	})
@@ -306,7 +306,7 @@ func TestEnrollLocksAfterFiveBadCodes(t *testing.T) {
 		"status_interval_min": 30,
 	})
 
-	sStatus, sBody := hub.Anon.Do(http.MethodPost, "/api/hub/enroll/start", map[string]any{
+	sStatus, sBody := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/start", map[string]any{
 		"machine": "demo-lock",
 		"harness": "claude-code",
 	})
@@ -317,7 +317,7 @@ func TestEnrollLocksAfterFiveBadCodes(t *testing.T) {
 	realCode, _ := sBody["code"].(string)
 
 	for i := 0; i < 5; i++ {
-		badStatus, _ := owner.Do(http.MethodPost, "/api/hub/enroll/approve", map[string]any{
+		badStatus, _ := owner.Do(http.MethodPost, "/api/cote/enroll/approve", map[string]any{
 			"code":          "ZZZZZZZZ",
 			"workspace_ids": []string{wsID},
 		})
@@ -333,7 +333,7 @@ func TestEnrollLocksAfterFiveBadCodes(t *testing.T) {
 	}
 
 	// 6th approve with the REAL code must be rejected
-	realStatus, realBody := owner.Do(http.MethodPost, "/api/hub/enroll/approve", map[string]any{
+	realStatus, realBody := owner.Do(http.MethodPost, "/api/cote/enroll/approve", map[string]any{
 		"code":          realCode,
 		"workspace_ids": []string{wsID},
 	})
@@ -362,24 +362,24 @@ func TestRevokedNodeRejected(t *testing.T) {
 	_, nodeRec := hub.Super.Do(http.MethodGet, "/api/collections/nodes/records/"+nodeID, nil)
 	nodeEmail, _ := nodeRec["email"].(string)
 
-	// Before revoke: /api/hub/me -> 200
-	meBefore, meBodyBefore := nodeClient.Do(http.MethodGet, "/api/hub/me", nil)
+	// Before revoke: /api/cote/me -> 200
+	meBefore, meBodyBefore := nodeClient.Do(http.MethodGet, "/api/cote/me", nil)
 	if meBefore != http.StatusOK {
-		t.Fatalf("expected 200 from /api/hub/me before revoke, got %d %v", meBefore, meBodyBefore)
+		t.Fatalf("expected 200 from /api/cote/me before revoke, got %d %v", meBefore, meBodyBefore)
 	}
 
 	// Anon and node cannot revoke
-	anonRev, _ := hub.Anon.Do(http.MethodPost, "/api/hub/node/revoke", map[string]any{"node_id": nodeID})
+	anonRev, _ := hub.Anon.Do(http.MethodPost, "/api/cote/node/revoke", map[string]any{"node_id": nodeID})
 	if anonRev != http.StatusUnauthorized {
 		t.Fatalf("expected 401 for anon revoke, got %d", anonRev)
 	}
-	nodeRev, _ := nodeClient.Do(http.MethodPost, "/api/hub/node/revoke", map[string]any{"node_id": nodeID})
+	nodeRev, _ := nodeClient.Do(http.MethodPost, "/api/cote/node/revoke", map[string]any{"node_id": nodeID})
 	if nodeRev != http.StatusForbidden {
 		t.Fatalf("expected 403 for node revoke, got %d", nodeRev)
 	}
 
 	// Owner revokes node -> 200
-	revStatus, revBody := owner.Do(http.MethodPost, "/api/hub/node/revoke", map[string]any{
+	revStatus, revBody := owner.Do(http.MethodPost, "/api/cote/node/revoke", map[string]any{
 		"node_id": nodeID,
 	})
 	if revStatus != http.StatusOK {
@@ -387,10 +387,10 @@ func TestRevokedNodeRejected(t *testing.T) {
 	}
 
 	// With the EXACT SAME pre-revocation JWT:
-	// 1) GET /api/hub/me -> 401
-	meAfter, meBodyAfter := nodeClient.Do(http.MethodGet, "/api/hub/me", nil)
+	// 1) GET /api/cote/me -> 401
+	meAfter, meBodyAfter := nodeClient.Do(http.MethodGet, "/api/cote/me", nil)
 	if meAfter != http.StatusUnauthorized {
-		t.Fatalf("expected 401 from /api/hub/me after revoke, got %d %v", meAfter, meBodyAfter)
+		t.Fatalf("expected 401 from /api/cote/me after revoke, got %d %v", meAfter, meBodyAfter)
 	}
 
 	// 2) POST /api/collections/nodes/auth-refresh -> 401

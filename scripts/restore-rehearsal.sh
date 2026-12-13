@@ -94,5 +94,5 @@ if [[ "$TOTAL" -le 0 ]]; then
   exit 1
 fi
 
-echo "OK: restore rehearsal succeeded (${TOTAL} project(s) verified, /api/health 200)"
+echo "OK: AgentCote restore rehearsal succeeded (${TOTAL} project(s) verified, /api/health 200)"
 exit 0

@@ -15,14 +15,14 @@ onBootstrap((e) => {
   const util = require(`${__hooks}/lib/util.js`);
   const localNoMFA = util.isLocalNoMFA(e.app);
 
-  // Sync users MFA mode with HUB_LOCAL_NO_MFA (loopback-only; auto-restores MFA otherwise).
+  // Sync users MFA mode with COTE_LOCAL_NO_MFA (loopback-only; auto-restores MFA otherwise).
   const usersCol = e.app.findCollectionByNameOrId("users");
   if (localNoMFA) {
     if (usersCol.mfa.enabled) {
       usersCol.mfa.enabled = false;
       e.app.save(usersCol);
     }
-    console.log("LOCAL MODE: HUB_LOCAL_NO_MFA=1 active on loopback (password-only owner login).");
+    console.log("LOCAL MODE: COTE_LOCAL_NO_MFA=1 active on loopback (password-only owner login).");
   } else {
     if (!usersCol.mfa.enabled || usersCol.mfa.rule !== "") {
       usersCol.mfa.enabled = true;
@@ -53,7 +53,7 @@ onBootstrap((e) => {
   console.log("SETUP LINK: " + appURL + "/#/setup/" + token);
 });
 
-routerAdd("GET", "/api/hub/setup/smtp-check", (e) => {
+routerAdd("GET", "/api/cote/setup/smtp-check", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
   const info = e.requestInfo();
   const token = (e.request.header.get("X-Setup-Token") || (info.query && info.query["token"]) || "").trim();
@@ -85,14 +85,14 @@ routerAdd("GET", "/api/hub/setup/smtp-check", (e) => {
   }
 
   const senderAddr = settings.meta.senderAddress || "noreply@example.com";
-  const senderName = settings.meta.senderName || "Agent Hub";
+  const senderName = settings.meta.senderName || "AgentCote";
 
   try {
     const message = new MailerMessage({
       from: { address: senderAddr, name: senderName },
       to: [{ address: senderAddr }],
-      subject: "Agent Hub SMTP check",
-      text: "SMTP configuration verified for Agent Hub owner MFA.",
+      subject: "AgentCote SMTP check",
+      text: "SMTP configuration verified for AgentCote owner MFA.",
     });
     $app.newMailClient().send(message);
   } catch (err) {
@@ -102,7 +102,7 @@ routerAdd("GET", "/api/hub/setup/smtp-check", (e) => {
   return e.json(200, { ok: true });
 });
 
-routerAdd("POST", "/api/hub/setup", (e) => {
+routerAdd("POST", "/api/cote/setup", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
   const body = e.requestInfo().body || {};
 

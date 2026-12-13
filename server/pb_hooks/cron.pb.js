@@ -1,7 +1,7 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 cronAdd("stale", "*/5 * * * *", () => {
-  const rawMin = $os.getenv("HUB_STALE_MIN");
+  const rawMin = $os.getenv("COTE_STALE_MIN") || $os.getenv("HUB_STALE_MIN");
   let staleMin = 60;
   if (rawMin !== undefined && rawMin !== null && String(rawMin).trim() !== "") {
     const parsed = parseInt(String(rawMin), 10);
@@ -46,9 +46,9 @@ cronAdd("stale", "*/5 * * * *", () => {
   });
 });
 
-if ($os.getenv("HUB_TEST") === "1") {
-  routerAdd("POST", "/api/hub/test/run-cron", (e) => {
-    const rawMin = $os.getenv("HUB_STALE_MIN");
+if ($os.getenv("COTE_TEST") === "1" || $os.getenv("HUB_TEST") === "1") {
+  routerAdd("POST", "/api/cote/test/run-cron", (e) => {
+    const rawMin = $os.getenv("COTE_STALE_MIN") || $os.getenv("HUB_STALE_MIN");
     let staleMin = 60;
     if (rawMin !== undefined && rawMin !== null && String(rawMin).trim() !== "") {
       const parsed = parseInt(String(rawMin), 10);

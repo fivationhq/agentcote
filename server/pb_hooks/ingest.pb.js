@@ -1,6 +1,6 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-routerAdd("POST", "/api/hub/project", (e) => {
+routerAdd("POST", "/api/cote/project", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
   const node = util.nodeOrDeny(e);
 
@@ -64,7 +64,7 @@ routerAdd("POST", "/api/hub/project", (e) => {
   return e.json(200, { project_id: projectID });
 });
 
-routerAdd("POST", "/api/hub/event", (e) => {
+routerAdd("POST", "/api/cote/event", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
   const node = util.nodeOrDeny(e);
 

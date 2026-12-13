@@ -1,4 +1,4 @@
-# Agent Hub — Test Plan
+# AgentCote — Test Plan
 
 *Applies to all phases. P0 tests are named in [plans/2026-12-13-p0.md](plans/2026-12-13-p0.md); later phases add theirs here.*
 
@@ -19,7 +19,7 @@
 |---|---|---|---|---|
 | **Unit** | CLI packages (config, rules, project key, secrets, hook mapping); dashboard pure logic (`board.js`) | `go test`; `node --test` | `cli/internal/**`, `dashboard/*.test.js` | Every commit (CI) |
 | **Integration** | Collections, rules, routes, cron and admin guard on a real PocketBase | `go test` with the `startHub` harness | `server/itest/` | Every commit (CI) |
-| **Contract** | Hook payloads from each harness → `hub emit` mapping | Recorded JSON fixtures per harness *version* | `cli/internal/<harness>/testdata/<version>/` | Every commit; fixtures are refreshed whenever a harness updates |
+| **Contract** | Hook payloads from each harness → `cote emit` mapping | Recorded JSON fixtures per harness *version* | `cli/internal/<harness>/testdata/<version>/` | Every commit; fixtures are refreshed whenever a harness updates |
 | **End-to-end (local)** | Local hub + CLI + a real harness session in a scratch repo | Scripted checklist (§6); automated with headless harness modes where possible (`claude -p`, `codex exec`, `agy --print`) | `e2e/` | Before each phase exit |
 | **Deployment** | Fly staging: health, setup link, login with MFA, enrollment, live session | `docs/deploy-fly.md` checklist + `scripts/smoke.sh <url>` | Staging | Every deploy |
 | **Backup / restore** | Restore the latest backup into a temp instance and check data | `scripts/restore-rehearsal.sh` | Local or CI | Every upgrade; monthly |
@@ -50,7 +50,7 @@ Expected outcomes, in short:
 - **Owner** (MFA satisfied): full access to every collection, except `enrollments` and `setup_tokens`, which are hooks-only.
 - **`owner-no-mfa`**: cannot obtain a token at all.
 - **Any node**: no create, update or delete on any collection. It can view or list only its own workspace's `workspaces` and `projects` rows, and only its own `sessions`, `events` and `requests`.
-- **`node-revoked`**: rejected by every `/api/hub/*` route. Until its token's TTL runs out, it can only view or list its own records.
+- **`node-revoked`**: rejected by every `/api/cote/*` route. Until its token's TTL runs out, it can only view or list its own records.
 - **`anon`**: no access anywhere.
 
 ### 3.2 Targeted abuse tests
@@ -71,13 +71,13 @@ Expected outcomes, in short:
 | Decision binding | A decision whose `op_digest` or `request_id` mismatches is dropped and audited | P2 |
 | Remote approval | `off`: remote Allow is impossible. `trusted`: needs the local `--i-accept-risk` flag and shows a banner | P2 |
 | Release guard | Guarded commands fail closed when the hub is unreachable, times out, or the decision is missing | P1 |
-| Capability removal | `hub doctor` detects a token with public-repo write, admin or package scope, uncapped paid keys, and SSH keys with public-repo write; control can't be enabled while it reports blockers | P1 |
+| Capability removal | `cote doctor` detects a token with public-repo write, admin or package scope, uncapped paid keys, and SSH keys with public-repo write; control can't be enabled while it reports blockers | P1 |
 
 ## 4. Failure injection (reliability)
 
 | Condition | Expected | Phase |
 |---|---|---|
-| Hub down (closed port) | `hub emit` exits 0 in < 3 s; the error is logged locally; the session is unaffected | P0 |
+| Hub down (closed port) | `cote emit` exits 0 in < 3 s; the error is logged locally; the session is unaffected | P0 |
 | Hub slow (10 s response) | Same as above (2 s client timeout) | P0 |
 | Hub returns 500 or malformed JSON | Same; no stdout output | P0 |
 | Expired or invalid node token | Re-authenticates once; on failure, logs and exits 0 | P0 |
@@ -116,13 +116,13 @@ For each harness and version, keep a **capability manifest** (`adapters/<harness
 | 1 | Deploy staging; open the setup link from `fly logs` | Owner account is created; OTP email arrives; the link no longer works |
 | 2 | Log in on a phone (375 px) | Board loads; tap targets are usable |
 | 3 | Create workspaces Acme and Personal | Tabs appear |
-| 4 | Install the CLI via `install.sh` on two machines (macOS + Linux arm64) | `hub --version` works; a tampered checksum is refused |
-| 5 | `hub add` in a repo matching the Acme rule | Enrollment code shown → approve on the phone with Acme and Personal ticked → hooks installed → project card in Acme |
+| 4 | Install the CLI via `install.sh` on two machines (macOS + Linux arm64) | `cote --version` works; a tampered checksum is refused |
+| 5 | `cote add` in a repo matching the Acme rule | Enrollment code shown → approve on the phone with Acme and Personal ticked → hooks installed → project card in Acme |
 | 6 | Second project in Personal on the same machine | No new code; card appears in Personal |
 | 7 | Run a Claude Code session; trigger AskUserQuestion | Card moves Working → Needs you (question shown) → Idle after answering locally |
 | 8 | Work for longer than the status interval (set it to 5 min for the test) | Reminder appears in the session; ≤ 5-line status shows on the card |
 | 9 | Stop the hub; keep working in Claude Code | No delay or error in the session; errors logged locally |
-| 10 | Leave a session silent for longer than `HUB_STALE_MIN` (set it low) | Card shows **Stale** |
+| 10 | Leave a session silent for longer than `COTE_STALE_MIN` (set it low) | Card shows **Stale** |
 | 11 | Revoke one node in the dashboard | Its next event is rejected; the card stops updating |
 | 12 | Open `/_/` via the public URL, then via `fly proxy` | 403, then the admin login |
 | 13 | Run `restore-rehearsal.sh` on the latest staging backup | Exit 0 |

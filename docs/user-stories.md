@@ -1,4 +1,4 @@
-# Agent Hub — User stories, onboarding and daily use
+# AgentCote — User stories, onboarding and daily use
 
 *Companion to [the design](design.md) · 2026-12-13*
 
@@ -27,12 +27,12 @@ Phase = when it ships (design §12). Each story's acceptance check is what "done
 
 | # | As a… | I want… | So that… | Acceptance | Phase |
 |---|---|---|---|---|---|
-| O1 | Owner | one command that registers a project with title, goal and status | adding work takes seconds | `hub add --title --goal --status` in a project folder creates the project card | P0 |
-| O2 | Owner | the first `hub add` on a new machine or harness to enroll it automatically | I log in once per harness, never again | A short code appears; I approve it on my phone and tick the workspaces this machine and harness may use; hooks and skills are installed. Later `hub add` calls in those workspaces never ask again | P0 |
-| O3 | Owner | to onboard from inside a GUI app (Claude desktop, Cowork, Antigravity, Codex app) | I don't have to open a terminal | I type "register this project with the hub"; the skill drafts title, goal and status, I confirm, and it runs `hub add` | P0 (Claude) / P3 (others) |
+| O1 | Owner | one command that registers a project with title, goal and status | adding work takes seconds | `cote add --title --goal --status` in a project folder creates the project card | P0 |
+| O2 | Owner | the first `cote add` on a new machine or harness to enroll it automatically | I log in once per harness, never again | A short code appears; I approve it on my phone and tick the workspaces this machine and harness may use; hooks and skills are installed. Later `cote add` calls in those workspaces never ask again | P0 |
+| O3 | Owner | to onboard from inside a GUI app (Claude desktop, Cowork, Antigravity, Codex app) | I don't have to open a terminal | I type "register this project with the hub"; the skill drafts title, goal and status, I confirm, and it runs `cote add` | P0 (Claude) / P3 (others) |
 | O4 | Owner | projects to land in the right workspace automatically | work and personal never mix by accident | Path/remote rules assign them (e.g. work drive → Initech); an unmatched project asks once | P0 |
 | O5 | Owner | everything else set in the hub, not on the machine | I manage settings in one place | Project mode (up to the local cap), intervals, env, Slack channel and thresholds are editable in the dashboard. **Local-only by design:** mode cap, `remote_approval`, workspace rules, and permission to loosen guards | P0 (mode applies from P2) |
-| O6 | Owner | to remove a machine or harness | a lost laptop can't report or receive | `hub remove`, or Revoke in the dashboard; that node's next call fails | P0 |
+| O6 | Owner | to remove a machine or harness | a lost laptop can't report or receive | `cote remove`, or Revoke in the dashboard; that node's next call fails | P0 |
 
 ### Monitoring
 
@@ -62,7 +62,7 @@ Phase = when it ships (design §12). Each story's acceptance check is what "done
 |---|---|---|---|---|---|
 | G1 | Owner | public publishing to be held for my approval | nothing goes public by accident | Agents can't push to public repos or publish at all. Publishing runs in a CI workflow that waits for my approval in GitHub (mobile too); the dashboard shows it as pending with a link. An agent's direct attempt is blocked and turned into a promotion request | P1 |
 | G2 | Owner | money-costing compute above a threshold held for approval | I don't get surprise bills | Per-project paid keys have provider spend caps. Known paid-compute commands (e.g. a cloud GPU launch) are held for approval. Local or free long runs are not held | P1 |
-| G3 | Owner | agents never to hold the credentials for those actions | even a confused or hijacked agent can't do it | Agents can push only to private repos (public repos are promoted by CI I approve); `hub doctor` shows no other reachable publish credentials; paid keys are capped | P1 |
+| G3 | Owner | agents never to hold the credentials for those actions | even a confused or hijacked agent can't do it | Agents can push only to private repos (public repos are promoted by CI I approve); `cote doctor` shows no other reachable publish credentials; paid keys are capped | P1 |
 | D9 | Owner | prompts to show at the machine when I'm there, and reach me when I'm not | I'm not disturbed at my desk | Idle ≥ 10 min, or the Away toggle, means away; at the desk the local dialog appears at once. Either way the prompt is listed in the hub | P2 |
 | D8 | Owner | to know when a message may or may not have been acted on | I never get a silent double run | A message whose delivery is uncertain shows as "ambiguous"; I mark it done or re-send it | P2 |
 | G6 | Owner | the guard list kept on each machine, and a repo only able to tighten it | a hacked hub or a bad repo can't weaken it | Guard defaults live in the local node config; `.agents/hub.yaml` can add guards but not remove them | P1 |
@@ -75,11 +75,11 @@ Phase = when it ships (design §12). Each story's acceptance check is what "done
 |---|---|---|---|---|---|
 | X1 | Owner | automatic backups and a tested restore | I don't lose project history | Daily backups to S3-compatible storage; a restore rehearsal is part of every upgrade | P0 |
 | X2 | Owner | to upgrade PocketBase safely | a pre-1.0 upgrade doesn't break security | Build from the pinned source version, run the authorization-regression suite on staging, then promote | P0 |
-| X3 | Owner | to see which credentials agents can reach on a machine | I know what an agent could do | `hub doctor` lists gh/SSH/cloud/API credentials; control can't be enabled while it reports blockers | P1 |
+| X3 | Owner | to see which credentials agents can reach on a machine | I know what an agent could do | `cote doctor` lists gh/SSH/cloud/API credentials; control can't be enabled while it reports blockers | P1 |
 | X4 | Owner | cost and usage per project | I see where money goes | Telemetry view per project and workspace | P4 |
 | X5 | Owner | phone notifications without Slack | I'm alerted even if Slack isn't set up | PWA web push for questions and prompts; WhatsApp as an optional notifier | P4 |
 | X7 | Owner | to archive finished projects | the board stays focused | Archived projects leave the board; history is kept per the workspace retention setting | P1 |
-| X8 | Owner | to run headless or local-model sessions under the hub | GPU server jobs are steerable too | `hub run <harness>` wraps the session in a PTY with the same inbox | P4 |
+| X8 | Owner | to run headless or local-model sessions under the hub | GPU server jobs are steerable too | `cote run <harness>` wraps the session in a PTY with the same inbox | P4 |
 | X6 | Owner | Cowork and local-model sessions to show up too | nothing is invisible | Cowork appears as monitor-only after its spike; OpenCode on the GPU server with local models appears with control marked "best effort" | P3 |
 
 ### Memory
@@ -104,7 +104,7 @@ Phase = when it ships (design §12). Each story's acceptance check is what "done
 
 **Fly.io**
 ```
-git clone <public repo> && cd agent-hub/server
+git clone <public repo> && cd agentcote/server
 fly launch --copy-config --name myhub-prod      # creates the app and a volume
 fly deploy
 open https://myhub-prod.fly.dev                 # create your account; MFA is mandatory
@@ -136,7 +136,7 @@ hub login --hub https://myhub-prod.fly.dev   # only stores the URL; no password 
 
 Write the workspace rules (one time; they live only on this machine):
 ```
-# ~/.config/agent-hub/rules.yaml
+# ~/.config/agentcote/rules.yaml
 - match: "*/Work Drive/*"   → Initech
 - match: "github.com/acme/*"               → Acme
 - match: "*/Cloud Drive (work)/*"      → Acme
@@ -168,15 +168,15 @@ Later projects on the same machine and harness, in any approved workspace, show 
 ### Step 4 — Choose control where you want it
 
 - In the dashboard you choose the project's mode, but it **can never exceed the machine's local cap**.
-- To allow control on a machine, run `hub doctor`, fix any credential blockers it reports, then run `hub mode control` once on that machine. This is deliberately local.
-- Remote Allow of permission prompts stays off unless you also run `hub remote-approval signed` (P4), or `trusted --i-accept-risk`.
+- To allow control on a machine, run `cote doctor`, fix any credential blockers it reports, then run `cote mode control` once on that machine. This is deliberately local.
+- Remote Allow of permission prompts stays off unless you also run `cote remote-approval signed` (P4), or `trusted --i-accept-risk`.
 
 ## 4. Daily use
 
 ### Morning glance (dashboard)
 
 ```
-┌ Agent Hub ── [All] Globex  Acme  Initech  Personal ─────────────── 09:12 ┐
+┌ AgentCote ── [All] Globex  Acme  Initech  Personal ─────────────── 09:12 ┐
 │ NEEDS YOU (3)                                                                  │
 │  ● Initech   demo-scheduler        Claude · desktop  "Use RRULE or custom?"  12m   │
 │  ● Acme demo-video      Codex  · laptop     Permission: git push    4m    │
@@ -228,7 +228,7 @@ demo-api tried to: publish dataset to Zenodo           ⚠ public publishing (bl
 | Get fewer updates | "hub status 60m" |
 | Silence other workspaces | Use the focus filter |
 | Stop a runaway session | **Stop** on the card; the session wraps up at its next turn |
-| Run a local-model job on the GPU server | Use OpenCode with its plugin (zero-token wake), or `hub run <harness>` (P4) |
+| Run a local-model job on the GPU server | Use OpenCode with its plugin (zero-token wake), or `cote run <harness>` (P4) |
 | Retire a project | Archive it on the card (sessions stop showing; history is kept) |
 | Lose a laptop | Revoke its nodes in the dashboard |
 

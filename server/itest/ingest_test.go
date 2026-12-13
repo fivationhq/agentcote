@@ -36,14 +36,14 @@ func TestEventCreatesProjectAndSession(t *testing.T) {
 	})
 	nodeClient, nodeID := hub.NewNode(t, wsAcmeID)
 
-	status, body := nodeClient.Do(http.MethodPost, "/api/hub/event", map[string]any{
+	status, body := nodeClient.Do(http.MethodPost, "/api/cote/event", map[string]any{
 		"harness_session_id": "sess-001",
 		"project_key":        "github.com/acme/demo-api",
 		"type":               "session.start",
 		"payload":            map[string]any{"cwd": "/demo/demo-api"},
 	})
 	if status != http.StatusOK {
-		t.Fatalf("POST /api/hub/event failed: status=%d body=%v", status, body)
+		t.Fatalf("POST /api/cote/event failed: status=%d body=%v", status, body)
 	}
 	projID, _ := body["project_id"].(string)
 	sessID, _ := body["session_id"].(string)
@@ -80,7 +80,7 @@ func TestEventStateMachine(t *testing.T) {
 	nodeClient, _ := hub.NewNode(t, wsAcmeID)
 
 	// 1. session.start -> working
-	st, b := nodeClient.Do(http.MethodPost, "/api/hub/event", map[string]any{
+	st, b := nodeClient.Do(http.MethodPost, "/api/cote/event", map[string]any{
 		"harness_session_id": "sess-sm",
 		"project_key":        "github.com/acme/demo-sm",
 		"type":               "session.start",
@@ -98,7 +98,7 @@ func TestEventStateMachine(t *testing.T) {
 	}
 
 	// 2. status -> working + updates projects.status
-	st, b = nodeClient.Do(http.MethodPost, "/api/hub/event", map[string]any{
+	st, b = nodeClient.Do(http.MethodPost, "/api/cote/event", map[string]any{
 		"harness_session_id": "sess-sm",
 		"project_key":        "github.com/acme/demo-sm",
 		"type":               "status",
@@ -113,7 +113,7 @@ func TestEventStateMachine(t *testing.T) {
 	}
 
 	// 3. question -> needs_you + open requests record
-	st, b = nodeClient.Do(http.MethodPost, "/api/hub/event", map[string]any{
+	st, b = nodeClient.Do(http.MethodPost, "/api/cote/event", map[string]any{
 		"harness_session_id": "sess-sm",
 		"project_key":        "github.com/acme/demo-sm",
 		"type":               "question",
@@ -140,7 +140,7 @@ func TestEventStateMachine(t *testing.T) {
 	}
 
 	// 4. turn.end -> idle + request closed
-	st, b = nodeClient.Do(http.MethodPost, "/api/hub/event", map[string]any{
+	st, b = nodeClient.Do(http.MethodPost, "/api/cote/event", map[string]any{
 		"harness_session_id": "sess-sm",
 		"project_key":        "github.com/acme/demo-sm",
 		"type":               "turn.end",
@@ -169,14 +169,14 @@ func TestEventPayloadTruncated(t *testing.T) {
 	nodeClient, _ := hub.NewNode(t, wsAcmeID)
 
 	bigText := "<script>alert(1)</script>" + strings.Repeat("A", 10*1024)
-	status, body := nodeClient.Do(http.MethodPost, "/api/hub/event", map[string]any{
+	status, body := nodeClient.Do(http.MethodPost, "/api/cote/event", map[string]any{
 		"harness_session_id": "sess-trunc",
 		"project_key":        "github.com/acme/demo-trunc",
 		"type":               "status",
 		"payload":            map[string]any{"text": bigText},
 	})
 	if status != http.StatusOK {
-		t.Fatalf("POST /api/hub/event failed: %d %v", status, body)
+		t.Fatalf("POST /api/cote/event failed: %d %v", status, body)
 	}
 	if trunc, _ := body["truncated"].(bool); !trunc {
 		t.Fatalf("expected truncated=true in response, got %v", body)
@@ -211,7 +211,7 @@ func TestEventUsesServerTime(t *testing.T) {
 	nodeClient, _ := hub.NewNode(t, wsAcmeID)
 
 	before := time.Now().UTC().Add(-5 * time.Second)
-	status, body := nodeClient.Do(http.MethodPost, "/api/hub/event", map[string]any{
+	status, body := nodeClient.Do(http.MethodPost, "/api/cote/event", map[string]any{
 		"harness_session_id": "sess-clock",
 		"project_key":        "github.com/acme/demo-clock",
 		"type":               "heartbeat",
@@ -220,7 +220,7 @@ func TestEventUsesServerTime(t *testing.T) {
 	})
 	after := time.Now().UTC().Add(5 * time.Second)
 	if status != http.StatusOK {
-		t.Fatalf("POST /api/hub/event failed: %d %v", status, body)
+		t.Fatalf("POST /api/cote/event failed: %d %v", status, body)
 	}
 	eventID, _ := body["event_id"].(string)
 	sessID, _ := body["session_id"].(string)
@@ -259,14 +259,14 @@ func TestNodeCannotTouchOtherWorkspace(t *testing.T) {
 	acmeNode, _ := hub.NewNode(t, wsAcmeID)
 
 	// Acme node emits status event with Personal project's key
-	status, body := acmeNode.Do(http.MethodPost, "/api/hub/event", map[string]any{
+	status, body := acmeNode.Do(http.MethodPost, "/api/cote/event", map[string]any{
 		"harness_session_id": "sess-cross",
 		"project_key":        "github.com/personal/demo-shared-key",
 		"type":               "status",
 		"payload":            map[string]any{"text": "Acme overwrite attempt"},
 	})
 	if status != http.StatusOK {
-		t.Fatalf("POST /api/hub/event failed: %d %v", status, body)
+		t.Fatalf("POST /api/cote/event failed: %d %v", status, body)
 	}
 	acmeProjID, _ := body["project_id"].(string)
 	if acmeProjID == persProjID {
@@ -288,30 +288,30 @@ func TestProjectUpsertNodeUpdatesOnlyStatus(t *testing.T) {
 	})
 	nodeClient, _ := hub.NewNode(t, wsAcmeID)
 
-	// Create via /api/hub/project
-	st1, b1 := nodeClient.Do(http.MethodPost, "/api/hub/project", map[string]any{
+	// Create via /api/cote/project
+	st1, b1 := nodeClient.Do(http.MethodPost, "/api/cote/project", map[string]any{
 		"key":    "github.com/acme/demo-upsert",
 		"title":  "Initial Title",
 		"goal":   "Initial Goal",
 		"status": "Initial Status",
 	})
 	if st1 != http.StatusOK {
-		t.Fatalf("initial /api/hub/project failed: %d %v", st1, b1)
+		t.Fatalf("initial /api/cote/project failed: %d %v", st1, b1)
 	}
 	projID, _ := b1["project_id"].(string)
 	if projID == "" {
 		t.Fatalf("empty project_id: %v", b1)
 	}
 
-	// Update via /api/hub/project with new title, goal, and status -> ONLY status may change
-	st2, b2 := nodeClient.Do(http.MethodPost, "/api/hub/project", map[string]any{
+	// Update via /api/cote/project with new title, goal, and status -> ONLY status may change
+	st2, b2 := nodeClient.Do(http.MethodPost, "/api/cote/project", map[string]any{
 		"key":    "github.com/acme/demo-upsert",
 		"title":  "Attempted New Title",
 		"goal":   "Attempted New Goal",
 		"status": "Updated Status",
 	})
 	if st2 != http.StatusOK {
-		t.Fatalf("update /api/hub/project failed: %d %v", st2, b2)
+		t.Fatalf("update /api/cote/project failed: %d %v", st2, b2)
 	}
 	if b2["project_id"] != projID {
 		t.Fatalf("expected same project_id %s, got %v", projID, b2["project_id"])
@@ -338,20 +338,20 @@ func TestRevokedNodeRejectedOnEvent(t *testing.T) {
 	})
 	nodeClient, nodeID := hub.NewNode(t, wsAcmeID)
 
-	revStatus, revBody := owner.Do(http.MethodPost, "/api/hub/node/revoke", map[string]any{
+	revStatus, revBody := owner.Do(http.MethodPost, "/api/cote/node/revoke", map[string]any{
 		"node_id": nodeID,
 	})
 	if revStatus != http.StatusOK {
 		t.Fatalf("revoke failed: %d %v", revStatus, revBody)
 	}
 
-	evStatus, evBody := nodeClient.Do(http.MethodPost, "/api/hub/event", map[string]any{
+	evStatus, evBody := nodeClient.Do(http.MethodPost, "/api/cote/event", map[string]any{
 		"harness_session_id": "sess-rev",
 		"project_key":        "github.com/acme/demo-rev",
 		"type":               "heartbeat",
 		"payload":            map[string]any{},
 	})
 	if evStatus != http.StatusUnauthorized {
-		t.Fatalf("expected 401 for revoked node on /api/hub/event, got %d %v", evStatus, evBody)
+		t.Fatalf("expected 401 for revoked node on /api/cote/event, got %d %v", evStatus, evBody)
 	}
 }

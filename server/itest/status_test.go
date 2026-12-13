@@ -13,14 +13,14 @@ func TestHubStatusRequiresOwner(t *testing.T) {
 	})
 	nodeClient, _ := hub.NewNode(t, wsID)
 
-	anonStatus, anonBody := hub.Anon.Do(http.MethodGet, "/api/hub/status", nil)
+	anonStatus, anonBody := hub.Anon.Do(http.MethodGet, "/api/cote/status", nil)
 	if anonStatus != http.StatusUnauthorized {
-		t.Fatalf("expected 401 for anon GET /api/hub/status, got %d %v", anonStatus, anonBody)
+		t.Fatalf("expected 401 for anon GET /api/cote/status, got %d %v", anonStatus, anonBody)
 	}
 
-	nodeStatus, nodeBody := nodeClient.Do(http.MethodGet, "/api/hub/status", nil)
+	nodeStatus, nodeBody := nodeClient.Do(http.MethodGet, "/api/cote/status", nil)
 	if nodeStatus != http.StatusForbidden {
-		t.Fatalf("expected 403 for node GET /api/hub/status, got %d %v", nodeStatus, nodeBody)
+		t.Fatalf("expected 403 for node GET /api/cote/status, got %d %v", nodeStatus, nodeBody)
 	}
 }
 
@@ -29,9 +29,9 @@ func TestHubStatusProgressesFromEmptyToReady(t *testing.T) {
 	owner := hub.NewUser(t)
 
 	// 1. Fresh hub: ready == false, counts 0, workspaces/nodes/projects checks ok == false
-	st1, b1 := owner.Do(http.MethodGet, "/api/hub/status", nil)
+	st1, b1 := owner.Do(http.MethodGet, "/api/cote/status", nil)
 	if st1 != http.StatusOK {
-		t.Fatalf("expected 200 from /api/hub/status, got %d %v", st1, b1)
+		t.Fatalf("expected 200 from /api/cote/status, got %d %v", st1, b1)
 	}
 	if ready, _ := b1["ready"].(bool); ready {
 		t.Fatalf("expected ready=false on fresh hub, got true (%v)", b1)
@@ -87,30 +87,30 @@ func TestHubStatusProgressesFromEmptyToReady(t *testing.T) {
 	}
 	nodeClient := newClient(hub.URL, authBody["token"].(string))
 
-	pSt, pBody := nodeClient.Do(http.MethodPost, "/api/hub/project", map[string]any{
+	pSt, pBody := nodeClient.Do(http.MethodPost, "/api/cote/project", map[string]any{
 		"key":    "github.com/personal/demo-ready",
 		"title":  "Demo Ready",
 		"goal":   "Verify readiness",
 		"status": "Running",
 	})
 	if pSt != http.StatusOK {
-		t.Fatalf("/api/hub/project failed: %d %v", pSt, pBody)
+		t.Fatalf("/api/cote/project failed: %d %v", pSt, pBody)
 	}
 
-	eSt, eBody := nodeClient.Do(http.MethodPost, "/api/hub/event", map[string]any{
+	eSt, eBody := nodeClient.Do(http.MethodPost, "/api/cote/event", map[string]any{
 		"harness_session_id": "agy-ready-1",
 		"project_key":        "github.com/personal/demo-ready",
 		"type":               "session.start",
 		"payload":            map[string]any{},
 	})
 	if eSt != http.StatusOK {
-		t.Fatalf("/api/hub/event failed: %d %v", eSt, eBody)
+		t.Fatalf("/api/cote/event failed: %d %v", eSt, eBody)
 	}
 
-	// 3. Re-check GET /api/hub/status -> ready == true
-	st2, b2 := owner.Do(http.MethodGet, "/api/hub/status", nil)
+	// 3. Re-check GET /api/cote/status -> ready == true
+	st2, b2 := owner.Do(http.MethodGet, "/api/cote/status", nil)
 	if st2 != http.StatusOK {
-		t.Fatalf("expected 200 from /api/hub/status, got %d %v", st2, b2)
+		t.Fatalf("expected 200 from /api/cote/status, got %d %v", st2, b2)
 	}
 	if ready, _ := b2["ready"].(bool); !ready {
 		t.Fatalf("expected ready=true after setup, got false (%v)", b2)

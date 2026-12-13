@@ -1,25 +1,25 @@
 services:
-  agent-hub:
+  agentcote:
     build:
       context: .
       dockerfile: server/Dockerfile
     ports:
       # Loopback-only binding for local use.
-      # For public/LAN exposure, put behind HTTPS reverse proxy, set APP_URL=https://hub.example.com,
-      # remove HUB_LOCAL_NO_MFA, and configure SMTP_* for mandatory email OTP MFA.
+      # For public/LAN exposure, put behind HTTPS reverse proxy, set APP_URL=https://cote.example.com,
+      # remove COTE_LOCAL_NO_MFA, and configure SMTP_* for mandatory email OTP MFA.
       - "127.0.0.1:8090:8080"
     environment:
       APP_URL: "http://127.0.0.1:8090"
       # Local-only convenience (auto-disabled if APP_URL is non-loopback or FLY_APP_NAME is set).
-      # Remove HUB_LOCAL_NO_MFA and set SMTP_* below before exposing beyond localhost.
-      HUB_LOCAL_NO_MFA: "1"
+      # Remove COTE_LOCAL_NO_MFA and set SMTP_* below before exposing beyond localhost.
+      COTE_LOCAL_NO_MFA: "1"
       # SMTP_HOST: "smtp.example.com"
       # SMTP_PORT: "587"
       # SMTP_USER: "mailer@example.com"
       # SMTP_PASS: "change-me"
-      # SMTP_FROM: "hub@example.com"
+      # SMTP_FROM: "cote@example.com"
       # BACKUP_S3_ENDPOINT: "https://s3.example.com"
-      # BACKUP_S3_BUCKET: "agent-hub-backups"
+      # BACKUP_S3_BUCKET: "agentcote-backups"
       # BACKUP_S3_REGION: "auto"
       # BACKUP_S3_KEY: "change-me"
       # BACKUP_S3_SECRET: "change-me"

@@ -29,9 +29,9 @@
 ## S2 SSE
 
 - **Date:** 2026-12-13
-- **Question:** Does an already-open PocketBase `/api/realtime` SSE stream stop delivering events to a node immediately after `POST /api/hub/node/revoke`, and what is PocketBase's idle disconnect behavior?
-- **Method:** Ran a throwaway Go spike (`spikes/s2_sse/main.go`, gitignored) against real `server/bin/pocketbase`: authenticated a node in `Acme`, opened `GET /api/realtime`, subscribed to `requests` (`204`), created a `requests` record (confirmed live SSE delivery), revoked the node via owner `POST /api/hub/node/revoke` (`200`), and created a second `requests` record while monitoring the still-open SSE stream for 2 s.
-- **Result:** Pre-revocation `requests` event arrived immediately over SSE; after `POST /api/hub/node/revoke`, **no event was delivered** on the open SSE stream (stream stayed silent; PocketBase re-evaluates auth/view rules and stops delivering to revoked auth records). PocketBase's default realtime idle timeout is 5 minutes.
+- **Question:** Does an already-open PocketBase `/api/realtime` SSE stream stop delivering events to a node immediately after `POST /api/cote/node/revoke`, and what is PocketBase's idle disconnect behavior?
+- **Method:** Ran a throwaway Go spike (`spikes/s2_sse/main.go`, gitignored) against real `server/bin/pocketbase`: authenticated a node in `Acme`, opened `GET /api/realtime`, subscribed to `requests` (`204`), created a `requests` record (confirmed live SSE delivery), revoked the node via owner `POST /api/cote/node/revoke` (`200`), and created a second `requests` record while monitoring the still-open SSE stream for 2 s.
+- **Result:** Pre-revocation `requests` event arrived immediately over SSE; after `POST /api/cote/node/revoke`, **no event was delivered** on the open SSE stream (stream stayed silent; PocketBase re-evaluates auth/view rules and stops delivering to revoked auth records). PocketBase's default realtime idle timeout is 5 minutes.
 - **Decision:** Keep SSE wake-only in P2 (clients reconnect on 5-min idle EOF) paired with a lease poll fallback so no message is lost across disconnects and revoked nodes receive no new events.
 
 ## S3 asyncRewake
@@ -53,15 +53,15 @@
 ## S5 Revocation
 
 - **Date:** 2026-12-13
-- **Question:** Does rotating a node's password + `refreshTokenKey()` on `POST /api/hub/node/revoke` immediately invalidate pre-existing node JWTs?
+- **Question:** Does rotating a node's password + `refreshTokenKey()` on `POST /api/cote/node/revoke` immediately invalidate pre-existing node JWTs?
 - **Method:** Tested in `TestRevokedNodeRejected` and `TestRevokedNodeRejectedOnEvent` using the exact JWT obtained before revoking the node.
-- **Result:** Verified on PocketBase `v0.43.1` that rotating the node's password (`node.setPassword(...)`) + `node.refreshTokenKey()` inside `POST /api/hub/node/revoke` **immediately invalidates pre-existing JWTs** (in PocketBase `core/record_model.go`, changing password automatically rotates `tokenKey`, invalidating the JWT signing key immediately; `refreshTokenKey()` is also called explicitly for defense-in-depth):
-  - `GET /api/hub/me` → `401`
-  - `POST /api/hub/event` → `401`
+- **Result:** Verified on PocketBase `v0.43.1` that rotating the node's password (`node.setPassword(...)`) + `node.refreshTokenKey()` inside `POST /api/cote/node/revoke` **immediately invalidates pre-existing JWTs** (in PocketBase `core/record_model.go`, changing password automatically rotates `tokenKey`, invalidating the JWT signing key immediately; `refreshTokenKey()` is also called explicitly for defense-in-depth):
+  - `GET /api/cote/me` → `401`
+  - `POST /api/cote/event` → `401`
   - `POST /api/collections/nodes/auth-refresh` → `401`
   - `GET /api/collections/projects/records` → `0` items; `GET /api/collections/projects/records/<id>` → `404`
   - Re-auth via `POST /api/collections/nodes/auth-with-password` with old password → `400`
-- **Decision:** Keep password rotation + `refreshTokenKey()` + `revoked = true` in `POST /api/hub/node/revoke` (zero TTL window gap).
+- **Decision:** Keep password rotation + `refreshTokenKey()` + `revoked = true` in `POST /api/cote/node/revoke` (zero TTL window gap).
 
 ## S6 Fly edge header
 
@@ -75,6 +75,6 @@
 
 - **Task 2 (`docker build`):** Local `docker build -f server/Dockerfile -t agent-hub-server:test .` was deferred because the Docker daemon is not running on the dev machine. The Go static Linux cross-compile (`CGO_ENABLED=0 GOOS=linux go build -trimpath`) succeeded locally; `docker build` should be verified once Docker is running or in CI.
 - **Task 3 (`settings_sync.pb.js` hook):** PocketBase `v0.43.1` excludes `OnServe` from JSVM (`plugins/jsvm/binds.go`). `server/pb_hooks/settings_sync.pb.js` uses `onBootstrap((e) => { e.next(); ... })` instead, which runs after DB/migrations/settings initialization.
-- **Task 3 (`nodes` collection rules):** `createRule`, `updateRule`, and `deleteRule` on `nodes` are set to `null` (superuser and `/api/hub/*` hooks only) rather than owner-writable, matching the enrollment/revocation hook design.
-- **Task 5 (`TestRevokedNodeRejected`):** Exercised `GET /api/hub/me`, `POST /api/collections/nodes/auth-refresh`, `projects` list/view, and password re-auth until `POST /api/hub/event` landed in Task 8 (now also covered by `TestRevokedNodeRejectedOnEvent`).
+- **Task 3 (`nodes` collection rules):** `createRule`, `updateRule`, and `deleteRule` on `nodes` are set to `null` (superuser and `/api/cote/*` hooks only) rather than owner-writable, matching the enrollment/revocation hook design.
+- **Task 5 (`TestRevokedNodeRejected`):** Exercised `GET /api/cote/me`, `POST /api/collections/nodes/auth-refresh`, `projects` list/view, and password re-auth until `POST /api/cote/event` landed in Task 8 (now also covered by `TestRevokedNodeRejectedOnEvent`).
 - **Task 12 (Step 5 live Fly deploy):** Deferred until explicit user go-ahead (no `fly` commands executed during automated build).

@@ -1,5 +1,5 @@
 # Replace with <name>-staging or <name>-prod (or pass --app <name> to fly deploy).
-app = "agent-hub-staging"
+app = "agentcote-staging"
 primary_region = "iad"
 
 [build]

@@ -115,7 +115,7 @@ const LOOPBACK_URL_RE = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/.*)
 const LOOPBACK_ADDR_RE = /^(127\.0\.0\.1|localhost|\[::1\]):\d+$/i;
 
 function isLocalNoMFA(app) {
-  if ($os.getenv("HUB_LOCAL_NO_MFA") !== "1") {
+  if ($os.getenv("COTE_LOCAL_NO_MFA") !== "1" && $os.getenv("HUB_LOCAL_NO_MFA") !== "1") {
     return false;
   }
   if ($os.getenv("FLY_APP_NAME")) {

@@ -13,7 +13,7 @@ migrate((app) => {
   // App settings: rate limits, daily backups, optional S3 and SMTP from env
   const settings = app.settings();
 
-  settings.meta.appName = "Agent Hub";
+  settings.meta.appName = "AgentCote";
   const appURL = $os.getenv("APP_URL");
   if (appURL) {
     settings.meta.appURL = appURL;

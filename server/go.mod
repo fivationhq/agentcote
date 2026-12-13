@@ -1,4 +1,4 @@
-module agent-hub/server
+module agentcote/server
 
 go 1.27
 

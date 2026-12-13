@@ -62,32 +62,41 @@ printf 'hello acmesecretcorp world\n' > "${REPO}/file.txt"
 (cd "$REPO" && git add file.txt)
 
 set +e
-OUT1="$(cd "$REPO" && AGENT_HUB_PRIVATE_TERMS="$TERMS_FILE" bash "$CHECK_SCRIPT" 2>&1)"
+OUT1="$(cd "$REPO" && env -u AGENT_HUB_PRIVATE_TERMS AGENTCOTE_PRIVATE_TERMS="$TERMS_FILE" bash "$CHECK_SCRIPT" 2>&1)"
 RC1=$?
 set -e
 
-assert_eq "hit returns exit 1" "1" "$RC1"
+assert_eq "hit returns exit 1 (AGENTCOTE_PRIVATE_TERMS)" "1" "$RC1"
 assert_contains "hit prints file.txt:1" "file.txt:1" "$OUT1"
 assert_not_contains "hit redacts original term" "AcmeSecretCorp" "$OUT1"
 assert_not_contains "hit redacts matched lowercase term" "acmesecretcorp" "$OUT1"
+
+# Test 1b: legacy AGENT_HUB_PRIVATE_TERMS fallback also catches hit
+set +e
+OUT1B="$(cd "$REPO" && env -u AGENTCOTE_PRIVATE_TERMS AGENT_HUB_PRIVATE_TERMS="$TERMS_FILE" bash "$CHECK_SCRIPT" 2>&1)"
+RC1B=$?
+set -e
+
+assert_eq "legacy AGENT_HUB_PRIVATE_TERMS fallback returns exit 1" "1" "$RC1B"
+assert_contains "legacy fallback prints file.txt:1" "file.txt:1" "$OUT1B"
 
 # Test 2: remove the word, stage it -> exit 0
 printf 'hello acme world\n' > "${REPO}/file.txt"
 (cd "$REPO" && git add file.txt)
 
 set +e
-OUT2="$(cd "$REPO" && AGENT_HUB_PRIVATE_TERMS="$TERMS_FILE" bash "$CHECK_SCRIPT" 2>&1)"
+OUT2="$(cd "$REPO" && env -u AGENT_HUB_PRIVATE_TERMS AGENTCOTE_PRIVATE_TERMS="$TERMS_FILE" bash "$CHECK_SCRIPT" 2>&1)"
 RC2=$?
 set -e
 
 assert_eq "clean repo returns exit 0" "0" "$RC2"
 
-# Test 3: missing term file locally (unset AGENT_HUB_PRIVATE_TERMS, empty HOME, unset CI) -> exit 2
+# Test 3: missing term file locally (unset both env vars, empty HOME, unset CI) -> exit 2
 EMPTY_HOME="${TMPDIR_ROOT}/empty-home"
 mkdir -p "$EMPTY_HOME"
 
 set +e
-OUT3="$(cd "$REPO" && env -u AGENT_HUB_PRIVATE_TERMS -u CI HOME="$EMPTY_HOME" bash "$CHECK_SCRIPT" 2>&1)"
+OUT3="$(cd "$REPO" && env -u AGENTCOTE_PRIVATE_TERMS -u AGENT_HUB_PRIVATE_TERMS -u CI HOME="$EMPTY_HOME" bash "$CHECK_SCRIPT" 2>&1)"
 RC3=$?
 set -e
 
@@ -96,7 +105,7 @@ assert_eq "missing term file locally returns exit 2" "2" "$RC3"
 # Test 4: CI=true and missing term file -> exit 0 with loud warning on stderr
 set +e
 STDERR4="${TMPDIR_ROOT}/stderr4.txt"
-OUT4="$(cd "$REPO" && env -u AGENT_HUB_PRIVATE_TERMS HOME="$EMPTY_HOME" CI=true bash "$CHECK_SCRIPT" 2>"$STDERR4")"
+OUT4="$(cd "$REPO" && env -u AGENTCOTE_PRIVATE_TERMS -u AGENT_HUB_PRIVATE_TERMS HOME="$EMPTY_HOME" CI=true bash "$CHECK_SCRIPT" 2>"$STDERR4")"
 RC4=$?
 ERR4="$(cat "$STDERR4")"
 set -e

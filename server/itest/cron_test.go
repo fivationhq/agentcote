@@ -9,8 +9,8 @@ import (
 func TestStaleMarksWorkingOnly(t *testing.T) {
 	t.Run("marks working stale and wipes expired enrollment credentials", func(t *testing.T) {
 		hub := startHubWithEnv(t, map[string]string{
-			"HUB_TEST":      "1",
-			"HUB_STALE_MIN": "0",
+			"COTE_TEST":      "1",
+			"COTE_STALE_MIN": "0",
 		})
 		wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{
 			"name":                "Acme",
@@ -58,9 +58,9 @@ func TestStaleMarksWorkingOnly(t *testing.T) {
 			"credentials":      []map[string]any{{"password": "should-be-wiped"}},
 		})
 
-		status, body := hub.Anon.Do(http.MethodPost, "/api/hub/test/run-cron", nil)
+		status, body := hub.Anon.Do(http.MethodPost, "/api/cote/test/run-cron", nil)
 		if status != http.StatusOK {
-			t.Fatalf("expected 200 from /api/hub/test/run-cron, got %d %v", status, body)
+			t.Fatalf("expected 200 from /api/cote/test/run-cron, got %d %v", status, body)
 		}
 
 		// working -> stale
@@ -88,11 +88,11 @@ func TestStaleMarksWorkingOnly(t *testing.T) {
 		}
 	})
 
-	t.Run("run-cron route disabled without HUB_TEST=1", func(t *testing.T) {
+	t.Run("run-cron route disabled without COTE_TEST=1", func(t *testing.T) {
 		hub := startHub(t)
-		status, body := hub.Anon.Do(http.MethodPost, "/api/hub/test/run-cron", nil)
+		status, body := hub.Anon.Do(http.MethodPost, "/api/cote/test/run-cron", nil)
 		if status != http.StatusNotFound {
-			t.Fatalf("expected 404 when HUB_TEST is unset, got %d %v", status, body)
+			t.Fatalf("expected 404 when COTE_TEST is unset, got %d %v", status, body)
 		}
 	})
 }

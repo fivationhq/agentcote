@@ -1,4 +1,4 @@
-# Deploying Agent Hub to Fly.io
+# Deploying AgentCote to Fly.io
 
 Run separate Fly apps for **staging** (`<name>-staging`) and **production** (`<name>-prod`), each with its own persistent volume, SMTP sender, and S3 backup bucket/prefix.
 
@@ -27,9 +27,9 @@ fly secrets set --app <app> \
   SMTP_PORT="587" \
   SMTP_USER="mailer@example.com" \
   SMTP_PASS="<smtp-password>" \
-  SMTP_FROM="hub@example.com" \
+  SMTP_FROM="cote@example.com" \
   BACKUP_S3_ENDPOINT="https://s3.example.com" \
-  BACKUP_S3_BUCKET="agent-hub-backups" \
+  BACKUP_S3_BUCKET="agentcote-backups" \
   BACKUP_S3_REGION="auto" \
   BACKUP_S3_KEY="<s3-access-key>" \
   BACKUP_S3_SECRET="<s3-secret-key>"
@@ -57,7 +57,7 @@ fly logs --app <app> | grep "SETUP LINK:"
 
 Open `https://<app>.fly.dev/#/setup/<token>` on your browser or phone:
 
-1. Click **Test SMTP** (calls `GET /api/hub/setup/smtp-check` with `X-Setup-Token`).
+1. Click **Test SMTP** (calls `GET /api/cote/setup/smtp-check` with `X-Setup-Token`).
 2. Create the owner account (consumes the one-time setup token).
 3. Sign in at `#/login` with your password and the email OTP code.
 4. Create your workspaces (e.g. `Acme`, `Personal`).

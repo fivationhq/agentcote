@@ -42,7 +42,7 @@ func TestSetupCreatesOwnerOnce(t *testing.T) {
 
 	// SMTP check with valid unused token -> 200 and sends test email
 	prevEmails := hub.SMTP.Count()
-	chkStatus, chkBody := hub.Anon.DoWithHeaders(http.MethodGet, "/api/hub/setup/smtp-check", nil, map[string]string{
+	chkStatus, chkBody := hub.Anon.DoWithHeaders(http.MethodGet, "/api/cote/setup/smtp-check", nil, map[string]string{
 		"X-Setup-Token": token,
 	})
 	if chkStatus != http.StatusOK {
@@ -50,30 +50,30 @@ func TestSetupCreatesOwnerOnce(t *testing.T) {
 	}
 	_ = hub.SMTP.WaitForEmail(t, prevEmails, 5*time.Second)
 
-	// POST /api/hub/setup -> 200 with mfa_required: true
-	status, body := hub.Anon.Do(http.MethodPost, "/api/hub/setup", map[string]any{
+	// POST /api/cote/setup -> 200 with mfa_required: true
+	status, body := hub.Anon.Do(http.MethodPost, "/api/cote/setup", map[string]any{
 		"token":    token,
 		"email":    "owner@example.com",
 		"password": "StrongPassword123!",
 		"name":     "Demo Owner",
 	})
 	if status != http.StatusOK {
-		t.Fatalf("expected 200 from /api/hub/setup, got %d (body=%v)", status, body)
+		t.Fatalf("expected 200 from /api/cote/setup, got %d (body=%v)", status, body)
 	}
 	if mfaReq, _ := body["mfa_required"].(bool); !mfaReq {
 		t.Fatalf("expected mfa_required=true in setup response, got %v", body)
 	}
 
 	// smtp-check with same token now -> 403
-	chkStatus2, chkBody2 := hub.Anon.DoWithHeaders(http.MethodGet, "/api/hub/setup/smtp-check", nil, map[string]string{
+	chkStatus2, chkBody2 := hub.Anon.DoWithHeaders(http.MethodGet, "/api/cote/setup/smtp-check", nil, map[string]string{
 		"X-Setup-Token": token,
 	})
 	if chkStatus2 != http.StatusForbidden {
 		t.Fatalf("expected 403 from smtp-check after setup, got %d (body=%v)", chkStatus2, chkBody2)
 	}
 
-	// POST /api/hub/setup again with same token -> 403
-	status2, body2 := hub.Anon.Do(http.MethodPost, "/api/hub/setup", map[string]any{
+	// POST /api/cote/setup again with same token -> 403
+	status2, body2 := hub.Anon.Do(http.MethodPost, "/api/cote/setup", map[string]any{
 		"token":    token,
 		"email":    "owner2@example.com",
 		"password": "StrongPassword123!",
@@ -83,13 +83,13 @@ func TestSetupCreatesOwnerOnce(t *testing.T) {
 		t.Fatalf("expected 403 on reused setup token, got %d (body=%v)", status2, body2)
 	}
 
-	// Seed a second unused token via superuser; POST /api/hub/setup -> 403 because user already exists
+	// Seed a second unused token via superuser; POST /api/cote/setup -> 403 because user already exists
 	secondToken := "SECONDUNUSEDTOKEN23456789ABCDEFG"
 	mustCreate(t, hub.Super, "setup_tokens", map[string]any{
 		"token_hash": sha256Hex(secondToken),
 		"used":       false,
 	})
-	status3, body3 := hub.Anon.Do(http.MethodPost, "/api/hub/setup", map[string]any{
+	status3, body3 := hub.Anon.Do(http.MethodPost, "/api/cote/setup", map[string]any{
 		"token":    secondToken,
 		"email":    "owner3@example.com",
 		"password": "StrongPassword123!",
@@ -111,7 +111,7 @@ func TestSetupRequiresSMTP(t *testing.T) {
 
 	token := extractSetupToken(t, hub)
 
-	status, body := hub.Anon.Do(http.MethodPost, "/api/hub/setup", map[string]any{
+	status, body := hub.Anon.Do(http.MethodPost, "/api/cote/setup", map[string]any{
 		"token":    token,
 		"email":    "owner@example.com",
 		"password": "StrongPassword123!",
@@ -155,7 +155,7 @@ func TestSetupTokenNotInDB(t *testing.T) {
 
 func TestLocalNoMFAAllowsPasswordOnlyOnLoopback(t *testing.T) {
 	hub := startHubWithEnv(t, map[string]string{
-		"HUB_LOCAL_NO_MFA": "1",
+		"COTE_LOCAL_NO_MFA": "1",
 		"SMTP_HOST":        "",
 		"SMTP_PORT":        "",
 		"SMTP_USER":        "",
@@ -165,14 +165,14 @@ func TestLocalNoMFAAllowsPasswordOnlyOnLoopback(t *testing.T) {
 
 	token := extractSetupToken(t, hub)
 
-	status, body := hub.Anon.Do(http.MethodPost, "/api/hub/setup", map[string]any{
+	status, body := hub.Anon.Do(http.MethodPost, "/api/cote/setup", map[string]any{
 		"token":    token,
 		"email":    "owner@example.com",
 		"password": "StrongPassword123!",
 		"name":     "Demo Owner",
 	})
 	if status != http.StatusOK {
-		t.Fatalf("expected 200 from /api/hub/setup in local no-MFA mode, got %d (body=%v)", status, body)
+		t.Fatalf("expected 200 from /api/cote/setup in local no-MFA mode, got %d (body=%v)", status, body)
 	}
 	if mfaReq, ok := body["mfa_required"].(bool); !ok || mfaReq {
 		t.Fatalf("expected mfa_required=false in local no-MFA setup response, got %v", body)
@@ -204,7 +204,7 @@ func TestLocalNoMFAAllowsPasswordOnlyOnLoopback(t *testing.T) {
 func TestLocalNoMFARejectedForPublicURL(t *testing.T) {
 	t.Run("public_app_url", func(t *testing.T) {
 		hub := startHubWithEnv(t, map[string]string{
-			"HUB_LOCAL_NO_MFA": "1",
+			"COTE_LOCAL_NO_MFA": "1",
 			"APP_URL":          "https://hub.example.com",
 			"SMTP_HOST":        "",
 			"SMTP_PORT":        "",
@@ -215,14 +215,14 @@ func TestLocalNoMFARejectedForPublicURL(t *testing.T) {
 
 		token := extractSetupToken(t, hub)
 
-		status, body := hub.Anon.Do(http.MethodPost, "/api/hub/setup", map[string]any{
+		status, body := hub.Anon.Do(http.MethodPost, "/api/cote/setup", map[string]any{
 			"token":    token,
 			"email":    "owner@example.com",
 			"password": "StrongPassword123!",
 			"name":     "Demo Owner",
 		})
 		if status != http.StatusPreconditionFailed {
-			t.Fatalf("expected 412 when APP_URL is public even with HUB_LOCAL_NO_MFA=1, got %d (body=%v)", status, body)
+			t.Fatalf("expected 412 when APP_URL is public even with COTE_LOCAL_NO_MFA=1, got %d (body=%v)", status, body)
 		}
 		if body["error"] != "smtp_required" {
 			t.Fatalf("expected error=smtp_required, got %v", body)
@@ -231,7 +231,7 @@ func TestLocalNoMFARejectedForPublicURL(t *testing.T) {
 
 	t.Run("fly_env", func(t *testing.T) {
 		hub := startHubWithEnv(t, map[string]string{
-			"HUB_LOCAL_NO_MFA": "1",
+			"COTE_LOCAL_NO_MFA": "1",
 			"FLY_APP_NAME":     "demo-hub",
 			"SMTP_HOST":        "",
 			"SMTP_PORT":        "",
@@ -242,14 +242,14 @@ func TestLocalNoMFARejectedForPublicURL(t *testing.T) {
 
 		token := extractSetupToken(t, hub)
 
-		status, body := hub.Anon.Do(http.MethodPost, "/api/hub/setup", map[string]any{
+		status, body := hub.Anon.Do(http.MethodPost, "/api/cote/setup", map[string]any{
 			"token":    token,
 			"email":    "owner@example.com",
 			"password": "StrongPassword123!",
 			"name":     "Demo Owner",
 		})
 		if status != http.StatusPreconditionFailed {
-			t.Fatalf("expected 412 when FLY_APP_NAME is set even with HUB_LOCAL_NO_MFA=1, got %d (body=%v)", status, body)
+			t.Fatalf("expected 412 when FLY_APP_NAME is set even with COTE_LOCAL_NO_MFA=1, got %d (body=%v)", status, body)
 		}
 		if body["error"] != "smtp_required" {
 			t.Fatalf("expected error=smtp_required, got %v", body)
@@ -259,7 +259,7 @@ func TestLocalNoMFARejectedForPublicURL(t *testing.T) {
 
 func TestSetupCreatesStarterWorkspaces(t *testing.T) {
 	hub := startHubWithEnv(t, map[string]string{
-		"HUB_LOCAL_NO_MFA": "1",
+		"COTE_LOCAL_NO_MFA": "1",
 		"SMTP_HOST":        "",
 		"SMTP_PORT":        "",
 		"SMTP_USER":        "",
@@ -269,7 +269,7 @@ func TestSetupCreatesStarterWorkspaces(t *testing.T) {
 
 	token := extractSetupToken(t, hub)
 
-	status, body := hub.Anon.Do(http.MethodPost, "/api/hub/setup", map[string]any{
+	status, body := hub.Anon.Do(http.MethodPost, "/api/cote/setup", map[string]any{
 		"token":      token,
 		"email":      "owner@example.com",
 		"password":   "StrongPassword123!",
@@ -277,7 +277,7 @@ func TestSetupCreatesStarterWorkspaces(t *testing.T) {
 		"workspaces": []string{"Personal", "Acme", "Personal", ""},
 	})
 	if status != http.StatusOK {
-		t.Fatalf("expected 200 from /api/hub/setup, got %d (body=%v)", status, body)
+		t.Fatalf("expected 200 from /api/cote/setup, got %d (body=%v)", status, body)
 	}
 	if body["workspaces_created"] != float64(2) {
 		t.Fatalf("expected workspaces_created=2, got %v (body=%v)", body["workspaces_created"], body)

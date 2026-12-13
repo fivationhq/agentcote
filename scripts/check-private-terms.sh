@@ -15,14 +15,22 @@ for arg in "$@"; do
   esac
 done
 
-TERMS_FILE="${AGENT_HUB_PRIVATE_TERMS:-${HOME}/.config/agent-hub/private-terms.txt}"
+if [[ -n "${AGENTCOTE_PRIVATE_TERMS:-}" ]]; then
+  TERMS_FILE="$AGENTCOTE_PRIVATE_TERMS"
+elif [[ -n "${AGENT_HUB_PRIVATE_TERMS:-}" ]]; then
+  TERMS_FILE="$AGENT_HUB_PRIVATE_TERMS"
+elif [[ -f "${HOME}/.config/agentcote/private-terms.txt" ]]; then
+  TERMS_FILE="${HOME}/.config/agentcote/private-terms.txt"
+else
+  TERMS_FILE="${HOME}/.config/agent-hub/private-terms.txt"
+fi
 
 if [[ ! -f "$TERMS_FILE" ]]; then
   if [[ "${CI:-}" == "true" ]]; then
     echo "WARNING: Private terms file not found (${TERMS_FILE}); skipping private-terms check in CI." >&2
     exit 0
   fi
-  echo "ERROR: Private terms file not found. Set AGENT_HUB_PRIVATE_TERMS or create ~/.config/agent-hub/private-terms.txt" >&2
+  echo "ERROR: Private terms file not found. Set AGENTCOTE_PRIVATE_TERMS (or AGENT_HUB_PRIVATE_TERMS) or create ~/.config/agentcote/private-terms.txt" >&2
   exit 2
 fi
 

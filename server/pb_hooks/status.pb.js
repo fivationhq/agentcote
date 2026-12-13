@@ -1,6 +1,6 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-routerAdd("GET", "/api/hub/status", (e) => {
+routerAdd("GET", "/api/cote/status", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
   util.ownerOrDeny(e);
 
@@ -75,7 +75,7 @@ routerAdd("GET", "/api/hub/status", (e) => {
       detail:
         activeNodes.length > 0
           ? activeNodes.length + " active node(s) enrolled"
-          : "Enroll a machine with `hub enroll`",
+          : "Enroll a machine with `cote enroll`",
       action: activeNodes.length > 0 ? null : { label: "Enroll node", route: "#/enroll" },
     },
     {
@@ -86,7 +86,7 @@ routerAdd("GET", "/api/hub/status", (e) => {
       detail:
         activeProjects.length > 0
           ? activeProjects.length + " active project(s) registered"
-          : "Register a project with `hub add`",
+          : "Register a project with `cote add`",
       action: activeProjects.length > 0 ? null : { label: "View board", route: "#/" },
     },
     {
