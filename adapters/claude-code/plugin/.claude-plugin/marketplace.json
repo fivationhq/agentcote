@@ -1,0 +1,14 @@
+{
+  "name": "agent-hub-local",
+  "owner": {
+    "name": "Agent Hub"
+  },
+  "plugins": [
+    {
+      "name": "agent-hub",
+      "source": "./",
+      "description": "Monitor-only Agent Hub adapter for Claude Code (status, questions, and project registration).",
+      "version": "0.1.0"
+    }
+  ]
+}
