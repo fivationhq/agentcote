@@ -19,7 +19,7 @@ $Repo = if ($env:COTE_REPO) {
 } elseif ($env:HUB_REPO) {
     $env:HUB_REPO
 } else {
-    "farhad-abtahi/agentcote"
+    "fivationhq/agentcote"
 }
 
 $ReleaseBase = if ($env:COTE_RELEASE_BASE) {

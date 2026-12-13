@@ -10,27 +10,27 @@ Key facts for agents:
 
 ## Docs for agents
 
-- [Using AgentCote from a session](https://github.com/farhad-abtahi/agentcote/blob/main/docs/agents/using-agentcote.md): when and how to report, and the rules
-- [Adding a harness](https://github.com/farhad-abtahi/agentcote/blob/main/docs/agents/adding-a-harness.md): the event contract and steps
-- [AGENTS.md](https://github.com/farhad-abtahi/agentcote/blob/main/AGENTS.md): rules for agents changing this repository
+- [Using AgentCote from a session](https://github.com/fivationhq/agentcote/blob/main/docs/agents/using-agentcote.md): when and how to report, and the rules
+- [Adding a harness](https://github.com/fivationhq/agentcote/blob/main/docs/agents/adding-a-harness.md): the event contract and steps
+- [AGENTS.md](https://github.com/fivationhq/agentcote/blob/main/AGENTS.md): rules for agents changing this repository
 
 ## Reference
 
-- [CLI reference](https://github.com/farhad-abtahi/agentcote/blob/main/docs/reference/cli.md)
-- [HTTP API reference](https://github.com/farhad-abtahi/agentcote/blob/main/docs/reference/api.md)
-- [Configuration](https://github.com/farhad-abtahi/agentcote/blob/main/docs/reference/configuration.md)
+- [CLI reference](https://github.com/fivationhq/agentcote/blob/main/docs/reference/cli.md)
+- [HTTP API reference](https://github.com/fivationhq/agentcote/blob/main/docs/reference/api.md)
+- [Configuration](https://github.com/fivationhq/agentcote/blob/main/docs/reference/configuration.md)
 
 ## Guides for people
 
-- [Getting started](https://github.com/farhad-abtahi/agentcote/blob/main/docs/guide/getting-started.md)
-- [Using AgentCote](https://github.com/farhad-abtahi/agentcote/blob/main/docs/guide/using.md)
-- [Security and privacy](https://github.com/farhad-abtahi/agentcote/blob/main/docs/guide/security.md)
-- [Troubleshooting](https://github.com/farhad-abtahi/agentcote/blob/main/docs/guide/troubleshooting.md)
+- [Getting started](https://github.com/fivationhq/agentcote/blob/main/docs/guide/getting-started.md)
+- [Using AgentCote](https://github.com/fivationhq/agentcote/blob/main/docs/guide/using.md)
+- [Security and privacy](https://github.com/fivationhq/agentcote/blob/main/docs/guide/security.md)
+- [Troubleshooting](https://github.com/fivationhq/agentcote/blob/main/docs/guide/troubleshooting.md)
 
 ## Optional
 
-- [Versioning and compatibility](https://github.com/farhad-abtahi/agentcote/blob/main/docs/VERSIONING.md)
-- [Changelog](https://github.com/farhad-abtahi/agentcote/blob/main/CHANGELOG.md)
-- [Design](https://github.com/farhad-abtahi/agentcote/blob/main/docs/design.md)
-- [User stories](https://github.com/farhad-abtahi/agentcote/blob/main/docs/user-stories.md)
-- [Test plan](https://github.com/farhad-abtahi/agentcote/blob/main/docs/test-plan.md)
+- [Versioning and compatibility](https://github.com/fivationhq/agentcote/blob/main/docs/VERSIONING.md)
+- [Changelog](https://github.com/fivationhq/agentcote/blob/main/CHANGELOG.md)
+- [Design](https://github.com/fivationhq/agentcote/blob/main/docs/design.md)
+- [User stories](https://github.com/fivationhq/agentcote/blob/main/docs/user-stories.md)
+- [Test plan](https://github.com/fivationhq/agentcote/blob/main/docs/test-plan.md)

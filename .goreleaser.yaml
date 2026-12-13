@@ -46,7 +46,7 @@ release:
     - glob: install.sh
     - glob: install.ps1
 
-# Homebrew tap cask (forks: replace farhad-abtahi with your GitHub owner and set
+# Homebrew tap cask (forks: replace fivationhq with your GitHub owner and set
 # HOMEBREW_TAP_GITHUB_TOKEN in GitHub Actions secrets before tagging a release).
 homebrew_casks:
   - name: cote
@@ -55,26 +55,26 @@ homebrew_casks:
     binaries:
       - cote
     repository:
-      owner: farhad-abtahi
+      owner: fivationhq
       name: homebrew-tap
       token: '{{ envOrDefault "HOMEBREW_TAP_GITHUB_TOKEN" "" }}'
     skip_upload: '{{ if isEnvSet "HOMEBREW_TAP_GITHUB_TOKEN" }}false{{ else }}true{{ end }}'
-    homepage: "https://github.com/farhad-abtahi/agentcote"
+    homepage: "https://github.com/fivationhq/agentcote"
     description: "CLI for AgentCote, a self-hosted monitor-only coding-agent hub"
     license: "Apache-2.0"
 
-# Scoop bucket manifest for Windows (forks: replace farhad-abtahi and set
+# Scoop bucket manifest for Windows (forks: replace fivationhq and set
 # SCOOP_BUCKET_GITHUB_TOKEN in GitHub Actions secrets when ready).
 scoops:
   - name: cote
     ids:
       - cote-archive
     repository:
-      owner: farhad-abtahi
+      owner: fivationhq
       name: scoop-bucket
       token: '{{ envOrDefault "SCOOP_BUCKET_GITHUB_TOKEN" "" }}'
     skip_upload: '{{ if isEnvSet "SCOOP_BUCKET_GITHUB_TOKEN" }}false{{ else }}true{{ end }}'
-    homepage: "https://github.com/farhad-abtahi/agentcote"
+    homepage: "https://github.com/fivationhq/agentcote"
     description: "CLI for AgentCote, a self-hosted monitor-only coding-agent hub"
     license: "Apache-2.0"
 
@@ -90,7 +90,7 @@ nfpms:
       - apk
     bindir: /usr/bin
     vendor: AgentCote
-    maintainer: "The AgentCote Authors <https://github.com/farhad-abtahi/agentcote>"
-    homepage: "https://github.com/farhad-abtahi/agentcote"
+    maintainer: "The AgentCote Authors <https://github.com/fivationhq/agentcote>"
+    homepage: "https://github.com/fivationhq/agentcote"
     description: "CLI for AgentCote, a self-hosted monitor-only coding-agent hub"
     license: "Apache-2.0"

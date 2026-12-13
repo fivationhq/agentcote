@@ -9,7 +9,7 @@ These rules apply to every coding agent (Claude Code, Codex, Antigravity, others
   - Workspaces: `Acme`, `Globex`, `Initech`, `Personal`
   - Projects: `demo-*`
   - Orgs, domains and emails: `example-org`, `example.com` (for example `owner@example.com`, `cote.example.com`)
-- The one exception is the project's own home, `github.com/farhad-abtahi/agentcote` and its tap `farhad-abtahi/tap`, which install URLs and release config need.
+- The one exception is the project's own home, `github.com/fivationhq/agentcote`, its tap `fivationhq/tap`, and the maintainer/sponsor Fivation AB (`fivation.com`).
 - **Don't read from any personal knowledge or memory store** while working in this repository.
 - Never print or commit the contents of `~/.config/agentcote/private-terms.txt`.
 - Never bypass git hooks (`--no-verify` is forbidden). If the pre-commit privacy check flags something, change the content.

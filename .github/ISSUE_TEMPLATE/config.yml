@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security Vulnerability
-    url: https://github.com/farhad-abtahi/agentcote/security/advisories/new
+    url: https://github.com/fivationhq/agentcote/security/advisories/new
     about: Please report security issues privately using GitHub Security Advisories (see SECURITY.md).

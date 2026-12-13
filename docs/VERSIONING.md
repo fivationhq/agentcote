@@ -24,7 +24,7 @@ Every tagged `vX.Y.Z` release is built reproducibly by GoReleaser and published 
 |---|---|---|
 | **GitHub Releases + `SHA256SUMS`** | macOS, Linux, Windows (`amd64`, `arm64`) | Signed/verified checksums |
 | **Install scripts (`install.sh`, `install.ps1`)** | macOS, Linux, Windows | Verify SHA-256 against `SHA256SUMS` before installing |
-| **Homebrew tap** | macOS, Linux | `brew install farhad-abtahi/tap/cote` |
+| **Homebrew tap** | macOS, Linux | `brew install fivationhq/tap/cote` |
 | **Linux packages (`.deb`, `.rpm`, `.apk`)** | Debian/Ubuntu, Fedora/RHEL, Alpine | Attached to GitHub Releases; ready for optional APT/RPM repository publishing |
 | **Docker image (`server/Dockerfile`)** | Linux (`amd64`, `arm64`) | Multistage `golang` → `distroless/static-debian12` |
 

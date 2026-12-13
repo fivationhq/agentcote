@@ -121,12 +121,12 @@ Open the `SETUP LINK:` the server prints, create your owner account, and name yo
 
 | Platform | Command |
 |---|---|
-| macOS / Linux (Homebrew) | `brew install farhad-abtahi/tap/cote` |
+| macOS / Linux (Homebrew) | `brew install fivationhq/tap/cote` |
 | Debian / Ubuntu (`.deb`) | Download from Releases, then `sudo apt install ./cote_*.deb` |
 | Fedora / RHEL (`.rpm`) | Download from Releases, then `sudo dnf install ./cote_*.rpm` |
 | Alpine (`.apk`) | Download from Releases, then `sudo apk add --allow-untrusted ./cote_*.apk` |
-| macOS / Linux (`install.sh`) | `curl -fsSL https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.sh \| sh` |
-| Windows PowerShell (`install.ps1`) | `irm https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.ps1 \| iex` |
+| macOS / Linux (`install.sh`) | `curl -fsSL https://github.com/fivationhq/agentcote/releases/latest/download/install.sh \| sh` |
+| Windows PowerShell (`install.ps1`) | `irm https://github.com/fivationhq/agentcote/releases/latest/download/install.ps1 \| iex` |
 | From source | `mkdir -p ~/.local/bin && (cd cli && go build -o ~/.local/bin/cote ./cmd/cote)` |
 
 The installers verify each download against the release's `SHA256SUMS` and refuse a mismatch. Homebrew, Linux packages, and release downloads work from the first tagged release (`v1.0.0`) onwards.

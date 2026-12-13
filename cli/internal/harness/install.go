@@ -32,9 +32,9 @@ cote doctor --json
 
 Inspect the JSON checklist and guide the user through any failing required step:
 1. **CLI not installed:**
-   - Homebrew: ` + "`brew install farhad-abtahi/tap/cote`" + `
-   - macOS / Linux: ` + "`curl -fsSL https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.sh | sh`" + `
-   - Windows (PowerShell): ` + "`irm https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.ps1 | iex`" + `
+   - Homebrew: ` + "`brew install fivationhq/tap/cote`" + `
+   - macOS / Linux: ` + "`curl -fsSL https://github.com/fivationhq/agentcote/releases/latest/download/install.sh | sh`" + `
+   - Windows (PowerShell): ` + "`irm https://github.com/fivationhq/agentcote/releases/latest/download/install.ps1 | iex`" + `
 2. **Server URL not configured:** run ` + "`cote login --url https://cote.example.com`" + `
 3. **Workspace rules missing:** run ` + "`cote rules init --workspace ask`" + ` (and add patterns with ` + "`cote rules add --match \"github.com/acme/*\" --workspace Acme`" + `)
 4. **Harness not enrolled or node revoked:** run ` + "`cote enroll --harness <claude-code|antigravity|codex> --workspaces Personal,Acme`" + ` and approve the code on the AgentCote dashboard

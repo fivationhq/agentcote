@@ -7,7 +7,7 @@ Thanks for helping. AgentCote sits next to people's agent sessions, so we care m
 You need Go 1.27+, Node 22+ and [gitleaks](https://github.com/gitleaks/gitleaks).
 
 ```bash
-git clone https://github.com/farhad-abtahi/agentcote.git && cd agentcote
+git clone https://github.com/fivationhq/agentcote.git && cd agentcote
 cp scripts/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
 mkdir -p ~/.config/agentcote && touch ~/.config/agentcote/private-terms.txt
 ```

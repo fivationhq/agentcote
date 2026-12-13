@@ -87,12 +87,12 @@ The link works once. After an owner exists, it's refused.
 
 | Platform | Command |
 |---|---|
-| macOS / Linux (Homebrew) | `brew install farhad-abtahi/tap/cote` |
+| macOS / Linux (Homebrew) | `brew install fivationhq/tap/cote` |
 | Debian / Ubuntu (`.deb`) | Download from Releases, then `sudo apt install ./cote_*.deb` |
 | Fedora / RHEL (`.rpm`) | Download from Releases, then `sudo dnf install ./cote_*.rpm` |
 | Alpine (`.apk`) | Download from Releases, then `sudo apk add --allow-untrusted ./cote_*.apk` |
-| macOS / Linux (`install.sh`) | `curl -fsSL https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.sh \| sh` |
-| Windows PowerShell (`install.ps1`) | `irm https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.ps1 \| iex` |
+| macOS / Linux (`install.sh`) | `curl -fsSL https://github.com/fivationhq/agentcote/releases/latest/download/install.sh \| sh` |
+| Windows PowerShell (`install.ps1`) | `irm https://github.com/fivationhq/agentcote/releases/latest/download/install.ps1 \| iex` |
 | From source | `mkdir -p ~/.local/bin && (cd cli && go build -o ~/.local/bin/cote ./cmd/cote)` |
 
 The scripts check the download against the release's `SHA256SUMS` and stop on a mismatch. `install.sh` accepts `--version vX.Y.Z` and `--prefix <dir>`. Check the install with `cote --version`.

@@ -236,9 +236,9 @@ export function renderCard(doc, s) {
 
 const KNOWN_HARNESSES = ['antigravity', 'claude-code', 'codex'];
 const INSTALL_UNIX =
-  'brew install farhad-abtahi/tap/cote  # or: curl -fsSL https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.sh | sh';
+  'brew install fivationhq/tap/cote  # or: curl -fsSL https://github.com/fivationhq/agentcote/releases/latest/download/install.sh | sh';
 const INSTALL_WINDOWS =
-  'irm https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.ps1 | iex';
+  'irm https://github.com/fivationhq/agentcote/releases/latest/download/install.ps1 | iex';
 const AGENT_PROMPT =
   'Set up AgentCote and register this project using the project-ops skill';
 
