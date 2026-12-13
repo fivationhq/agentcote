@@ -39,6 +39,19 @@ function isArchived(s) {
   return false;
 }
 
+const STATE_PRIORITY = {
+  needs_you: 0,
+  working: 1,
+  idle: 2,
+  stale: 3,
+};
+
+function getStringRef(v) {
+  if (typeof v === 'string') return v;
+  if (v && typeof v === 'object' && typeof v.id === 'string') return v.id;
+  return '';
+}
+
 export function columns(sessions, { workspace } = {}) {
   const result = {
     needs_you: [],
@@ -47,6 +60,7 @@ export function columns(sessions, { workspace } = {}) {
     stale: [],
   };
 
+  const eligible = [];
   for (const s of sessions || []) {
     if (!s || s.state === 'ended' || isArchived(s)) {
       continue;
@@ -57,6 +71,40 @@ export function columns(sessions, { workspace } = {}) {
     if (workspace && getWorkspaceId(s) !== workspace) {
       continue;
     }
+    eligible.push(s);
+  }
+
+  // Collapse duplicate active sessions for the same (project, node) into one card,
+  // keeping highest-priority state (needs_you > working > idle > stale) and latest timestamp.
+  const deduped = [];
+  const byProjNode = new Map();
+  for (const s of eligible) {
+    const projID = getStringRef(s.project);
+    const nodeID = getStringRef(s.node);
+    if (projID && nodeID) {
+      const key = `${projID}\0${nodeID}`;
+      if (!byProjNode.has(key)) {
+        byProjNode.set(key, []);
+      }
+      byProjNode.get(key).push(s);
+    } else {
+      deduped.push({ ...s, extraSessions: 0 });
+    }
+  }
+
+  for (const group of byProjNode.values()) {
+    group.sort((a, b) => {
+      const pa = STATE_PRIORITY[a.state] ?? 99;
+      const pb = STATE_PRIORITY[b.state] ?? 99;
+      if (pa !== pb) return pa - pb;
+      const ta = parseTimestamp(a.last_event_at);
+      const tb = parseTimestamp(b.last_event_at);
+      return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
+    });
+    deduped.push({ ...group[0], extraSessions: group.length - 1 });
+  }
+
+  for (const s of deduped) {
     result[s.state].push(s);
   }
 
@@ -224,6 +272,9 @@ export function renderCard(doc, s) {
   const metaParts = [];
   if (machine) metaParts.push(String(machine));
   if (harness) metaParts.push(String(harness));
+  if (s.extraSessions && s.extraSessions > 0) {
+    metaParts.push(`+${s.extraSessions} ${s.extraSessions === 1 ? 'session' : 'sessions'}`);
+  }
   if (metaParts.length > 0) {
     const meta = doc.createElement('div');
     meta.className = 'card__meta';

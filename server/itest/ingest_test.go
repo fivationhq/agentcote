@@ -355,3 +355,38 @@ func TestRevokedNodeRejectedOnEvent(t *testing.T) {
 		t.Fatalf("expected 401 for revoked node on /api/cote/event, got %d %v", evStatus, evBody)
 	}
 }
+
+func TestRealSessionEndsSupersededManualSession(t *testing.T) {
+	hub := startHub(t)
+	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{
+		"name":                "Personal",
+		"status_interval_min": 30,
+	})
+	nodeClient, _ := hub.NewNode(t, wsID)
+
+	st1, body1 := nodeClient.Do(http.MethodPost, "/api/cote/event", map[string]any{
+		"harness_session_id": "manual",
+		"project_key":        "github.com/personal/demo-manual",
+		"type":               "status",
+		"payload":            map[string]any{"text": "Manual status update"},
+	})
+	if st1 != http.StatusOK {
+		t.Fatalf("manual status failed: %d %v", st1, body1)
+	}
+	manualSessID, _ := body1["session_id"].(string)
+
+	st2, body2 := nodeClient.Do(http.MethodPost, "/api/cote/event", map[string]any{
+		"harness_session_id": "real-session-123",
+		"project_key":        "github.com/personal/demo-manual",
+		"type":               "session.start",
+		"payload":            map[string]any{},
+	})
+	if st2 != http.StatusOK {
+		t.Fatalf("real session.start failed: %d %v", st2, body2)
+	}
+
+	_, manualRec := hub.Super.Do(http.MethodGet, "/api/collections/sessions/records/"+manualSessID, nil)
+	if manualRec["state"] != "ended" {
+		t.Fatalf("expected superseded manual session to be ended, got state=%v", manualRec["state"])
+	}
+}

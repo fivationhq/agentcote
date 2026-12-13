@@ -152,6 +152,22 @@ routerAdd("POST", "/api/cote/event", (e) => {
       txApp.save(sess);
     }
 
+    // End any superseded "manual" placeholder session on the same (node, project)
+    if (harnessSessionID !== "manual") {
+      const manualMatches = txApp.findRecordsByFilter(
+        "sessions",
+        'node = {:node} && project = {:proj} && harness_session_id = "manual" && state != "ended"',
+        "",
+        10,
+        0,
+        { node: node.id, proj: proj.id }
+      );
+      for (let i = 0; i < (manualMatches || []).length; i++) {
+        manualMatches[i].set("state", "ended");
+        txApp.save(manualMatches[i]);
+      }
+    }
+
     // 3. Apply state machine
     let nextState = sess.getString("state") || "working";
     if (evType === "session.start" || evType === "status") {

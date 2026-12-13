@@ -463,3 +463,61 @@ test('formatRecoveryCodesText formats origin, warning, and all codes', () => {
   assert.ok(text.includes('2. CCCC-DDDD'));
   assert.ok(text.includes('3. EEEE-FFFF'));
 });
+
+test('columns deduplicates sessions sharing the same (project, node) and keeps distinct nodes separate', () => {
+  const sessions = [
+    {
+      id: 's-old',
+      project: 'p1',
+      node: 'n1',
+      state: 'working',
+      workspace: 'ws-personal',
+      last_event_at: '2026-01-01T00:05:00Z',
+    },
+    {
+      id: 's-new',
+      project: 'p1',
+      node: 'n1',
+      state: 'working',
+      workspace: 'ws-personal',
+      last_event_at: '2026-01-01T00:10:00Z',
+    },
+    {
+      id: 's-other-node',
+      project: 'p1',
+      node: 'n2',
+      state: 'working',
+      workspace: 'ws-personal',
+      last_event_at: '2026-01-01T00:08:00Z',
+    },
+    {
+      id: 's-needs',
+      project: 'p2',
+      node: 'n1',
+      state: 'needs_you',
+      workspace: 'ws-personal',
+      last_event_at: '2026-01-01T00:02:00Z',
+    },
+    {
+      id: 's-working-p2',
+      project: 'p2',
+      node: 'n1',
+      state: 'working',
+      workspace: 'ws-personal',
+      last_event_at: '2026-01-01T00:12:00Z',
+    },
+  ];
+  const grouped = columns(sessions);
+  assert.deepEqual(
+    grouped.working.map((s) => s.id),
+    ['s-new', 's-other-node']
+  );
+  assert.equal(grouped.working[0].extraSessions, 1);
+  assert.equal(grouped.working[1].extraSessions, 0);
+  // needs_you outranks working for same (p2, n1)
+  assert.deepEqual(
+    grouped.needs_you.map((s) => s.id),
+    ['s-needs']
+  );
+  assert.equal(grouped.needs_you[0].extraSessions, 1);
+});
