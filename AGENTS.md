@@ -30,7 +30,7 @@ These rules apply to every coding agent (Claude Code, Codex, Antigravity, others
 | `server/` | PocketBase pinned in `server/VERSION`; `pb_migrations/` (collections, rules, settings), `pb_hooks/` (routes, cron, admin guard), `pb_public/` (built dashboard) | `cd server && go test ./...` (integration tests in `server/itest/` start a real PocketBase) |
 | `cli/` | The `cote` CLI: `cmd/cote` entry point, `internal/cmd` commands, `internal/coteclient` HTTP, `internal/claudecode` hook mapping | `cd cli && go test ./...` |
 | `dashboard/` | Dashboard source (plain JavaScript) | `cd dashboard && npm ci && node --test` |
-| `adapters/` | Harness integrations (Claude Code plugin; skills for Codex and Antigravity) | Covered by CLI tests |
+| `adapters/` | Skills for Codex and Antigravity. The Claude Code plugin lives in `cli/internal/claudecode/plugin/` and is embedded in the binary | Covered by CLI tests |
 | `scripts/` | Privacy check, pre-commit hook, install and restore tests | `bash scripts/test-*.sh` |
 | `docs/` | Guides (`guide/`), reference (`reference/`), agent docs (`agents/`), design records | Check every command and route against the code |
 | `site/` | Static website for GitHub Pages | Open `site/index.html` |

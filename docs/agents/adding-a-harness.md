@@ -60,7 +60,7 @@ These are tested and non-negotiable:
 
 2. **Record fixtures.** Capture real hook payloads from the harness version you target and save them under `cli/internal/<harness>/testdata/<version>/`. Use fictitious content only (`demo-*` projects, `example.com`).
 3. **Write the mapper test first**: given each fixture, the expected `coteclient.Event`, and no stdout except the allowed reminder. Then implement the mapper in `cli/internal/<harness>/`.
-4. **Add the integration files** under `adapters/<harness>/`: the plugin or hook config that calls `cote emit`, and a `skills/project-ops/SKILL.md` based on [skills/project-ops/SKILL.md](../../skills/project-ops/SKILL.md).
+4. **Add the integration files**: the plugin or hook config that calls `cote emit`, and a `skills/project-ops/SKILL.md` based on [skills/project-ops/SKILL.md](../../skills/project-ops/SKILL.md). Anything `cote` installs must be embedded in the binary (as `cli/internal/claudecode/plugin/` is), because release installs ship only the binary. Skill-only harnesses can keep their files under `adapters/<harness>/`.
 5. **Teach the CLI to install it**: add the harness to `cli/internal/harness` so that `cote setup-harness --harness <name>` and `cote doctor` know about it.
 6. **Prove it never blocks**: add a test that runs the hook path against a closed port and asserts exit 0 in under 3 seconds with empty stdout.
 7. **Document it**: add a row to the harness tables in [using-agentcote.md](using-agentcote.md) and the README.
@@ -75,7 +75,7 @@ The Claude Code adapter is the complete example:
 
 | File | Role |
 |---|---|
-| `adapters/claude-code/plugin/hooks/hooks.json` | Hooks that call `cote emit --from-hook <Event>` (5-second hook timeout) |
+| `cli/internal/claudecode/plugin/hooks/hooks.json` | Hooks that call `cote emit --from-hook <Event>` (5-second hook timeout) |
 | `cli/internal/claudecode/hookmap.go` | Maps hook JSON to events; emits the fixed status reminder from `PostToolUse` |
-| `cli/internal/claudecode/install.go` | Installs the plugin through a local marketplace |
-| `adapters/claude-code/plugin/skills/project-ops/SKILL.md` | The skill the agent reads |
+| `cli/internal/claudecode/install.go` | Embeds the plugin in the binary, writes it to `<config dir>/claude-plugin/` and installs it through a local marketplace |
+| `cli/internal/claudecode/plugin/skills/project-ops/SKILL.md` | The skill the agent reads |

@@ -35,7 +35,6 @@ On the dashboard, open **Doctor** (`#/doctor`) for the hub's side: SMTP, backups
 | A session shows **Stale** but it's fine | It worked for over 60 minutes without any event | Normal for long silent runs. Raise `COTE_STALE_MIN` on the server if that's common for you |
 | Codex or Antigravity sessions show no state changes | These harnesses report through the skill (`cote status`), not hooks, in P0 | Expected. Full hook support is planned (P3) |
 | The agent never posts status | The reminder only fires after tool calls, once per interval | Check `COTE_STATUS_INTERVAL_MIN`; post one yourself with `cote status` |
-| `setup-harness --harness claude-code` can't find the plugin | Known issue: release archives ship only the `cote` binary, not `adapters/claude-code/plugin` | Run it from a clone of this repo, or set `COTE_CLAUDE_PLUGIN_DIR` to the plugin folder in a clone |
 | Everything seems slow | It shouldn't be: hooks time out after 2 seconds | Look in the CLI's local error log in the state folder (`~/.local/state/agentcote/` on Linux and macOS) |
 
 ## Where things live

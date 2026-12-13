@@ -1,21 +1,63 @@
 package claudecode
 
 import (
+	"embed"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"agentcote/cli/internal/config"
 )
 
 const pluginRef = "agentcote@agentcote-local"
 
+// The plugin ships inside the binary, so release installs (Homebrew, the
+// install scripts) work without a repository checkout.
+//
+//go:embed all:plugin
+var pluginFS embed.FS
+
 // Install registers the local Claude Code plugin marketplace and installs the
-// monitor-only agent-hub plugin. It is idempotent; if the `claude` CLI is not
+// monitor-only agentcote plugin. It is idempotent; if the `claude` CLI is not
 // installed, it prints the two commands instead and returns nil.
 func Install() error {
-	return InstallWith(defaultPluginDir(), os.Stdout, exec.LookPath, runClaude)
+	dir := strings.TrimSpace(os.Getenv("COTE_CLAUDE_PLUGIN_DIR"))
+	if dir == "" {
+		dir = strings.TrimSpace(os.Getenv("HUB_CLAUDE_PLUGIN_DIR"))
+	}
+	if dir == "" {
+		dir = filepath.Join(config.ConfigDir(), "claude-plugin")
+		if err := ExtractPlugin(dir); err != nil {
+			return fmt.Errorf("extract plugin: %w", err)
+		}
+	}
+	return InstallWith(dir, os.Stdout, exec.LookPath, runClaude)
+}
+
+// ExtractPlugin writes the bundled plugin to dir, overwriting older copies.
+func ExtractPlugin(dir string) error {
+	sub, err := fs.Sub(pluginFS, "plugin")
+	if err != nil {
+		return err
+	}
+	return fs.WalkDir(sub, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dir, filepath.FromSlash(path))
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		b, err := fs.ReadFile(sub, path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, b, 0o644)
+	})
 }
 
 // InstallWith allows injecting paths and runners for tests.
@@ -44,25 +86,6 @@ func InstallWith(
 		}
 	}
 	return nil
-}
-
-func defaultPluginDir() string {
-	if env := strings.TrimSpace(os.Getenv("COTE_CLAUDE_PLUGIN_DIR")); env != "" {
-		return env
-	}
-	if env := strings.TrimSpace(os.Getenv("HUB_CLAUDE_PLUGIN_DIR")); env != "" {
-		return env
-	}
-	if exe, err := os.Executable(); err == nil {
-		candidate := filepath.Join(filepath.Dir(exe), "adapters", "claude-code", "plugin")
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate
-		}
-	}
-	if abs, err := filepath.Abs(filepath.Join("adapters", "claude-code", "plugin")); err == nil {
-		return abs
-	}
-	return filepath.Join("adapters", "claude-code", "plugin")
 }
 
 func runClaude(name string, args ...string) error {

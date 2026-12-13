@@ -171,7 +171,7 @@ Design background: [design](docs/design.md), [user stories](docs/user-stories.md
 | `server/` | PocketBase built from source at a pinned version, plus migrations, hooks and the bundled dashboard |
 | `cli/` | The `cote` CLI (Go). All network calls live in `cli/internal/coteclient` |
 | `dashboard/` | The mobile-first dashboard source (plain JavaScript, no framework) |
-| `adapters/` | Harness integrations: the Claude Code plugin and the skills for Codex and Antigravity |
+| `adapters/` | Skills for Codex and Antigravity (the Claude Code plugin is built into the CLI, in `cli/internal/claudecode/plugin/`) |
 | `skills/` | The shared `project-ops` skill |
 | `docs/` | Guides, reference and design documents |
 | `site/` | The project website (GitHub Pages) |
