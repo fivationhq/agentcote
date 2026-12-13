@@ -290,6 +290,14 @@ export function renderPendingQueue(doc, messages, actions = {}) {
     list.appendChild(li);
   }
 
+  if (pending.some((m) => m.status === 'queued')) {
+    const hintLi = doc.createElement('li');
+    hintLi.className = 'field__hint';
+    hintLi.textContent =
+      'Queued messages deliver automatically when the machine is in control mode (cote mode set control) and hooks are active (/reload-plugins in Claude Code).';
+    list.appendChild(hintLi);
+  }
+
   return list;
 }
 
