@@ -35,7 +35,7 @@ cote status "Tests for /orders pass. Next: pagination. Blocked on staging DB cre
 
 Keep it to 5 lines at most: what's done, what's in progress, what's blocking. You can post one yourself at any time.
 
-Change the reminder interval on a machine with `COTE_STATUS_INTERVAL_MIN` (5–60). In P0, the per-project `status_interval_min` field is stored on the hub for dashboard display and future server-driven overrides; the local Claude Code reminder reads `COTE_STATUS_INTERVAL_MIN` (default 30 min).
+Change the reminder interval on a machine with `COTE_STATUS_INTERVAL_MIN` (5–60). In P0, the per-project `status_interval_min` field is stored on the hub for dashboard display and future server-driven overrides; the local Claude Code reminder reads `COTE_STATUS_INTERVAL_MIN` (default 5 min).
 
 ## Workspace rules
 

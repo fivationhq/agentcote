@@ -255,6 +255,14 @@ Errors: `400 invalid_json` / `totp_not_enabled`, `403 invalid_current_password`.
 
 Queues an owner message (`kind`: `instruct`, `answer`, or `stop`) with a monotonic `seq` and 24-hour expiry. Rejects `ended` sessions (`400 session_ended`). When `kind` is `answer`, closes the matching open `question` request(s) on that session. Returns `200 {"message_id": "…", "seq": 1, "status": "queued"}`.
 
+### `POST /api/cote/message/update` (owner)
+
+```json
+{ "message_id": "…", "body": "Revised instruction" }
+```
+
+Atomically updates a message's `body` (and optional `choice`) **only while `status === "queued"`**. If a node has already leased or acknowledged the message, returns `409 {"error": "message_not_editable", "status": "leased"}`.
+
 ### `POST /api/cote/message/cancel` (owner)
 
 ```json

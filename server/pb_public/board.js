@@ -139,6 +139,160 @@ export function ageLabel(iso, now = Date.now()) {
   return `${days}d`;
 }
 
+export function renderPendingQueue(doc, messages, actions = {}) {
+  const pending = (Array.isArray(messages) ? messages : [])
+    .filter((m) => m && (m.status === 'queued' || m.status === 'leased' || m.status === 'ambiguous'))
+    .slice()
+    .sort((a, b) => Number(a.seq || 0) - Number(b.seq || 0));
+
+  if (pending.length === 0) return null;
+
+  const list = doc.createElement('ul');
+  list.className = 'card__queue';
+
+  for (const m of pending) {
+    const li = doc.createElement('li');
+    li.className = 'queue-item';
+
+    const header = doc.createElement('div');
+    header.className = 'queue-item__header';
+
+    const badges = doc.createElement('div');
+    badges.className = 'card__badges';
+
+    if (m.seq !== undefined && m.seq !== null) {
+      const seqBadge = doc.createElement('span');
+      seqBadge.className = 'badge';
+      seqBadge.textContent = `#${m.seq}`;
+      badges.appendChild(seqBadge);
+    }
+
+    const kindBadge = doc.createElement('span');
+    kindBadge.className = 'badge';
+    kindBadge.textContent = String(m.kind || 'instruct');
+    badges.appendChild(kindBadge);
+
+    const statusBadge = doc.createElement('span');
+    statusBadge.className = `badge ${
+      m.status === 'leased'
+        ? 'badge--leased'
+        : m.status === 'ambiguous'
+          ? 'badge--warn'
+          : 'badge--queued'
+    }`;
+    statusBadge.textContent = m.status === 'leased' ? 'leased (in flight)' : String(m.status);
+    badges.appendChild(statusBadge);
+
+    header.appendChild(badges);
+
+    const itemActions = doc.createElement('div');
+    itemActions.className = 'actions';
+
+    const textEl = doc.createElement('p');
+    textEl.className = 'queue-item__text';
+    const currentText = m.body ? String(m.body) : m.choice ? String(m.choice) : '';
+    textEl.textContent = currentText || '(no body)';
+
+    let editForm = null;
+    if (m.status === 'queued' && typeof actions.onEditMessage === 'function' && m.id) {
+      editForm = doc.createElement('div');
+      editForm.className = 'queue-item__edit-form';
+      editForm.hidden = true;
+
+      const editInput = doc.createElement('input');
+      editInput.className = 'input input--sm';
+      editInput.setAttribute('type', 'text');
+      editInput.setAttribute('aria-label', 'Edit queued message');
+      editInput.value = currentText;
+
+      const saveBtn = doc.createElement('button');
+      saveBtn.setAttribute('type', 'button');
+      saveBtn.className = 'btn btn--primary btn--sm';
+      saveBtn.textContent = 'Save';
+
+      const cancelEditBtn = doc.createElement('button');
+      cancelEditBtn.setAttribute('type', 'button');
+      cancelEditBtn.className = 'btn btn--sm';
+      cancelEditBtn.textContent = 'Cancel edit';
+
+      const editBtn = doc.createElement('button');
+      editBtn.setAttribute('type', 'button');
+      editBtn.className = 'btn btn--sm';
+      editBtn.textContent = 'Edit';
+
+      editBtn.addEventListener('click', () => {
+        editInput.value = currentText;
+        editForm.hidden = false;
+        textEl.hidden = true;
+        editBtn.hidden = true;
+        editInput.focus();
+      });
+
+      cancelEditBtn.addEventListener('click', () => {
+        editForm.hidden = true;
+        textEl.hidden = false;
+        editBtn.hidden = false;
+      });
+
+      const submitEdit = () => {
+        const nextVal = editInput.value.trim();
+        if (!nextVal) return;
+        saveBtn.disabled = true;
+        actions.onEditMessage(String(m.id), nextVal, saveBtn);
+      };
+
+      saveBtn.addEventListener('click', submitEdit);
+      editInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          submitEdit();
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          cancelEditBtn.click();
+        }
+      });
+
+      const editBtns = doc.createElement('div');
+      editBtns.className = 'actions';
+      editBtns.appendChild(saveBtn);
+      editBtns.appendChild(cancelEditBtn);
+
+      editForm.appendChild(editInput);
+      editForm.appendChild(editBtns);
+      itemActions.appendChild(editBtn);
+    }
+
+    if (
+      (m.status === 'queued' || m.status === 'ambiguous') &&
+      typeof actions.onCancelMessage === 'function' &&
+      m.id
+    ) {
+      const cancelBtn = doc.createElement('button');
+      cancelBtn.setAttribute('type', 'button');
+      cancelBtn.className = 'btn btn--sm btn--danger';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.addEventListener('click', () => {
+        cancelBtn.disabled = true;
+        actions.onCancelMessage(String(m.id), cancelBtn);
+      });
+      itemActions.appendChild(cancelBtn);
+    }
+
+    if (itemActions.childNodes.length > 0) {
+      header.appendChild(itemActions);
+    }
+
+    li.appendChild(header);
+    li.appendChild(textEl);
+    if (editForm) {
+      li.appendChild(editForm);
+    }
+    list.appendChild(li);
+  }
+
+  return list;
+}
+
 export function renderCard(doc, s, actions = {}) {
   const proj = (s.expand && s.expand.project) || (s.project && typeof s.project === 'object' ? s.project : null);
   const node = (s.expand && s.expand.node) || (s.node && typeof s.node === 'object' ? s.node : null);
@@ -328,6 +482,7 @@ export function renderCard(doc, s, actions = {}) {
 
   // Delivery status badges for queued / leased / ambiguous owner messages
   const sessionMsgs = Array.isArray(s.messages) ? s.messages : [];
+  let openQueueTrigger = null;
   if (sessionMsgs.length > 0) {
     const queuedCount = sessionMsgs.filter((m) => m && m.status === 'queued').length;
     const leasedCount = sessionMsgs.filter((m) => m && m.status === 'leased').length;
@@ -342,6 +497,14 @@ export function renderCard(doc, s, actions = {}) {
         b.className = 'badge badge--queued';
         b.textContent = `${queuedCount} queued`;
         deliveryRow.appendChild(b);
+
+        if (s.id && typeof actions.onSend === 'function') {
+          openQueueTrigger = doc.createElement('button');
+          openQueueTrigger.setAttribute('type', 'button');
+          openQueueTrigger.className = 'btn btn--sm';
+          openQueueTrigger.textContent = 'Edit queue';
+          deliveryRow.appendChild(openQueueTrigger);
+        }
       }
       if (leasedCount > 0) {
         const b = doc.createElement('span');
@@ -456,6 +619,13 @@ export function renderCard(doc, s, actions = {}) {
       steerBtnRow.appendChild(sendBtn);
       steerBtnRow.appendChild(stopBtn);
 
+      const pendingQueueEl = renderPendingQueue(doc, sessionMsgs, {
+        onEditMessage: actions.onEditMessage,
+        onCancelMessage: actions.onCancelMessage,
+      });
+      if (pendingQueueEl) {
+        steerForm.appendChild(pendingQueueEl);
+      }
       steerForm.appendChild(steerInput);
       steerForm.appendChild(steerBtnRow);
 
@@ -469,6 +639,11 @@ export function renderCard(doc, s, actions = {}) {
           steerInput.focus();
         }
       });
+      if (openQueueTrigger) {
+        openQueueTrigger.addEventListener('click', () => {
+          steerForm.hidden = false;
+        });
+      }
       actionsRow.appendChild(steerToggle);
     }
 

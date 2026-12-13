@@ -20,7 +20,7 @@ Settings in the PocketBase admin UI (`/_/`) are overwritten from these variables
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `COTE_STATUS_INTERVAL_MIN` | `30` | Minutes between status reminders inside a session (5–60) |
+| `COTE_STATUS_INTERVAL_MIN` | `5` | Minutes between status reminders inside a session (5–60) |
 | `COTE_SECRETS_BACKEND` | Keychain on macOS, file elsewhere | `file` forces `secrets.json` (mode 600) in the config folder |
 | `COTE_SKILLS_DIR` | `~/.agents/skills` | Where `setup-harness` installs the skill for Codex and Antigravity |
 | `COTE_CLAUDE_PLUGIN_DIR` | the copy built into `cote`, written to `<config dir>/claude-plugin/` | Use a different Claude Code plugin directory (for plugin development) |

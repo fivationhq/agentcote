@@ -5,6 +5,7 @@ import {
   columns,
   ageLabel,
   renderCard,
+  renderPendingQueue,
   enrollCommands,
   renderChecklist,
   parseHashQuery,
@@ -575,6 +576,52 @@ test('renderCard renders P2 reply chips, delivery badges, cancel, history, and s
   assert.ok(historyLink);
   assert.equal(historyLink.textContent, 'History');
   assert.ok(el.textContent.includes('Steer'));
+  assert.ok(el.textContent.includes('Edit queue'));
+});
+
+test('renderPendingQueue renders safe edit/cancel controls for queued and read-only for leased', () => {
+  const { document: doc } = parseHTML('<!doctype html><html><body></body></html>');
+  let edited = null;
+  let cancelled = null;
+  const list = renderPendingQueue(
+    doc,
+    [
+      { id: 'm2', seq: 2, kind: 'instruct', status: 'queued', body: '<b>Updated plan</b>' },
+      { id: 'm1', seq: 1, kind: 'instruct', status: 'leased', body: 'Already running' },
+    ],
+    {
+      onEditMessage: (id, body) => {
+        edited = { id, body };
+      },
+      onCancelMessage: (id) => {
+        cancelled = id;
+      },
+    }
+  );
+
+  assert.ok(list);
+  assert.equal(list.querySelector('b'), null);
+  const items = list.querySelectorAll('.queue-item');
+  assert.equal(items.length, 2);
+  // Sorted by seq ascending: #1 (leased) first, #2 (queued) second
+  assert.ok(items[0].textContent.includes('leased (in flight)'));
+  assert.equal(items[0].querySelectorAll('button').length, 0);
+  assert.ok(items[1].textContent.includes('<b>Updated plan</b>'));
+
+  const buttons = Array.from(items[1].querySelectorAll('button'));
+  const editBtn = buttons.find((b) => b.textContent === 'Edit');
+  const saveBtn = buttons.find((b) => b.textContent === 'Save');
+  const cancelBtn = buttons.find((b) => b.textContent === 'Cancel');
+  assert.ok(editBtn && saveBtn && cancelBtn);
+
+  editBtn.click();
+  const input = items[1].querySelector('input');
+  input.value = 'Revised instruction';
+  saveBtn.click();
+  assert.deepEqual(edited, { id: 'm2', body: 'Revised instruction' });
+
+  cancelBtn.click();
+  assert.equal(cancelled, 'm2');
 });
 
 test('mergeTimeline merges events and owner messages with session metadata and filterTimeline filters noise', () => {

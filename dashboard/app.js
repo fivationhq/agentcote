@@ -3,6 +3,7 @@ import {
   columns,
   ageLabel,
   renderCard,
+  renderPendingQueue,
   enrollCommands,
   renderChecklist,
   parseHashQuery,
@@ -978,6 +979,19 @@ function renderBoard() {
           if (btn) btn.disabled = false;
         }
       },
+      onEditMessage: async (messageId, newBody, btn) => {
+        try {
+          await pb.send('/api/cote/message/update', {
+            method: 'POST',
+            body: { message_id: messageId, body: newBody },
+          });
+          showAlert(msgBox, 'success', 'Queued message updated.');
+          await loadBoardData();
+        } catch (err) {
+          showAlert(msgBox, 'error', `Edit failed: ${errorMessage(err)}`);
+          if (btn) btn.disabled = false;
+        }
+      },
       onCancelMessage: async (messageId, btn) => {
         try {
           await pb.send('/api/cote/message/cancel', {
@@ -1515,7 +1529,7 @@ function renderEnroll(prefillCode = '', requestedWorkspacesParam = '') {
         const created = await pb.collection('workspaces').create({
           name,
           color: '#2563eb',
-          status_interval_min: 30,
+          status_interval_min: 5,
         });
         inlineWsInput.value = '';
         showAlert(msgBox, 'success', `Workspace "${name}" created and selected.`);
@@ -1950,6 +1964,14 @@ function renderProject(projectId) {
           .catch(() => ({ items: [] })),
       ]);
 
+      const pendingBySession = new Map();
+      for (const m of (msgPage && msgPage.items) || []) {
+        if (m.status !== 'queued' && m.status !== 'leased' && m.status !== 'ambiguous') continue;
+        const arr = pendingBySession.get(m.session) || [];
+        arr.push(m);
+        pendingBySession.set(m.session, arr);
+      }
+
       // 1. Active & Recent Sessions
       const sessMsgBox = el('div');
       if (sessList.length === 0) {
@@ -2049,6 +2071,38 @@ function renderProject(projectId) {
               [instrInput, sendBtn]
             );
             rowChildren.push(instrForm);
+
+            const queueList = renderPendingQueue(document, pendingBySession.get(s.id) || [], {
+              onEditMessage: async (messageId, newBody, btn) => {
+                try {
+                  await pb.send('/api/cote/message/update', {
+                    method: 'POST',
+                    body: { message_id: messageId, body: newBody },
+                  });
+                  showAlert(sessMsgBox, 'success', 'Queued message updated.');
+                  await loadSessionsAndTimeline();
+                } catch (err) {
+                  showAlert(sessMsgBox, 'error', `Edit failed: ${errorMessage(err)}`);
+                  if (btn) btn.disabled = false;
+                }
+              },
+              onCancelMessage: async (messageId, btn) => {
+                try {
+                  await pb.send('/api/cote/message/cancel', {
+                    method: 'POST',
+                    body: { message_id: messageId },
+                  });
+                  showAlert(sessMsgBox, 'success', 'Queued message cancelled.');
+                  await loadSessionsAndTimeline();
+                } catch (err) {
+                  showAlert(sessMsgBox, 'error', `Cancel failed: ${errorMessage(err)}`);
+                  if (btn) btn.disabled = false;
+                }
+              },
+            });
+            if (queueList) {
+              rowChildren.push(queueList);
+            }
           }
 
           return el('div', { className: 'node-group' }, rowChildren);
@@ -2116,7 +2170,7 @@ function renderProject(projectId) {
         type: 'number',
         min: '5',
         max: '60',
-        placeholder: 'Default (workspace or 30)',
+        placeholder: 'Default (workspace or 5)',
         value: proj.status_interval_min ? String(proj.status_interval_min) : '',
       });
 
@@ -2393,7 +2447,7 @@ function renderWorkspaces() {
     type: 'number',
     min: '5',
     max: '60',
-    value: '30',
+    value: '5',
     'aria-label': 'Status interval in minutes',
   });
   const createBtn = el('button', {
@@ -2413,7 +2467,7 @@ function renderWorkspaces() {
           await pb.collection('workspaces').create({
             name: newName.value.trim(),
             color: newColor.value,
-            status_interval_min: Number(newInterval.value || 30),
+            status_interval_min: Number(newInterval.value || 5),
           });
           newName.value = '';
           showAlert(msgBox, 'success', 'Workspace created.');
@@ -2457,7 +2511,7 @@ function renderWorkspaces() {
           type: 'number',
           min: '5',
           max: '60',
-          value: String(ws.status_interval_min || 30),
+          value: String(ws.status_interval_min || 5),
           'aria-label': 'Status interval in minutes',
         });
         const saveBtn = el('button', {
@@ -2477,7 +2531,7 @@ function renderWorkspaces() {
                 await pb.collection('workspaces').update(ws.id, {
                   name: nameInput.value.trim(),
                   color: colorInput.value,
-                  status_interval_min: Number(intervalInput.value || 30),
+                  status_interval_min: Number(intervalInput.value || 5),
                 });
                 showAlert(msgBox, 'success', `Updated "${nameInput.value.trim()}".`);
               } catch (err) {
