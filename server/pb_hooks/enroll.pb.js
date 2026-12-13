@@ -348,6 +348,7 @@ routerAdd("POST", "/api/cote/node/revoke", (e) => {
     }
 
     node.set("revoked", true);
+    node.set("api_token_hash", "");
     node.setPassword($security.randomString(40));
     node.refreshTokenKey();
     txApp.save(node);
@@ -359,12 +360,90 @@ routerAdd("POST", "/api/cote/node/revoke", (e) => {
   return e.json(status, resp);
 });
 
+routerAdd("POST", "/api/cote/node/token", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  util.ownerOrDeny(e);
+
+  const body = e.requestInfo().body || {};
+  const machine = String(body.machine || "").trim();
+  const harness = String(body.harness || "").trim();
+  const workspaceID = String(body.workspace_id || "").trim();
+
+  const allowedHarnesses = ["claude-code", "codex", "antigravity", "opencode", "cowork"];
+  if (!machine || machine.length > 100 || !allowedHarnesses.includes(harness)) {
+    return e.json(400, { error: "invalid_machine_or_harness" });
+  }
+  if (!workspaceID) {
+    return e.json(400, { error: "workspace_id_required" });
+  }
+
+  let status = 500;
+  let resp = { error: "node_token_create_failed" };
+
+  $app.runInTransaction((txApp) => {
+    let ws;
+    try {
+      ws = txApp.findRecordById("workspaces", workspaceID);
+    } catch (_) {
+      status = 400;
+      resp = { error: "invalid_workspace" };
+      return;
+    }
+
+    const rawToken = "cote_nt_" + $security.randomString(32);
+    const tokenHash = util.sha256hex(rawToken);
+    const nodesCol = txApp.findCollectionByNameOrId("nodes");
+    const node = new Record(nodesCol);
+    const email = "node-" + $security.randomString(16).toLowerCase() + "@nodes.local";
+    const pw = $security.randomString(40);
+    node.set("email", email);
+    node.setPassword(pw);
+    node.set("verified", true);
+    node.set("machine", machine);
+    node.set("harness", harness);
+    node.set("workspace", ws.id);
+    node.set("revoked", false);
+    node.set("api_token_hash", tokenHash);
+    txApp.save(node);
+
+    status = 200;
+    resp = {
+      node_id: node.id,
+      workspace_id: ws.id,
+      workspace_name: ws.getString("name"),
+      machine: machine,
+      harness: harness,
+      token: rawToken,
+    };
+  });
+
+  e.response.header().set("Cache-Control", "no-store");
+  return e.json(status, resp);
+});
+
 routerAdd("GET", "/api/cote/me", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
   const node = util.nodeOrDeny(e);
 
+  let wsName = "";
+  let intervalMin = 5;
+  try {
+    const ws = $app.findRecordById("workspaces", node.getString("workspace"));
+    if (ws) {
+      wsName = ws.getString("name");
+      const iv = ws.getInt("status_interval_min");
+      if (iv >= 5 && iv <= 60) {
+        intervalMin = iv;
+      }
+    }
+  } catch (_) {
+    // fallback to default 5 min
+  }
+
   return e.json(200, {
     node_id: node.id,
     workspace: node.getString("workspace"),
+    workspace_name: wsName,
+    status_interval_min: intervalMin,
   });
 });

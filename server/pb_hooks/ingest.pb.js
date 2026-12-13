@@ -47,6 +47,10 @@ routerAdd("POST", "/api/cote/project", (e) => {
         txApp.save(proj);
       }
       projectID = proj.id;
+    const piv = proj.getInt("status_interval_min");
+    if (piv >= 5 && piv <= 60) {
+      effectiveIntervalMin = piv;
+    }
     } else {
       const projCol = txApp.findCollectionByNameOrId("projects");
       const proj = new Record(projCol);
@@ -62,6 +66,10 @@ routerAdd("POST", "/api/cote/project", (e) => {
       proj.set("archived", false);
       txApp.save(proj);
       projectID = proj.id;
+    const piv = proj.getInt("status_interval_min");
+    if (piv >= 5 && piv <= 60) {
+      effectiveIntervalMin = piv;
+    }
     }
 
     const freshNode = txApp.findRecordById("nodes", node.id);
@@ -109,10 +117,22 @@ routerAdd("POST", "/api/cote/event", (e) => {
   let sessionID = "";
   let projectID = "";
   let ignoredArchived = false;
+  let effectiveIntervalMin = 5;
 
   $app.runInTransaction((txApp) => {
     const now = new DateTime();
     const wsID = node.getString("workspace");
+    try {
+      const wsRec = txApp.findRecordById("workspaces", wsID);
+      if (wsRec) {
+        const wiv = wsRec.getInt("status_interval_min");
+        if (wiv >= 5 && wiv <= 60) {
+          effectiveIntervalMin = wiv;
+        }
+      }
+    } catch (_) {
+      // default 5
+    }
 
     // 1. Find or create project in node's workspace
     let proj;
@@ -128,6 +148,10 @@ routerAdd("POST", "/api/cote/event", (e) => {
       proj = projMatches[0];
       if (proj.getBool("archived")) {
         projectID = proj.id;
+    const piv = proj.getInt("status_interval_min");
+    if (piv >= 5 && piv <= 60) {
+      effectiveIntervalMin = piv;
+    }
         ignoredArchived = true;
         const freshNode = txApp.findRecordById("nodes", node.id);
         freshNode.set("last_seen", now);
@@ -145,6 +169,10 @@ routerAdd("POST", "/api/cote/event", (e) => {
       txApp.save(proj);
     }
     projectID = proj.id;
+    const piv = proj.getInt("status_interval_min");
+    if (piv >= 5 && piv <= 60) {
+      effectiveIntervalMin = piv;
+    }
 
     // 2. Find or create session for (node, harness_session_id)
     let sess;
@@ -267,21 +295,30 @@ routerAdd("POST", "/api/cote/event", (e) => {
     session_id: sessionID,
     project_id: projectID,
     truncated: trunc.truncated,
+    status_interval_min: effectiveIntervalMin,
   });
 });
 
 routerAdd("POST", "/api/cote/project/archive", (e) => {
-  if (!e || !e.auth) {
-    return e.json(401, { error: "unauthorized" });
+  const util = require(`${__hooks}/lib/util.js`);
+  let isOwner = false;
+  let authNode = null;
+  if (e && e.auth) {
+    const colName = e.auth.collection().name;
+    if (colName === "users") {
+      isOwner = true;
+    } else if (colName === "nodes") {
+      if (e.auth.getBool("revoked")) {
+        return e.json(403, { error: "revoked" });
+      }
+      authNode = e.auth;
+    }
   }
-  const colName = e.auth.collection().name;
-  const isOwner = colName === "users";
-  const isNode = colName === "nodes";
-  if (!isOwner && !isNode) {
-    return e.json(401, { error: "unauthorized" });
+  if (!isOwner && !authNode) {
+    authNode = util.resolveNodeFromToken(e);
   }
-  if (isNode && e.auth.getBool("revoked")) {
-    return e.json(403, { error: "revoked" });
+  if (!isOwner && !authNode) {
+    return e.json(401, { error: "unauthorized" });
   }
 
   const body = e.requestInfo().body || {};
@@ -318,7 +355,7 @@ routerAdd("POST", "/api/cote/project/archive", (e) => {
         proj = null;
       }
     } else {
-      const wsID = e.auth.getString("workspace");
+      const wsID = authNode.getString("workspace");
       const matches = txApp.findRecordsByFilter(
         "projects",
         "workspace = {:ws} && key = {:key}",
@@ -330,7 +367,7 @@ routerAdd("POST", "/api/cote/project/archive", (e) => {
       if (matches && matches.length > 0) {
         proj = matches[0];
       }
-      const freshNode = txApp.findRecordById("nodes", e.auth.id);
+      const freshNode = txApp.findRecordById("nodes", authNode.id);
       freshNode.set("last_seen", now);
       txApp.save(freshNode);
     }

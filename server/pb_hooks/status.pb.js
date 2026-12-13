@@ -154,3 +154,11 @@ routerAdd("GET", "/api/cote/status", (e) => {
     checks: checks,
   });
 });
+
+routerAdd("GET", "/api/cote/version", (e) => {
+  return e.json(200, {
+    server_version: String($os.getenv("COTE_VERSION") || "1.0.0").trim(),
+    latest_cli_version: String($os.getenv("COTE_LATEST_CLI_VERSION") || "").trim(),
+    release_repo: "fivationhq/agentcote",
+  });
+});

@@ -88,17 +88,54 @@ function truncateJSON(obj, maxBytes) {
   };
 }
 
-function nodeOrDeny(e) {
-  if (!e || !e.auth) {
-    throw new UnauthorizedError("node authentication required", {});
+function resolveNodeFromToken(e) {
+  if (!e || !e.request) {
+    return null;
   }
-  if (e.auth.collection().name !== "nodes") {
-    throw new UnauthorizedError("node authentication required", {});
+  let rawTok = String(e.request.header.get("X-Cote-Node-Token") || "").trim();
+  if (!rawTok) {
+    const authHeader = String(e.request.header.get("Authorization") || "").trim();
+    if (authHeader.toLowerCase().startsWith("bearer ")) {
+      const candidate = authHeader.slice(7).trim();
+      if (candidate.startsWith("cote_nt_")) {
+        rawTok = candidate;
+      }
+    }
   }
-  if (e.auth.getBool("revoked")) {
+  if (!rawTok || !rawTok.startsWith("cote_nt_")) {
+    return null;
+  }
+  const hash = sha256hex(rawTok);
+  const matches = $app.findRecordsByFilter(
+    "nodes",
+    "api_token_hash = {:h}",
+    "",
+    1,
+    0,
+    { h: hash }
+  );
+  if (!matches || matches.length === 0) {
+    return null;
+  }
+  const node = matches[0];
+  if (node.getBool("revoked")) {
     throw new UnauthorizedError("node revoked", {});
   }
-  return e.auth;
+  return node;
+}
+
+function nodeOrDeny(e) {
+  if (e && e.auth && e.auth.collection().name === "nodes") {
+    if (e.auth.getBool("revoked")) {
+      throw new UnauthorizedError("node revoked", {});
+    }
+    return e.auth;
+  }
+  const tokNode = resolveNodeFromToken(e);
+  if (tokNode) {
+    return tokNode;
+  }
+  throw new UnauthorizedError("node authentication required", {});
 }
 
 function ownerOrDeny(e) {
@@ -147,6 +184,7 @@ module.exports = {
   randomCode,
   sha256hex,
   truncateJSON,
+  resolveNodeFromToken,
   nodeOrDeny,
   ownerOrDeny,
   isLocalNoMFA,
