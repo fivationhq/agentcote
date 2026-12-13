@@ -67,3 +67,25 @@ func TestRulesAsk(t *testing.T) {
 		t.Fatalf("expected (\"\", false) for no match, got (%q, %v)", ws, ok)
 	}
 }
+
+func TestRulesIgnore(t *testing.T) {
+	r := []Rule{
+		{Match: "github.com/acme/demo-secret", Workspace: "ignore"},
+		{Match: "github.com/acme/*", Workspace: "Acme"},
+		{Match: "*", Workspace: "Personal"},
+	}
+
+	if ws, ok := Resolve(r, "/Users/demo/src/demo-secret", "github.com/acme/demo-secret"); ok || ws != "" {
+		t.Fatalf("expected ignored repo to return (\"\", false), got (%q, %v)", ws, ok)
+	}
+	if ws, status := ResolveDetailed(r, "/Users/demo/src/demo-secret", "github.com/acme/demo-secret"); status != StatusIgnore || ws != "" {
+		t.Fatalf("expected StatusIgnore, got (%q, %q)", ws, status)
+	}
+	if ws, status := ResolveDetailed(r, "/Users/demo/src/demo-api", "github.com/acme/demo-api"); status != StatusMatched || ws != "Acme" {
+		t.Fatalf("expected Acme/StatusMatched, got (%q, %q)", ws, status)
+	}
+	rUpper := []Rule{{Match: "/tmp/ignored", Workspace: "IGNORE"}}
+	if _, status := ResolveDetailed(rUpper, "/tmp/ignored", ""); status != StatusIgnore {
+		t.Fatalf("expected case-insensitive IGNORE to return StatusIgnore, got %q", status)
+	}
+}

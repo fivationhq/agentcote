@@ -87,11 +87,11 @@ func runRulesAdd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("rules add", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	match := fs.String("match", "", "glob pattern for path or git remote")
-	ws := fs.String("workspace", "", "workspace name (or ask)")
+	ws := fs.String("workspace", "", "workspace name (or ask, ignore)")
 	setUsage(fs,
 		"cote rules add --match <glob> --workspace <name>",
-		"Add a workspace matching rule before any catch-all '*' rule.",
-		"  cote rules add --match \"github.com/acme/*\" --workspace Acme",
+		"Add a workspace matching rule before any catch-all '*' rule (use --workspace ignore to silence a repo).",
+		"  cote rules add --match \"github.com/acme/*\" --workspace Acme\n  cote rules add --match \"github.com/acme/demo-old\" --workspace ignore",
 	)
 
 	if done, code := parseFlags(fs, args); done {
@@ -112,30 +112,63 @@ func runRulesAdd(args []string, stdout, stderr io.Writer) int {
 	}
 
 	newRule := rules.Rule{Match: m, Workspace: w}
-	inserted := false
-	if m != "*" {
-		for i, r := range existing {
-			if r.Match == "*" {
-				updated := make([]rules.Rule, 0, len(existing)+1)
-				updated = append(updated, existing[:i]...)
-				updated = append(updated, newRule)
-				updated = append(updated, existing[i:]...)
-				existing = updated
-				inserted = true
-				break
+	if strings.EqualFold(w, "ignore") {
+		newRule.Workspace = "ignore"
+		filtered := make([]rules.Rule, 0, len(existing)+1)
+		filtered = append(filtered, newRule)
+		for _, r := range existing {
+			if r.Match == m && strings.EqualFold(r.Workspace, "ignore") {
+				continue
+			}
+			filtered = append(filtered, r)
+		}
+		existing = filtered
+	} else {
+		inserted := false
+		if m != "*" {
+			for i, r := range existing {
+				if r.Match == "*" {
+					updated := make([]rules.Rule, 0, len(existing)+1)
+					updated = append(updated, existing[:i]...)
+					updated = append(updated, newRule)
+					updated = append(updated, existing[i:]...)
+					existing = updated
+					inserted = true
+					break
+				}
 			}
 		}
-	}
-	if !inserted {
-		existing = append(existing, newRule)
+		if !inserted {
+			existing = append(existing, newRule)
+		}
 	}
 
 	if err := saveRulesFile(path, existing); err != nil {
 		fmt.Fprintf(stderr, "error: write %s: %v\n", path, err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "Added rule: %q -> %s\n", m, w)
+	fmt.Fprintf(stdout, "Added rule: %q -> %s\n", m, newRule.Workspace)
 	return 0
+}
+
+func prependIgnoreRule(match string) (string, error) {
+	path := filepath.Join(config.ConfigDir(), "rules.yaml")
+	existing, err := rules.Load(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return path, err
+	}
+	filtered := make([]rules.Rule, 0, len(existing)+1)
+	filtered = append(filtered, rules.Rule{Match: match, Workspace: "ignore"})
+	for _, r := range existing {
+		if r.Match == match && strings.EqualFold(r.Workspace, "ignore") {
+			continue
+		}
+		filtered = append(filtered, r)
+	}
+	if err := saveRulesFile(path, filtered); err != nil {
+		return path, err
+	}
+	return path, nil
 }
 
 func runRulesList(args []string, stdout, stderr io.Writer) int {

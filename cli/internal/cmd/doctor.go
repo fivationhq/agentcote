@@ -308,8 +308,26 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 		key, _ := projectkey.Key(cwd)
 		remote := projectkey.Remote(cwd)
 		report.ProjectKey = key
-		ws, ok := rules.Resolve(ruleList, cwd, remote)
-		if ok {
+		ws, status := rules.ResolveDetailed(ruleList, cwd, remote)
+		if isEmitDisabled() {
+			report.Workspace = "ignore"
+			report.Checks = append(report.Checks, DoctorCheck{
+				ID:       "project_workspace",
+				Label:    "Current directory workspace",
+				OK:       true,
+				Required: false,
+				Detail:   fmt.Sprintf("%s -> ignored (.cote-disable or COTE_DISABLED=1)", key),
+			})
+		} else if status == rules.StatusIgnore {
+			report.Workspace = "ignore"
+			report.Checks = append(report.Checks, DoctorCheck{
+				ID:       "project_workspace",
+				Label:    "Current directory workspace",
+				OK:       true,
+				Required: false,
+				Detail:   fmt.Sprintf("%s -> ignored (rules.yaml)", key),
+			})
+		} else if status == rules.StatusMatched {
 			report.Workspace = ws
 			report.Checks = append(report.Checks, DoctorCheck{
 				ID:       "project_workspace",

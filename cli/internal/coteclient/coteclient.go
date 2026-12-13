@@ -290,6 +290,33 @@ func (c *Client) UpsertProject(token string, p Project) (string, error) {
 	return resp.ProjectID, nil
 }
 
+// ArchiveProjectResult describes the server response from POST /api/cote/project/archive.
+type ArchiveProjectResult struct {
+	Found         bool   `json:"found"`
+	ProjectID     string `json:"project_id"`
+	Archived      bool   `json:"archived"`
+	SessionsEnded int    `json:"sessions_ended"`
+}
+
+// ArchiveProject archives a project (and ends its active sessions) via POST /api/cote/project/archive.
+func (c *Client) ArchiveProject(token, key string) (ArchiveProjectResult, error) {
+	status, raw, err := c.postJSON("/api/cote/project/archive", token, map[string]string{"key": key})
+	if err != nil {
+		return ArchiveProjectResult{}, err
+	}
+	if status == http.StatusUnauthorized {
+		return ArchiveProjectResult{}, ErrUnauthorized
+	}
+	if status < 200 || status >= 300 {
+		return ArchiveProjectResult{}, fmt.Errorf("archive project: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	var resp ArchiveProjectResult
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return ArchiveProjectResult{}, fmt.Errorf("archive project decode: %w", err)
+	}
+	return resp, nil
+}
+
 // Health checks GET /api/health on the hub.
 func (c *Client) Health() error {
 	status, raw, err := c.getJSON("/api/health", "")

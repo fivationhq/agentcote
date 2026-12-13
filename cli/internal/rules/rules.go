@@ -52,10 +52,19 @@ func LoadDefault() ([]Rule, error) {
 	return r, err
 }
 
-// Resolve evaluates rules in order against both path and normalized remote.
-// Globs allow '*' to match across '/'. First match wins; workspace "ask"
-// (case-insensitive) or no match returns ("", false).
-func Resolve(rules []Rule, path, remote string) (workspace string, ok bool) {
+// ResolveStatus values returned by ResolveDetailed.
+const (
+	StatusMatched = "matched"
+	StatusAsk     = "ask"
+	StatusIgnore  = "ignore"
+)
+
+// ResolveDetailed evaluates rules in order against both path and normalized remote.
+// Globs allow '*' to match across '/'. First match wins:
+//   - "ignore" (case-insensitive) returns ("", StatusIgnore)
+//   - "ask" (case-insensitive), empty workspace, or no match returns ("", StatusAsk)
+//   - any other workspace name returns (ws, StatusMatched)
+func ResolveDetailed(rules []Rule, path, remote string) (workspace string, status string) {
 	for _, r := range rules {
 		if r.Match == "" {
 			continue
@@ -66,12 +75,23 @@ func Resolve(rules []Rule, path, remote string) (workspace string, ok bool) {
 			continue
 		}
 		ws := strings.TrimSpace(r.Workspace)
-		if ws == "" || strings.EqualFold(ws, "ask") {
-			return "", false
+		if strings.EqualFold(ws, "ignore") {
+			return "", StatusIgnore
 		}
-		return ws, true
+		if ws == "" || strings.EqualFold(ws, "ask") {
+			return "", StatusAsk
+		}
+		return ws, StatusMatched
 	}
-	return "", false
+	return "", StatusAsk
+}
+
+// Resolve evaluates rules in order against both path and normalized remote.
+// Globs allow '*' to match across '/'. First match wins; workspace "ask",
+// "ignore" (case-insensitive), or no match returns ("", false).
+func Resolve(rules []Rule, path, remote string) (workspace string, ok bool) {
+	ws, status := ResolveDetailed(rules, path, remote)
+	return ws, status == StatusMatched
 }
 
 // globMatch matches text against pattern where '*' matches any sequence of

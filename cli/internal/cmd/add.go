@@ -81,15 +81,23 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 	}
 	h := resolveHarness(profile, *harness, strings.TrimSpace(*workspaceFlag))
 
+	ruleList, err := rules.LoadDefault()
+	if err != nil {
+		fmt.Fprintf(stderr, "error: load rules: %v\n", err)
+		return 1
+	}
+	resolvedWS, ruleStatus := rules.ResolveDetailed(ruleList, cwd, remote)
+
 	workspace := strings.TrimSpace(*workspaceFlag)
 	ok := workspace != ""
 	if !ok {
-		ruleList, err := rules.LoadDefault()
-		if err != nil {
-			fmt.Fprintf(stderr, "error: load rules: %v\n", err)
+		if ruleStatus == rules.StatusIgnore {
+			rulesPath := filepath.Join(config.ConfigDir(), "rules.yaml")
+			fmt.Fprintf(stderr, "error: this directory is ignored by %s (remove the ignore rule or pass --workspace <name> to re-register)\n", rulesPath)
 			return 1
 		}
-		workspace, ok = rules.Resolve(ruleList, cwd, remote)
+		workspace = resolvedWS
+		ok = ruleStatus == rules.StatusMatched
 	}
 	if !ok {
 		rulesPath := filepath.Join(config.ConfigDir(), "rules.yaml")
@@ -180,6 +188,9 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 	}
 
 	fmt.Fprintf(stdout, "✓ Project %q → workspace %s\n", t, node.WorkspaceName)
+	if ruleStatus == rules.StatusIgnore || isEmitDisabled() {
+		fmt.Fprintln(stdout, "Note: local hooks are still ignored for this directory (remove the ignore rule in rules.yaml or .cote-disable to resume automatic updates).")
+	}
 	return 0
 }
 
