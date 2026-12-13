@@ -40,6 +40,12 @@ body {
   font-size: 15px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 2px;
 }
 
 a {
@@ -401,6 +407,10 @@ a:hover {
   color: var(--text);
   white-space: pre-wrap;
   word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .card__request {
@@ -1078,12 +1088,14 @@ a:hover {
 
 .card__reply-form {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
 }
 
 .card__reply-form .input {
-  flex: 1 1 auto;
+  flex: 1 1 140px;
+  min-width: 0;
 }
 
 .card__delivery {
@@ -1309,4 +1321,141 @@ a:hover {
   white-space: pre-wrap;
   word-break: break-word;
   overflow-x: auto;
+}
+
+/* Harness support summary on Enroll */
+.support-matrix {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.support-matrix__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.support-matrix__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.support-matrix__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+/* Desktop wide canvas */
+@media (min-width: 1280px) {
+  .topbar__inner,
+  .app {
+    max-width: 1440px;
+  }
+}
+
+/* Compact mobile navigation (single scrollable strip instead of 3 tall rows) */
+@media (max-width: 719px) {
+  .topbar__inner {
+    gap: 2px;
+    padding: 0 10px;
+  }
+
+  .topbar__brand {
+    min-height: 40px;
+    padding-top: 4px;
+  }
+
+  .topbar__nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    width: 100%;
+    padding-bottom: 6px;
+  }
+
+  .topbar__nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nav-link {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 40px;
+    padding: 0 10px;
+  }
+}
+
+/* Mobile-specific spacing, empty column compaction, and iOS auto-zoom prevention */
+@media (max-width: 599px) {
+  .panel {
+    padding: 14px;
+  }
+
+  .input,
+  .select,
+  .textarea,
+  .input--sm {
+    font-size: 16px;
+  }
+
+  .column--empty {
+    padding: 8px 12px;
+    gap: 0;
+  }
+
+  .column--empty .column__header {
+    padding: 0;
+  }
+
+  .column--empty .column__empty {
+    display: none;
+  }
+}
+
+@media (max-width: 479px) {
+  .recovery-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .timeline__header .card__age {
+    white-space: normal;
+  }
+
+  .timeline__details-grid {
+    grid-template-columns: minmax(84px, auto) minmax(0, 1fr);
+  }
+
+  .cmd-block {
+    flex-direction: column;
+    padding: 8px 10px;
+  }
+
+  .cmd-block__copy {
+    align-self: flex-end;
+  }
+}
+
+/* Comfortable touch targets on phones/tablets */
+@media (pointer: coarse) {
+  .btn--sm,
+  .input--sm,
+  .chip {
+    min-height: 40px;
+  }
 }

@@ -19,7 +19,16 @@ AgentCote is a small, self-hosted hub. Your agent sessions (Claude Code, Codex, 
 |---|---|
 | **Monitor**: live board of every session, its state and latest status | ✅ Available (P0) |
 | **Workspaces**: separate clients, roles and personal work, assigned automatically by folder or git remote | ✅ Available (P0) |
-| **Control**: answer a session's question and queue instructions for its next turn, from the dashboard or Slack | 🚧 In development (P2), **opt-in per machine** |
+| **Control**: answer a session's question and queue instructions for its next turn, from the dashboard | ✅ Available (P2), **opt-in per machine** |
+
+### Supported harnesses & environments
+
+| Harness / environment | Status | Notes |
+|---|---|---|
+| **Claude Code** (local CLI / desktop) | ✅ Full support | Automatic lifecycle hooks + opt-in P2 Stop-hook delivery (`cote mode set control`) |
+| **Antigravity** (local) | ✅ Supported | Skill-driven (`project-ops` + `cote status` / `cote inbox`); native hooks planned for P3 |
+| **Codex CLI** (local macOS / Linux / Windows) | ⚠️ Supported (local CLI, escalated `cote`) | Skill-driven (`project-ops`); approve unsandboxed/escalated execution for `cote` commands so it can reach your hub and read macOS Keychain. Native hooks planned for P3 |
+| **Cloud sessions** (Claude, Antigravity, Codex) & **Cowork** | ⚠️ Untested / not yet supported | Isolated or ephemeral cloud sandboxes without outbound hub egress, persistent config, or local credentials |
 
 ## Why AgentCote
 

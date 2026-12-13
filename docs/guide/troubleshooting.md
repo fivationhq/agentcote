@@ -36,8 +36,18 @@ Required checks fail `cote doctor` (exit code 1); optional checks report warning
 | A session never shows up | The harness integration isn't installed, or the project isn't registered | `cote doctor`, then `cote add` in the project folder |
 | A session shows **Stale** but it's fine | It worked for over 60 minutes without any event | Normal for long silent runs. Raise `COTE_STALE_MIN` on the server if that's common for you |
 | Codex or Antigravity sessions show no state changes | These harnesses report through the skill (`cote status`), not hooks, in P0 | Expected. Full hook support is planned (P3) |
+| Codex fails with `DNS resolution failed`, `Keychain Error 44`, or `rules.yaml` write denied | Codex's default sandbox blocks outbound network, macOS Keychain IPC (`SecurityServer`), and writes outside the repo | In local Codex CLI, request/approve **escalated (unsandboxed)** execution for `cote` commands (or run `cote add` from your regular Terminal). Cloud sessions (Claude, Antigravity, Codex) and Cowork are untested / not yet supported |
 | The agent never posts status | The reminder only fires after tool calls, once per interval | Check `COTE_STATUS_INTERVAL_MIN`; post one yourself with `cote status` |
 | Everything seems slow | It shouldn't be: hooks time out after 2 seconds | Look in the CLI's local error log in the state folder (`~/.local/state/agentcote/` on Linux and macOS) |
+
+## Cloud sessions (untested)
+
+Cloud-hosted sessions of Claude, Antigravity, and Codex (as well as Cowork) are **untested and not yet supported**. Because cloud sandboxes are ephemeral containers with restricted networking, using `cote` from one would require:
+
+1. A publicly reachable HTTPS hub URL (e.g. Fly.io, not `localhost`) allowed by the sandbox's outbound egress policy.
+2. The Linux `cote` binary installed in the container's startup script (`install.sh`).
+3. File-backed credentials (`COTE_SECRETS_BACKEND=file`) with `~/.config/agentcote/{config.json,rules.yaml,secrets.json}` injected as secrets.
+4. A persistent, pre-enrolled node identity across ephemeral container runs (planned for P3 alongside headless Linux/GPU server nodes).
 
 ## Where things live
 

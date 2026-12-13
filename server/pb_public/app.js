@@ -1012,7 +1012,13 @@ function renderBoard() {
         }
       }
 
-      colEls.push(el('section', { className: 'column' }, children));
+      colEls.push(
+        el(
+          'section',
+          { className: `column${list.length === 0 ? ' column--empty' : ''}` },
+          children
+        )
+      );
     }
 
     boardEl.replaceChildren(...colEls);
@@ -1306,6 +1312,34 @@ function renderEnroll(prefillCode = '', requestedWorkspacesParam = '') {
             text: 'In any already-open Claude Code session, run /reload-plugins (or restart Claude Code) to activate the AgentCote hooks. To disable hooks globally run cote setup-harness --harness claude-code --disable, or add a .cote-disable file in any repo.',
           })
         : null;
+    const codexTip =
+      selectedHarness === 'codex'
+        ? el('div', {
+            className: 'alert alert--warn',
+            text: 'Local Codex CLI only: Codex’s default sandbox blocks outbound network (DNS resolution failed) and macOS Keychain (Error 44). Approve or allow escalated (unsandboxed) execution for cote commands when prompted. Cloud sessions (Claude, Antigravity, Codex) and Cowork are untested / not yet supported.',
+          })
+        : null;
+    const supportMatrix = el('div', { className: 'support-matrix' }, [
+      el('p', { className: 'support-matrix__title', text: 'Supported harnesses & environments' }),
+      el('ul', { className: 'support-matrix__list' }, [
+        el('li', { className: 'support-matrix__item' }, [
+          el('span', { className: 'badge badge--active', text: 'Supported' }),
+          el('span', { text: 'Claude Code (local) — automatic hooks + opt-in P2 control' }),
+        ]),
+        el('li', { className: 'support-matrix__item' }, [
+          el('span', { className: 'badge badge--active', text: 'Supported' }),
+          el('span', { text: 'Antigravity (local) — skill-driven (cote status / cote inbox); native hooks in P3' }),
+        ]),
+        el('li', { className: 'support-matrix__item' }, [
+          el('span', { className: 'badge badge--warn', text: 'Local CLI' }),
+          el('span', { text: 'Codex CLI (local) — requires escalated/unsandboxed cote commands; native hooks in P3' }),
+        ]),
+        el('li', { className: 'support-matrix__item' }, [
+          el('span', { className: 'badge badge--revoked', text: 'Untested' }),
+          el('span', { text: 'Cloud sessions (Claude, Antigravity, Codex) & Cowork — not yet supported (isolated/ephemeral sandboxes without hub egress or persistent local credentials)' }),
+        ]),
+      ]),
+    ]);
     guideStepsEl.replaceChildren(
       el('div', { className: 'guide-step' }, [
         el('div', {
@@ -1321,10 +1355,12 @@ function renderEnroll(prefillCode = '', requestedWorkspacesParam = '') {
         }),
         createCommandBlock(cmds.init),
         claudeTip,
+        codexTip,
         el('div', {
           className: 'alert',
           text: 'Machines enroll in read-only monitor mode by default. To enable replying and sending instructions from this dashboard, run cote mode set control on that machine.',
         }),
+        supportMatrix,
       ])
     );
 
