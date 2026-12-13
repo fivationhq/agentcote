@@ -1,25 +1,25 @@
 :root {
-  --bg: #f6f7f9;
-  --surface: #ffffff;
-  --surface-subtle: #f1f3f6;
-  --border: #dde2e8;
-  --text: #14181f;
-  --text-muted: #525d6d;
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --danger: #dc2626;
-  --danger-bg: #fef2f2;
-  --danger-border: #fecaca;
-  --success: #15803d;
-  --success-bg: #f0fdf4;
-  --success-border: #bbf7d0;
-  --needs-you: #d97706;
-  --needs-you-bg: #fffbeb;
-  --working: #2563eb;
-  --idle: #64748b;
-  --stale: #9ca3af;
+  --bg: #EEF0EC;
+  --surface: #F7F8F5;
+  --surface-subtle: #E5E8E2;
+  --border: #C9D0C7;
+  --text: #1F2A37;
+  --text-muted: #566170;
+  --accent: #1F2A37;
+  --accent-hover: #2F8F74;
+  --danger: #B04A5F;
+  --danger-bg: #FBF1F3;
+  --danger-border: #E5BDC6;
+  --success: #236B56;
+  --success-bg: #EBF5F1;
+  --success-border: #B3DCCF;
+  --needs-you: #C98A12;
+  --needs-you-bg: #F6EBD3;
+  --working: #2F8F74;
+  --idle: #8C95A1;
+  --stale: #B04A5F;
   --radius: 10px;
-  --shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+  --shadow: 0 1px 2px rgba(31, 42, 55, 0.06);
 }
 
 * {
@@ -74,7 +74,15 @@ a:hover {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
+  gap: 0.5rem;
   padding: 0 4px;
+}
+
+.topbar__logo {
+  width: 28px;
+  height: 28px;
+  display: block;
+  flex-shrink: 0;
 }
 
 .topbar__brand:hover {
@@ -571,6 +579,7 @@ a:hover {
 
 .btn--primary:hover:not(:disabled) {
   background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .btn--danger {

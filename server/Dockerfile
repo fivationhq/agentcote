@@ -21,6 +21,8 @@ COPY dashboard/index.html /pb/pb_public/index.html
 COPY dashboard/app.js /pb/pb_public/app.js
 COPY dashboard/board.js /pb/pb_public/board.js
 COPY dashboard/style.css /pb/pb_public/style.css
+COPY dashboard/logo.svg /pb/pb_public/logo.svg
+COPY dashboard/favicon.svg /pb/pb_public/favicon.svg
 COPY dashboard/vendor /pb/pb_public/vendor
 
 EXPOSE 8080
