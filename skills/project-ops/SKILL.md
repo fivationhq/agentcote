@@ -42,15 +42,22 @@ When the user says "register this project with the hub" (or similar):
    hub add --title "<title>" --goal "<goal>" --status "<status>"
    ```
 
-## Status Updates
+## Status Updates, Handoff & Bulk Discovery
 
-When a status reminder appears or the user requests an update:
-
-1. Summarize what was recently completed, what is currently in progress, and any blockers in **at most 5 short lines**.
-2. Run:
-   ```sh
-   hub status "<concise summary>"
-   ```
+- Fetch the current project's goal, status, and recent updates (great for cross-machine handoff):
+  ```sh
+  hub context
+  ```
+- Discover and bulk-register git repos in a directory:
+  ```sh
+  hub scan --register .
+  ```
+- When a status reminder appears or the user requests an update:
+  1. Summarize what was recently completed, what is currently in progress, and any blockers in **at most 5 short lines**.
+  2. Run:
+     ```sh
+     hub status "<concise summary>"
+     ```
 
 ## Safety Boundaries
 

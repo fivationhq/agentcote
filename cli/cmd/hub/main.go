@@ -29,6 +29,9 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, "  setup-harness  Install monitor-only skill/plugin for a harness")
 		fmt.Fprintln(os.Stderr, "  doctor         Check local hub readiness and node auth")
 		fmt.Fprintln(os.Stderr, "  add            Register the current project with the hub")
+		fmt.Fprintln(os.Stderr, "  projects       List active projects across enrolled workspaces")
+		fmt.Fprintln(os.Stderr, "  context        Show current project summary and recent updates")
+		fmt.Fprintln(os.Stderr, "  scan           Discover local git repos and optionally register them")
 		fmt.Fprintln(os.Stderr, "  status         Emit a short status update for the current session")
 		fmt.Fprintln(os.Stderr, "  emit           Emit a session event (monitor-only, always exits 0)")
 		fmt.Fprintln(os.Stderr, "  version        Print version")
@@ -63,6 +66,12 @@ func run(args []string) int {
 		return cmd.RunDoctor(rest[1:], os.Stdout, os.Stderr)
 	case "add":
 		return cmd.RunAdd(rest[1:], os.Stdin, os.Stdout, os.Stderr)
+	case "projects":
+		return cmd.RunProjects(rest[1:], os.Stdout, os.Stderr)
+	case "context":
+		return cmd.RunContext(rest[1:], os.Stdout, os.Stderr)
+	case "scan":
+		return cmd.RunScan(rest[1:], os.Stdout, os.Stderr)
 	case "status":
 		return cmd.RunStatus(rest[1:], os.Stdout, os.Stderr)
 	case "emit":

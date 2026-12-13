@@ -59,6 +59,28 @@ type Project struct {
 	Status string `json:"status,omitempty"`
 }
 
+// ProjectRecord is a project record returned by PocketBase's projects collection.
+type ProjectRecord struct {
+	ID        string `json:"id"`
+	Workspace string `json:"workspace"`
+	Key       string `json:"key"`
+	Title     string `json:"title"`
+	Goal      string `json:"goal"`
+	Status    string `json:"status"`
+	Env       string `json:"env"`
+	Archived  bool   `json:"archived"`
+}
+
+// EventRecord is an event record returned by PocketBase's events collection.
+type EventRecord struct {
+	ID        string         `json:"id"`
+	Session   string         `json:"session"`
+	Type      string         `json:"type"`
+	At        string         `json:"at"`
+	Payload   map[string]any `json:"payload"`
+	Truncated bool           `json:"truncated"`
+}
+
 // Client is the sole HTTP client for the CLI.
 type Client struct {
 	baseURL    string
@@ -281,6 +303,106 @@ func (c *Client) Me(token string) (nodeID, workspaceID string, err error) {
 		return "", "", fmt.Errorf("me decode: %w", err)
 	}
 	return resp.NodeID, resp.Workspace, nil
+}
+
+// ListProjects returns all projects visible to the authenticated node's workspace.
+func (c *Client) ListProjects(token string) ([]ProjectRecord, error) {
+	status, raw, err := c.getJSON("/api/collections/projects/records?perPage=200", token)
+	if err != nil {
+		return nil, err
+	}
+	if status == http.StatusUnauthorized {
+		return nil, ErrUnauthorized
+	}
+	if status < 200 || status >= 300 {
+		return nil, fmt.Errorf("list projects: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	var resp struct {
+		Items []ProjectRecord `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, fmt.Errorf("list projects decode: %w", err)
+	}
+	return resp.Items, nil
+}
+
+// ProjectByKey finds the project matching key exactly (client-side match to avoid filter injection).
+func (c *Client) ProjectByKey(token, key string) (*ProjectRecord, error) {
+	items, err := c.ListProjects(token)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		if items[i].Key == key {
+			p := items[i]
+			return &p, nil
+		}
+	}
+	return nil, nil
+}
+
+// RecentEvents returns up to limit recent events for projectID from the node's own sessions.
+func (c *Client) RecentEvents(token, projectID string, limit int) ([]EventRecord, error) {
+	if limit <= 0 {
+		limit = 5
+	}
+	sStatus, sRaw, err := c.getJSON("/api/collections/sessions/records?perPage=200", token)
+	if err != nil {
+		return nil, err
+	}
+	if sStatus == http.StatusUnauthorized {
+		return nil, ErrUnauthorized
+	}
+	if sStatus < 200 || sStatus >= 300 {
+		return nil, fmt.Errorf("list sessions: status %d: %s", sStatus, strings.TrimSpace(string(sRaw)))
+	}
+	var sResp struct {
+		Items []struct {
+			ID      string `json:"id"`
+			Project string `json:"project"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(sRaw, &sResp); err != nil {
+		return nil, fmt.Errorf("list sessions decode: %w", err)
+	}
+	sessSet := map[string]struct{}{}
+	for _, s := range sResp.Items {
+		if s.Project == projectID {
+			sessSet[s.ID] = struct{}{}
+		}
+	}
+	if len(sessSet) == 0 {
+		return nil, nil
+	}
+
+	eStatus, eRaw, err := c.getJSON("/api/collections/events/records?perPage=200&sort=-at", token)
+	if err != nil {
+		return nil, err
+	}
+	if eStatus == http.StatusUnauthorized {
+		return nil, ErrUnauthorized
+	}
+	if eStatus < 200 || eStatus >= 300 {
+		return nil, fmt.Errorf("list events: status %d: %s", eStatus, strings.TrimSpace(string(eRaw)))
+	}
+	var eResp struct {
+		Items []EventRecord `json:"items"`
+	}
+	if err := json.Unmarshal(eRaw, &eResp); err != nil {
+		return nil, fmt.Errorf("list events decode: %w", err)
+	}
+
+	out := make([]EventRecord, 0, limit)
+	for _, ev := range eResp.Items {
+		if _, ok := sessSet[ev.Session]; !ok {
+			continue
+		}
+		out = append(out, ev)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
 }
 
 func (c *Client) getJSON(path, token string) (int, []byte, error) {

@@ -34,12 +34,20 @@ Guide the user through any failing required check:
    hub add --harness codex --title "<title>" --goal "<goal>" --status "<status>"
    ```
 
-## Status Updates
+## Status Updates, Handoff & Bulk Discovery
 
-Report progress in at most 5 short lines:
-```sh
-hub status --harness codex "<concise summary>"
-```
+- Pull the latest project summary and recent updates for cross-machine handoff:
+  ```sh
+  hub context --harness codex
+  ```
+- Discover and bulk-register git repos in a workspace folder:
+  ```sh
+  hub scan --harness codex --register .
+  ```
+- Report progress in at most 5 short lines:
+  ```sh
+  hub status --harness codex "<concise summary>"
+  ```
 
 ## Safety Boundaries
 

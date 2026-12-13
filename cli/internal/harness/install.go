@@ -49,9 +49,17 @@ When the user asks to register the current project with the hub:
 hub add --title "<title>" --goal "<goal>" --status "<status>"
 ` + "```" + `
 
-## Status Updates
+## Status Updates & Cross-Machine Handoff
 
-When a status reminder appears or the user asks for an update, summarize recent work, active work, and blockers in at most 5 short lines and run:
+- Check the current project's hub summary and recent updates (useful when resuming work on another machine):
+` + "```sh" + `
+hub context
+` + "```" + `
+- Discover and bulk-register git repositories in a workspace folder:
+` + "```sh" + `
+hub scan --register .
+` + "```" + `
+- When a status reminder appears or the user asks for an update, summarize recent work, active work, and blockers in at most 5 short lines and run:
 ` + "```sh" + `
 hub status "<concise summary>"
 ` + "```" + `

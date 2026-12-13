@@ -34,12 +34,20 @@ Guide the user through any failing required check:
    hub add --harness antigravity --title "<title>" --goal "<goal>" --status "<status>"
    ```
 
-## Status Updates
+## Status Updates, Handoff & Bulk Discovery
 
-Report progress in at most 5 short lines:
-```sh
-hub status --harness antigravity "<concise summary>"
-```
+- Pull the latest project summary and recent updates for cross-machine handoff:
+  ```sh
+  hub context --harness antigravity
+  ```
+- Discover and bulk-register git repos in a workspace folder:
+  ```sh
+  hub scan --harness antigravity --register .
+  ```
+- Report progress in at most 5 short lines:
+  ```sh
+  hub status --harness antigravity "<concise summary>"
+  ```
 
 ## Safety Boundaries
 

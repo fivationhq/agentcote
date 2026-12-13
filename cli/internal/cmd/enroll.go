@@ -76,7 +76,8 @@ func RunEnroll(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	fmt.Fprintf(stdout, "Approve at %s/#/enroll  code: %s\n", strings.TrimRight(profile.HubURL, "/"), formatEnrollCode(started.Code))
+	formattedCode := formatEnrollCode(started.Code)
+	fmt.Fprintf(stdout, "Approve at %s/#/enroll?code=%s  code: %s\n", strings.TrimRight(profile.HubURL, "/"), formattedCode, formattedCode)
 
 	deadline := time.Now().Add(10 * time.Minute)
 	var creds []hubclient.Cred

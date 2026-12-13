@@ -1,0 +1,133 @@
+package cmd
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+	"time"
+
+	"agent-hub/cli/internal/config"
+	"agent-hub/cli/internal/hubclient"
+	"agent-hub/cli/internal/secrets"
+)
+
+// ProjectSummary is a workspace-annotated project entry for `hub projects`.
+type ProjectSummary struct {
+	Workspace string `json:"workspace"`
+	Key       string `json:"key"`
+	Title     string `json:"title"`
+	Goal      string `json:"goal,omitempty"`
+	Status    string `json:"status,omitempty"`
+	Env       string `json:"env,omitempty"`
+}
+
+// RunProjects implements `hub projects [--harness H] [--profile P] [--json]`.
+func RunProjects(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("projects", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	harnessFlag := fs.String("harness", "claude-code", "harness name")
+	profileFlag := fs.String("profile", "", "profile name")
+	jsonOut := fs.Bool("json", false, "output JSON")
+
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	h := strings.TrimSpace(*harnessFlag)
+	if h == "" {
+		h = "claude-code"
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintf(stderr, "error: load config: %v\n", err)
+		return 1
+	}
+	profile, err := cfg.Active(*profileFlag)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	prefix := h + "/"
+	var nodes []config.NodeRef
+	for k, n := range profile.Nodes {
+		if strings.HasPrefix(k, prefix) {
+			nodes = append(nodes, n)
+		}
+	}
+	if len(nodes) == 0 {
+		fmt.Fprintf(stderr, "error: no enrolled workspaces for harness %q (run `hub enroll --harness %s`)\n", h, h)
+		return 1
+	}
+	sort.Slice(nodes, func(i, j int) bool {
+		return nodes[i].WorkspaceName < nodes[j].WorkspaceName
+	})
+
+	client := hubclient.New(profile.HubURL, 2*time.Second)
+	var summaries []ProjectSummary
+
+	for _, node := range nodes {
+		pw, err := secrets.Load(h + "/" + node.NodeID)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: load secret for %s: %v\n", node.WorkspaceName, err)
+			return 1
+		}
+		tok, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: auth %s: %v\n", node.WorkspaceName, err)
+			return 1
+		}
+		records, err := client.ListProjects(tok)
+		if errors.Is(err, hubclient.ErrUnauthorized) {
+			client.InvalidateToken(node.NodeID)
+			tok, err = client.AuthNodeFor(node.NodeID, node.Identity, pw)
+			if err == nil {
+				records, err = client.ListProjects(tok)
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "error: list projects for %s: %v\n", node.WorkspaceName, err)
+			return 1
+		}
+		for _, rec := range records {
+			if rec.Archived {
+				continue
+			}
+			summaries = append(summaries, ProjectSummary{
+				Workspace: node.WorkspaceName,
+				Key:       rec.Key,
+				Title:     rec.Title,
+				Goal:      rec.Goal,
+				Status:    rec.Status,
+				Env:       rec.Env,
+			})
+		}
+	}
+
+	if *jsonOut {
+		if summaries == nil {
+			summaries = []ProjectSummary{}
+		}
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(summaries)
+		return 0
+	}
+
+	if len(summaries) == 0 {
+		fmt.Fprintln(stdout, "No active projects found.")
+		return 0
+	}
+	for _, s := range summaries {
+		if s.Status != "" {
+			fmt.Fprintf(stdout, "[%s] %s — %s\n", s.Workspace, s.Title, s.Status)
+		} else {
+			fmt.Fprintf(stdout, "[%s] %s (%s)\n", s.Workspace, s.Title, s.Key)
+		}
+	}
+	return 0
+}
