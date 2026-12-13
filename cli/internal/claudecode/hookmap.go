@@ -17,7 +17,7 @@ import (
 const ReminderJSON = `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"agentcote: a status update is due — run ` + "`cote status \"<≤5 lines>\"`" + `."}}`
 
 const (
-	defaultStatusInterval = 30 * time.Minute
+	defaultStatusInterval = 5 * time.Minute
 	minStatusIntervalMin  = 5
 	maxStatusIntervalMin  = 60
 )

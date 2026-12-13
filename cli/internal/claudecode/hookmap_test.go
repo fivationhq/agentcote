@@ -95,8 +95,16 @@ func TestMapNoStdoutExceptReminder(t *testing.T) {
 		})
 	}
 
-	// Make status overdue (> 30 min ago) and verify PostToolUse emits reminder.
-	if err := TouchLastStatus("sess-abc", time.Now().Add(-31*time.Minute)); err != nil {
+	// Still not due at 4 minutes under the 5-minute default.
+	if err := TouchLastStatus("sess-abc", time.Now().Add(-4*time.Minute)); err != nil {
+		t.Fatalf("TouchLastStatus 4m: %v", err)
+	}
+	if _, stdout, ok := Map("PostToolUse", []byte(`{"session_id":"sess-abc","tool_name":"Edit"}`)); ok || stdout != "" {
+		t.Fatalf("expected no reminder at 4m, got ok=%v stdout=%q", ok, stdout)
+	}
+
+	// Make status overdue (> 5 min ago) and verify PostToolUse emits reminder.
+	if err := TouchLastStatus("sess-abc", time.Now().Add(-6*time.Minute)); err != nil {
 		t.Fatalf("TouchLastStatus overdue: %v", err)
 	}
 	_, stdout, ok := Map("PostToolUse", []byte(`{"session_id":"sess-abc","tool_name":"Edit"}`))
