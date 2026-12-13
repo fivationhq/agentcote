@@ -1,5 +1,14 @@
 import PocketBase from './vendor/pocketbase.es.mjs';
-import { columns, ageLabel, renderCard, enrollCommands, renderChecklist } from './board.js';
+import {
+  columns,
+  ageLabel,
+  renderCard,
+  enrollCommands,
+  renderChecklist,
+  parseHashQuery,
+  idleProjects,
+  renderIdleProjectCard,
+} from './board.js';
 
 const pb = new PocketBase(window.location.origin);
 const FOCUS_KEY = 'hub.focus';
@@ -137,31 +146,30 @@ function setNavState(routePath) {
 }
 
 function parseRoute() {
-  const raw = (window.location.hash || '#/').replace(/^#/, '');
-  const path = raw.startsWith('/') ? raw : '/' + raw;
+  const { path, query } = parseHashQuery(window.location.hash || '#/');
 
   if (path.startsWith('/setup/')) {
-    return { name: 'setup', token: decodeURIComponent(path.slice('/setup/'.length)), path };
+    return { name: 'setup', token: decodeURIComponent(path.slice('/setup/'.length)), path, query };
   }
   if (path === '/login') {
-    return { name: 'login', path };
+    return { name: 'login', path, query };
   }
   if (path === '/enroll') {
-    return { name: 'enroll', path };
+    return { name: 'enroll', path, query };
   }
   if (path.startsWith('/p/')) {
-    return { name: 'project', id: decodeURIComponent(path.slice('/p/'.length)), path };
+    return { name: 'project', id: decodeURIComponent(path.slice('/p/'.length)), path, query };
   }
   if (path === '/nodes') {
-    return { name: 'nodes', path };
+    return { name: 'nodes', path, query };
   }
   if (path === '/workspaces') {
-    return { name: 'workspaces', path };
+    return { name: 'workspaces', path, query };
   }
   if (path === '/doctor') {
-    return { name: 'doctor', path };
+    return { name: 'doctor', path, query };
   }
-  return { name: 'board', path: '/' };
+  return { name: 'board', path: '/', query };
 }
 
 function renderSetup(token) {
@@ -188,6 +196,13 @@ function renderSetup(token) {
     required: true,
     minlength: '8',
     autocomplete: 'new-password',
+  });
+  const starterWsInput = el('input', {
+    className: 'input',
+    type: 'text',
+    name: 'workspaces',
+    value: 'Personal, Work',
+    placeholder: 'Personal, Work',
   });
 
   const smtpBtn = el('button', {
@@ -231,6 +246,10 @@ function renderSetup(token) {
         submitBtn.disabled = true;
         showAlert(msgBox, 'info', 'Creating owner account…');
         try {
+          const starterWorkspaces = starterWsInput.value
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
           const res = await fetch('/api/hub/setup', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -239,6 +258,7 @@ function renderSetup(token) {
               name: nameInput.value.trim(),
               email: emailInput.value.trim(),
               password: passInput.value,
+              workspaces: starterWorkspaces,
             }),
           });
           const data = await res.json().catch(() => ({}));
@@ -277,6 +297,10 @@ function renderSetup(token) {
         el('span', { className: 'field__label', text: 'Password' }),
         passInput,
         el('span', { className: 'field__hint', text: 'Minimum 8 characters. Email OTP MFA is required on login.' }),
+      ]),
+      el('label', { className: 'field' }, [
+        el('span', { className: 'field__label', text: 'Starter workspaces (comma-separated, optional)' }),
+        starterWsInput,
       ]),
       el('div', { className: 'actions' }, [submitBtn, smtpBtn]),
     ]
@@ -461,9 +485,11 @@ function renderBoard() {
   const msgBox = el('div');
   const tabsEl = el('div', { className: 'tabs', role: 'tablist', 'aria-label': 'Workspace focus' });
   const boardEl = el('div', { className: 'board' });
+  const idleProjectsEl = el('section', { className: 'idle-projects', hidden: true });
 
   let workspaces = [];
   let enrichedSessions = [];
+  let allProjects = [];
   let activeFocus = localStorage.getItem(FOCUS_KEY) || '';
   let refreshTimer = null;
   let disposed = false;
@@ -480,6 +506,7 @@ function renderBoard() {
         localStorage.setItem(FOCUS_KEY, '');
         drawTabs();
         drawColumns();
+        drawIdleProjects();
       },
     });
     items.push(allBtn);
@@ -501,6 +528,7 @@ function renderBoard() {
             localStorage.setItem(FOCUS_KEY, ws.id);
             drawTabs();
             drawColumns();
+            drawIdleProjects();
           },
         },
         [dot, el('span', { text: ws.name })]
@@ -540,6 +568,31 @@ function renderBoard() {
     boardEl.replaceChildren(...colEls);
   }
 
+  function drawIdleProjects() {
+    const list = idleProjects(allProjects, enrichedSessions, {
+      workspace: activeFocus || undefined,
+    });
+    if (list.length === 0) {
+      idleProjectsEl.hidden = true;
+      idleProjectsEl.replaceChildren();
+      return;
+    }
+    idleProjectsEl.hidden = false;
+    const header = el('div', { className: 'idle-projects__header' }, [
+      el('h2', {
+        className: 'idle-projects__title',
+        text: 'Registered projects (no active session yet)',
+      }),
+      el('span', { className: 'column__count', text: String(list.length) }),
+    ]);
+    const grid = el(
+      'div',
+      { className: 'idle-projects__grid' },
+      list.map((p) => renderIdleProjectCard(document, p))
+    );
+    idleProjectsEl.replaceChildren(header, grid);
+  }
+
   function drawSetupBanner(status) {
     bannerBox.replaceChildren();
     if (!status || status.ready) return;
@@ -561,18 +614,24 @@ function renderBoard() {
   async function loadBoardData() {
     if (disposed) return;
     try {
-      const [wsList, sessList, openReqs, status] = await Promise.all([
+      const [wsList, sessList, openReqs, projList, status] = await Promise.all([
         pb.collection('workspaces').getFullList({ sort: 'name' }),
         pb.collection('sessions').getFullList({
           expand: 'project,project.workspace,node',
           sort: '-last_event_at',
         }),
         pb.collection('requests').getFullList({ filter: 'status = "open"' }),
+        pb.collection('projects').getFullList({
+          filter: 'archived = false',
+          expand: 'workspace',
+          sort: 'title',
+        }),
         pb.send('/api/hub/status', { method: 'GET' }).catch(() => null),
       ]);
       if (disposed) return;
 
       workspaces = wsList;
+      allProjects = projList;
       if (activeFocus && !workspaces.some((w) => w.id === activeFocus)) {
         activeFocus = '';
         localStorage.setItem(FOCUS_KEY, '');
@@ -597,6 +656,7 @@ function renderBoard() {
       showAlert(msgBox, '', '');
       drawTabs();
       drawColumns();
+      drawIdleProjects();
     } catch (err) {
       if (disposed) return;
       if (err && err.status === 401) {
@@ -629,21 +689,23 @@ function renderBoard() {
     refreshBtn,
   ]);
 
-  appEl.replaceChildren(header, bannerBox, msgBox, tabsEl, boardEl);
+  appEl.replaceChildren(header, bannerBox, msgBox, tabsEl, boardEl, idleProjectsEl);
   loadBoardData();
 
   pb.collection('sessions').subscribe('*', scheduleRefresh).catch(() => {});
   pb.collection('requests').subscribe('*', scheduleRefresh).catch(() => {});
+  pb.collection('projects').subscribe('*', scheduleRefresh).catch(() => {});
 
   return () => {
     disposed = true;
     if (refreshTimer) clearTimeout(refreshTimer);
     pb.collection('sessions').unsubscribe('*').catch(() => {});
     pb.collection('requests').unsubscribe('*').catch(() => {});
+    pb.collection('projects').unsubscribe('*').catch(() => {});
   };
 }
 
-function renderEnroll() {
+function renderEnroll(prefillCode = '') {
   const msgBox = el('div');
   const wsContainer = el('div', { className: 'checkbox-list' });
   const osTabsEl = el('div', {
@@ -738,6 +800,7 @@ function renderEnroll() {
     className: 'input input--code',
     type: 'text',
     required: true,
+    value: prefillCode ? String(prefillCode).trim() : '',
     placeholder: 'XXXX-XXXX',
     autocomplete: 'off',
   });
@@ -749,21 +812,31 @@ function renderEnroll() {
 
   const checkboxes = [];
 
-  async function loadWorkspaces() {
+  async function loadWorkspaces(autoCheckId = '') {
+    const previouslyChecked = new Set(
+      checkboxes.filter((cb) => cb.checked).map((cb) => cb.value)
+    );
+    if (autoCheckId) {
+      previouslyChecked.add(autoCheckId);
+    }
     try {
       const list = await pb.collection('workspaces').getFullList({ sort: 'name' });
       checkboxes.length = 0;
       if (list.length === 0) {
         wsContainer.replaceChildren(
-          el('p', { className: 'field__hint' }, [
-            'No workspaces yet. ',
-            el('a', { href: '#/workspaces', text: 'Create a workspace first.' }),
-          ])
+          el('p', {
+            className: 'field__hint',
+            text: 'No workspaces yet. Create one below to approve this machine.',
+          })
         );
         return;
       }
       const rows = list.map((ws) => {
-        const cb = el('input', { type: 'checkbox', value: ws.id });
+        const cb = el('input', {
+          type: 'checkbox',
+          value: ws.id,
+          checked: previouslyChecked.has(ws.id),
+        });
         checkboxes.push(cb);
         return el('label', { className: 'checkbox-row' }, [
           cb,
@@ -779,6 +852,41 @@ function renderEnroll() {
       showAlert(msgBox, 'error', `Failed to load workspaces: ${errorMessage(err)}`);
     }
   }
+
+  const inlineWsInput = el('input', {
+    className: 'input',
+    type: 'text',
+    placeholder: 'New workspace name (e.g. Acme)',
+    'aria-label': 'New workspace name',
+  });
+  const inlineWsBtn = el('button', {
+    type: 'button',
+    className: 'btn',
+    text: '+ Create workspace',
+    onClick: async () => {
+      const name = inlineWsInput.value.trim();
+      if (!name) {
+        showAlert(msgBox, 'error', 'Enter a workspace name to create.');
+        return;
+      }
+      inlineWsBtn.disabled = true;
+      try {
+        const created = await pb.collection('workspaces').create({
+          name,
+          color: '#2563eb',
+          status_interval_min: 30,
+        });
+        inlineWsInput.value = '';
+        showAlert(msgBox, 'success', `Workspace "${name}" created and selected.`);
+        await loadWorkspaces(created.id);
+      } catch (err) {
+        showAlert(msgBox, 'error', `Could not create workspace: ${errorMessage(err)}`);
+      } finally {
+        inlineWsBtn.disabled = false;
+      }
+    },
+  });
+  const inlineWsRow = el('div', { className: 'inline-ws-create' }, [inlineWsInput, inlineWsBtn]);
 
   const form = el(
     'form',
@@ -826,6 +934,7 @@ function renderEnroll() {
       el('div', { className: 'field' }, [
         el('span', { className: 'field__label', text: 'Workspaces' }),
         wsContainer,
+        inlineWsRow,
       ]),
       el('div', { className: 'actions' }, [submitBtn]),
     ]
@@ -1336,7 +1445,7 @@ function renderRoute() {
   } else if (route.name === 'login') {
     renderLogin();
   } else if (route.name === 'enroll') {
-    renderEnroll();
+    renderEnroll(route.query && route.query.code ? route.query.code : '');
   } else if (route.name === 'project') {
     renderProject(route.id);
   } else if (route.name === 'nodes') {

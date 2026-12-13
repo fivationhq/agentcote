@@ -327,3 +327,138 @@ export function renderChecklist(doc, checks) {
 
   return ul;
 }
+
+export function parseHashQuery(hash) {
+  const raw = String(hash || '').replace(/^#/, '');
+  const qIndex = raw.indexOf('?');
+  const rawPath = qIndex >= 0 ? raw.slice(0, qIndex) : raw;
+  const rawQuery = qIndex >= 0 ? raw.slice(qIndex + 1) : '';
+  const path = rawPath === '' ? '/' : rawPath.startsWith('/') ? rawPath : '/' + rawPath;
+
+  const query = {};
+  if (rawQuery) {
+    const params = new URLSearchParams(rawQuery);
+    for (const [k, v] of params.entries()) {
+      query[k] = v;
+    }
+  }
+  return { path, query };
+}
+
+function getSessionProjectId(s) {
+  if (!s || typeof s !== 'object') return '';
+  if (typeof s.project === 'string' && s.project) return s.project;
+  if (s.projectId) return String(s.projectId);
+  if (s.project && typeof s.project === 'object' && s.project.id) return String(s.project.id);
+  if (s.expand && s.expand.project && s.expand.project.id) return String(s.expand.project.id);
+  return '';
+}
+
+export function idleProjects(projects, sessions, { workspace } = {}) {
+  const activeProjectIds = new Set();
+  for (const s of sessions || []) {
+    if (!s || s.state === 'ended') continue;
+    const pid = getSessionProjectId(s);
+    if (pid) activeProjectIds.add(pid);
+  }
+
+  const out = [];
+  for (const p of projects || []) {
+    if (!p || p.archived) continue;
+    if (p.id && activeProjectIds.has(String(p.id))) continue;
+    const wsId =
+      typeof p.workspace === 'string'
+        ? p.workspace
+        : (p.expand && p.expand.workspace && p.expand.workspace.id) || '';
+    if (workspace && wsId !== workspace) continue;
+    out.push(p);
+  }
+
+  out.sort((a, b) => {
+    const ta = String(a.title || '').toLowerCase();
+    const tb = String(b.title || '').toLowerCase();
+    return ta.localeCompare(tb);
+  });
+
+  return out;
+}
+
+export function renderIdleProjectCard(doc, project) {
+  const p = project || {};
+  const ws = (p.expand && p.expand.workspace) || null;
+  const workspaceName = p.workspaceName || (ws && ws.name) || '';
+  const workspaceColor = p.workspaceColor || (ws && ws.color) || '';
+  const title = p.title || 'Untitled project';
+  const goal = p.goal || '';
+  const status = p.status || '';
+  const env = p.env || 'dev';
+
+  const card = doc.createElement('article');
+  card.className = 'card card--idle-project';
+  if (p.id) {
+    card.setAttribute('data-project-id', String(p.id));
+  }
+
+  const header = doc.createElement('div');
+  header.className = 'card__header';
+
+  const leftBadges = doc.createElement('div');
+  leftBadges.className = 'card__badges';
+
+  if (workspaceName) {
+    const wsBadge = doc.createElement('span');
+    wsBadge.className = 'badge badge--ws';
+
+    const dot = doc.createElement('span');
+    dot.className = 'ws-dot';
+    if (workspaceColor && SAFE_COLOR_RE.test(workspaceColor.trim())) {
+      dot.style.backgroundColor = workspaceColor.trim();
+    }
+    wsBadge.appendChild(dot);
+
+    const wsText = doc.createElement('span');
+    wsText.textContent = String(workspaceName);
+    wsBadge.appendChild(wsText);
+
+    leftBadges.appendChild(wsBadge);
+  }
+
+  if (env === 'prod') {
+    const envBadge = doc.createElement('span');
+    envBadge.className = 'badge badge--prod';
+    envBadge.textContent = 'prod';
+    leftBadges.appendChild(envBadge);
+  }
+
+  header.appendChild(leftBadges);
+  card.appendChild(header);
+
+  if (p.id) {
+    const link = doc.createElement('a');
+    link.className = 'card__title';
+    link.setAttribute('href', `#/p/${encodeURIComponent(String(p.id))}`);
+    link.textContent = String(title);
+    card.appendChild(link);
+  } else {
+    const heading = doc.createElement('h3');
+    heading.className = 'card__title';
+    heading.textContent = String(title);
+    card.appendChild(heading);
+  }
+
+  if (goal) {
+    const goalEl = doc.createElement('p');
+    goalEl.className = 'card__goal';
+    goalEl.textContent = String(goal);
+    card.appendChild(goalEl);
+  }
+
+  if (status) {
+    const statusEl = doc.createElement('p');
+    statusEl.className = 'card__status';
+    statusEl.textContent = String(status);
+    card.appendChild(statusEl);
+  }
+
+  return card;
+}

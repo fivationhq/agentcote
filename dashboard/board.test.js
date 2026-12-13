@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseHTML } from 'linkedom';
-import { columns, ageLabel, renderCard, enrollCommands, renderChecklist } from './board.js';
+import {
+  columns,
+  ageLabel,
+  renderCard,
+  enrollCommands,
+  renderChecklist,
+  parseHashQuery,
+  idleProjects,
+  renderIdleProjectCard,
+} from './board.js';
 
 test('groups by state and excludes ended/archived', () => {
   const sessions = [
@@ -250,4 +259,75 @@ test('renderChecklist renders done, missing, optional, and text not html', () =>
   assert.ok(items[2].textContent.includes('<img src=x onerror=alert(1)>'));
   assert.ok(items[2].textContent.includes('<script>alert(1)</script>'));
   assert.equal(items[2].querySelector('a'), null, 'non-hash action route must not render a link');
+});
+
+test('parseHashQuery parses path and query params cleanly', () => {
+  assert.deepEqual(parseHashQuery('#/enroll?code=ABCD-EFGH'), {
+    path: '/enroll',
+    query: { code: 'ABCD-EFGH' },
+  });
+  assert.deepEqual(parseHashQuery('#/enroll?code=ABCD-EFGH&note=hello%20world'), {
+    path: '/enroll',
+    query: { code: 'ABCD-EFGH', note: 'hello world' },
+  });
+  assert.deepEqual(parseHashQuery('#/nodes'), {
+    path: '/nodes',
+    query: {},
+  });
+  assert.deepEqual(parseHashQuery(''), {
+    path: '/',
+    query: {},
+  });
+});
+
+test('idleProjects excludes active sessions and archived projects, sorts by title, respects workspace', () => {
+  const projects = [
+    { id: 'p1', workspace: 'ws-acme', title: 'demo-zebra', archived: false },
+    { id: 'p2', workspace: 'ws-acme', title: 'demo-alpha', archived: false },
+    { id: 'p3', workspace: 'ws-acme', title: 'demo-active', archived: false },
+    { id: 'p4', workspace: 'ws-acme', title: 'demo-archived', archived: true },
+    { id: 'p5', workspace: 'ws-personal', title: 'demo-beta', archived: false },
+  ];
+  const sessions = [
+    { id: 's1', project: 'p3', state: 'working' },
+    { id: 's2', project: 'p2', state: 'ended' },
+  ];
+
+  const allIdle = idleProjects(projects, sessions, {});
+  assert.deepEqual(
+    allIdle.map((p) => p.id),
+    ['p2', 'p5', 'p1']
+  );
+
+  const acmeIdle = idleProjects(projects, sessions, { workspace: 'ws-acme' });
+  assert.deepEqual(
+    acmeIdle.map((p) => p.id),
+    ['p2', 'p1']
+  );
+});
+
+test('renderIdleProjectCard renders text not html', () => {
+  const { document: doc } = parseHTML('<!doctype html><html><body></body></html>');
+  const el = renderIdleProjectCard(doc, {
+    id: 'p-xss',
+    title: '<img src=x onerror=alert(1)>',
+    goal: '<script>alert(1)</script>',
+    status: '<svg onload=alert(1)>',
+    env: 'prod',
+    expand: { workspace: { name: '<b>Acme</b>', color: '#2563eb' } },
+  });
+
+  assert.equal(el.querySelector('img'), null);
+  assert.equal(el.querySelector('script'), null);
+  assert.equal(el.querySelector('svg'), null);
+  assert.equal(el.querySelector('b'), null);
+
+  const text = el.textContent;
+  assert.ok(text.includes('<img src=x onerror=alert(1)>'));
+  assert.ok(text.includes('<script>alert(1)</script>'));
+  assert.ok(text.includes('<svg onload=alert(1)>'));
+  assert.ok(text.includes('<b>Acme</b>'));
+  const link = el.querySelector('a');
+  assert.ok(link);
+  assert.equal(link.getAttribute('href'), '#/p/p-xss');
 });
