@@ -77,6 +77,9 @@ func RunInit(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "warning: setup-harness %s: %v\n", h, err)
 	} else {
 		fmt.Fprintf(stdout, "Configured harness %q.\n", h)
+		if strings.EqualFold(h, "claude-code") || strings.EqualFold(h, "all") {
+			fmt.Fprintln(stdout, "Tip: in any already-open Claude Code session, run /reload-plugins (or restart Claude Code) to activate the new hooks.")
+		}
 	}
 
 	// 4. Enroll if not skipped and no node exists yet for this harness.

@@ -162,3 +162,21 @@ func UninstallAll() error {
 	}
 	return claudecode.Uninstall()
 }
+
+// Disable disables the monitor-only plugin/skill for the given harness
+// ("antigravity", "codex", "claude-code", or "all").
+func Disable(harnessName string) error {
+	switch strings.ToLower(strings.TrimSpace(harnessName)) {
+	case "antigravity", "codex":
+		return os.RemoveAll(filepath.Join(SkillsDir(), "project-ops"))
+	case "claude-code":
+		return claudecode.Disable()
+	case "all":
+		if err := os.RemoveAll(filepath.Join(SkillsDir(), "project-ops")); err != nil {
+			return err
+		}
+		return claudecode.Disable()
+	default:
+		return fmt.Errorf("unsupported harness %q (expected antigravity, claude-code, codex, or all)", harnessName)
+	}
+}

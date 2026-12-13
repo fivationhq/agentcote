@@ -125,6 +125,32 @@ func UninstallWith(
 	return nil
 }
 
+// Disable disables the Claude Code agentcote plugin without uninstalling its
+// extracted marketplace files. Safe when `claude` is not installed.
+func Disable() error {
+	return DisableWith(os.Stdout, exec.LookPath, runClaude)
+}
+
+// DisableWith allows injecting runners for tests.
+func DisableWith(
+	out io.Writer,
+	lookPath func(string) (string, error),
+	runCmd func(name string, args ...string) error,
+) error {
+	if _, err := lookPath("claude"); err != nil {
+		fmt.Fprintf(out, "claude CLI not found. Disable the plugin manually once claude is available:\n")
+		fmt.Fprintf(out, "  claude plugin disable %s\n", pluginRef)
+		return nil
+	}
+	if err := runCmd("claude", "plugin", "disable", pluginRef); err != nil {
+		low := strings.ToLower(err.Error())
+		if !strings.Contains(low, "not installed") && !strings.Contains(low, "not found") && !strings.Contains(low, "already disabled") {
+			return fmt.Errorf("plugin disable: %w", err)
+		}
+	}
+	return nil
+}
+
 func runClaude(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	out, err := cmd.CombinedOutput()

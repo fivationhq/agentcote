@@ -63,6 +63,32 @@ func lastSessionPath(projectKey string) string {
 	return filepath.Join(config.StateDir(), "last-session-"+hex.EncodeToString(sum[:8]))
 }
 
+func isEmitDisabled() bool {
+	if strings.TrimSpace(os.Getenv("COTE_DISABLED")) == "1" ||
+		strings.TrimSpace(os.Getenv("COTE_HOOKS_DISABLED")) == "1" {
+		return true
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return false
+	}
+	dir := cwd
+	for {
+		if info, err := os.Stat(filepath.Join(dir, ".cote-disable")); err == nil && !info.IsDir() {
+			return true
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return false
+}
+
 // RunEmit implements `cote emit`. In P0 monitor-only mode it ALWAYS returns 0
 // and never writes anything to stdout except a fixed local reminder from a hook.
 func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
@@ -88,6 +114,10 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 			fs.Usage()
 			return 0
 		}
+	}
+
+	if isEmitDisabled() {
+		return 0
 	}
 
 	if err := fs.Parse(args); err != nil {
