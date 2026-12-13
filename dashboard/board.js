@@ -234,7 +234,7 @@ export function renderCard(doc, s) {
   return card;
 }
 
-const KNOWN_HARNESSES = ['antigravity', 'claude-code', 'codex', 'opencode'];
+const KNOWN_HARNESSES = ['antigravity', 'claude-code', 'codex'];
 const INSTALL_UNIX =
   'brew install farhad-abtahi/tap/cote  # or: curl -fsSL https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.sh | sh';
 const INSTALL_WINDOWS =

@@ -192,7 +192,7 @@ test('renders text not html', () => {
 });
 
 test('enrollCommands returns OS-specific install, cote init, add, and prompt per harness', () => {
-  const harnesses = ['antigravity', 'claude-code', 'codex', 'opencode'];
+  const harnesses = ['antigravity', 'claude-code', 'codex'];
   for (const h of harnesses) {
     const unixCmds = enrollCommands('https://cote.example.com/', h);
     assert.equal(unixCmds.harness, h);
@@ -223,6 +223,13 @@ test('enrollCommands returns OS-specific install, cote init, add, and prompt per
     assert.equal(winCmds.add, unixCmds.add);
     assert.equal(winCmds.prompt, unixCmds.prompt);
   }
+
+  const fallback = enrollCommands('https://cote.example.com/', 'opencode');
+  assert.equal(fallback.harness, 'claude-code');
+  assert.equal(
+    fallback.init,
+    'cote init --url https://cote.example.com --harness claude-code --workspaces Personal,Acme'
+  );
 });
 
 test('renderChecklist renders done, missing, optional, and text not html', () => {

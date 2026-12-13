@@ -23,7 +23,6 @@ const HARNESS_TABS = [
   { id: 'antigravity', label: 'Antigravity' },
   { id: 'claude-code', label: 'Claude Code' },
   { id: 'codex', label: 'Codex' },
-  { id: 'opencode', label: 'OpenCode' },
 ];
 const COLUMN_DEFS = [
   { key: 'needs_you', label: 'Needs you' },
@@ -299,7 +298,10 @@ function renderSetup(token) {
       el('label', { className: 'field' }, [
         el('span', { className: 'field__label', text: 'Password' }),
         passInput,
-        el('span', { className: 'field__hint', text: 'Minimum 8 characters. Email OTP MFA is required on login.' }),
+        el('span', {
+          className: 'field__hint',
+          text: 'Minimum 8 characters. Email OTP MFA is enforced whenever SMTP is configured.',
+        }),
       ]),
       el('label', { className: 'field' }, [
         el('span', { className: 'field__label', text: 'Starter workspaces (comma-separated, optional)' }),
@@ -311,7 +313,10 @@ function renderSetup(token) {
 
   const panel = el('section', { className: 'panel' }, [
     el('h1', { className: 'page-title', text: 'AgentCote Setup' }),
-    el('p', { className: 'page-subtitle', text: 'Verify SMTP and create the owner account.' }),
+    el('p', {
+      className: 'page-subtitle',
+      text: 'Create the owner account (and test SMTP if deploying beyond localhost).',
+    }),
     msgBox,
     form,
   ]);
@@ -476,7 +481,10 @@ function renderLogin() {
 
   const panel = el('section', { className: 'panel' }, [
     el('h1', { className: 'page-title', text: 'Sign in to AgentCote' }),
-    el('p', { className: 'page-subtitle', text: 'Owner password and email OTP required.' }),
+    el('p', {
+      className: 'page-subtitle',
+      text: 'Sign in with your owner password (plus email OTP when MFA is enabled).',
+    }),
     msgBox,
     formHost,
   ]);
@@ -774,7 +782,7 @@ function renderEnroll(prefillCode = '', requestedWorkspacesParam = '') {
         createCommandBlock(cmds.init),
         el('div', {
           className: 'field__hint',
-          text: 'Or paste this prompt into Antigravity, Claude Code, or Codex:',
+          text: 'Once `cote init` or `cote setup-harness` installs the `project-ops` skill, you can also paste this prompt into Antigravity, Claude Code, or Codex (or point your agent to `llms.txt`):',
         }),
         createCommandBlock(cmds.prompt),
       ]),

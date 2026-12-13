@@ -164,8 +164,9 @@
     <div class="cols three">
       <div>
         <h3>Try it on this machine</h3>
-        <p>The native binary on localhost, with password-only login and no email setup.</p>
-<pre><code>cd server &amp;&amp; go build -o bin/pocketbase . &amp;&amp; cd ..
+        <p>The native binary on localhost (needs Go 1.27+), with password-only login and no email setup.</p>
+<pre><code>git clone https://github.com/farhad-abtahi/agentcote.git &amp;&amp; cd agentcote
+cd server &amp;&amp; go build -o bin/pocketbase . &amp;&amp; cd ..
 APP_URL=http://127.0.0.1:8090 COTE_LOCAL_NO_MFA=1 \
 ./server/bin/pocketbase serve --http 127.0.0.1:8090 \
   --dir server/pb_data \
@@ -176,9 +177,9 @@ APP_URL=http://127.0.0.1:8090 COTE_LOCAL_NO_MFA=1 \
       <div>
         <h3>Across your machines</h3>
         <p>Docker behind Tailscale: no open ports. Login uses a password plus an emailed code, so set your SMTP details first.</p>
-<pre><code>TS_AUTHKEY=… docker compose \
+<pre><code>APP_URL=http://agentcote.example.ts.net:8080 TS_AUTHKEY=… docker compose \
   -f docker-compose.yml \
-  -f docker-compose.tailscale.yml up -d</code></pre>
+  -f docker-compose.tailscale.yml up -d --build</code></pre>
       </div>
       <div>
         <h3>On Fly.io</h3>
@@ -187,7 +188,7 @@ APP_URL=http://127.0.0.1:8090 COTE_LOCAL_NO_MFA=1 \
       </div>
     </div>
     <h3>Then, on each machine</h3>
-<pre><code># macOS / Linux (Homebrew or install.sh)
+<pre><code># macOS / Linux (Homebrew, install.sh, or .deb / .rpm / .apk release packages)
 brew install farhad-abtahi/tap/cote
 # or: curl -fsSL https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.sh | sh
 
@@ -197,7 +198,7 @@ irm https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.
 # One-command setup &amp; project registration
 cote init --url http://127.0.0.1:8090 --harness claude-code
 cote add --title "Demo API" --goal "Ship v1" --status "Writing tests"</code></pre>
-    <p>Open the <code>SETUP LINK:</code> the hub prints to create your owner account and starter workspaces. <code>cote init</code> then prints a pre-filled approval link for your dashboard. You can also ask Antigravity, Claude Code, or Codex <em>"Set up AgentCote and register this project"</em> using the <code>project-ops</code> skill.</p>
+    <p>Open the <code>SETUP LINK:</code> the hub prints to create your owner account and starter workspaces. <code>cote init</code> then prints a pre-filled approval link for your dashboard and installs the <code>project-ops</code> skill (or run <code>cote setup-harness</code>). Once installed, you can also ask Antigravity, Claude Code, or Codex <em>"Set up AgentCote and register this project"</em>.</p>
   </section>
 
   <section id="docs" class="band">
@@ -211,6 +212,8 @@ cote add --title "Demo API" --goal "Ship v1" --status "Writing tests"</code></pr
           <li><a href="https://github.com/farhad-abtahi/agentcote/blob/main/docs/guide/security.md">Security and privacy</a></li>
           <li><a href="https://github.com/farhad-abtahi/agentcote/blob/main/docs/guide/troubleshooting.md">Troubleshooting</a></li>
           <li><a href="https://github.com/farhad-abtahi/agentcote/blob/main/docs/reference/cli.md">CLI reference</a></li>
+          <li><a href="https://github.com/farhad-abtahi/agentcote/blob/main/docs/reference/configuration.md">Configuration reference</a></li>
+          <li><a href="https://github.com/farhad-abtahi/agentcote/blob/main/docs/VERSIONING.md">Versioning</a> &amp; <a href="https://github.com/farhad-abtahi/agentcote/blob/main/CHANGELOG.md">Changelog</a></li>
         </ul>
       </div>
       <div>
