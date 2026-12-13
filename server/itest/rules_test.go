@@ -26,6 +26,7 @@ type seededFixture struct {
 	eventA2ID    string
 	reqA1ID      string
 	reqA2ID      string
+	msgA1ID      string
 	enrollID     string
 	setupTokID   string
 	totpSecID    string
@@ -126,6 +127,14 @@ func seedRulesFixture(t *testing.T, hub *Hub) *seededFixture {
 		"kind":    "permission",
 		"summary": "Run tests?",
 		"status":  "open",
+	})
+	f.msgA1ID = mustCreate(t, hub.Super, "messages", map[string]any{
+		"session": f.sessA1ID,
+		"kind":    "instruct",
+		"body":    "Demo instruction",
+		"seq":     1,
+		"status":  "queued",
+		"origin":  "web",
 	})
 
 	f.enrollID = mustCreate(t, hub.Super, "enrollments", map[string]any{
@@ -424,6 +433,7 @@ func TestSecRuleMatrix(t *testing.T) {
 		"sessions",
 		"events",
 		"requests",
+		"messages",
 		"enrollments",
 		"setup_tokens",
 		"totp_secrets",
@@ -461,6 +471,8 @@ func TestSecRuleMatrix(t *testing.T) {
 			return f.eventA1ID
 		case "requests":
 			return f.reqA1ID
+		case "messages":
+			return f.msgA1ID
 		case "enrollments":
 			return f.enrollID
 		case "setup_tokens":
@@ -493,19 +505,19 @@ func TestSecRuleMatrix(t *testing.T) {
 			if op != "list" && op != "view" {
 				return false
 			}
-			return col == "workspaces" || col == "nodes" || col == "projects" || col == "sessions" || col == "events" || col == "requests"
+			return col == "workspaces" || col == "nodes" || col == "projects" || col == "sessions" || col == "events" || col == "requests" || col == "messages"
 		case "node-A2":
 			if op == "list" {
-				return col == "workspaces" || col == "nodes" || col == "projects" || col == "sessions" || col == "events" || col == "requests"
+				return col == "workspaces" || col == "nodes" || col == "projects" || col == "sessions" || col == "events" || col == "requests" || col == "messages"
 			}
 			if op == "view" {
-				// Target for sessions/events/requests is A1's, so A2 must NOT view it.
+				// Target for sessions/events/requests/messages is A1's, so A2 must NOT view it.
 				return col == "workspaces" || col == "nodes" || col == "projects"
 			}
 			return false
 		case "node-B1":
 			if op == "list" {
-				return col == "workspaces" || col == "nodes" || col == "projects" || col == "sessions" || col == "events" || col == "requests"
+				return col == "workspaces" || col == "nodes" || col == "projects" || col == "sessions" || col == "events" || col == "requests" || col == "messages"
 			}
 			if op == "view" {
 				// Target for workspaces/projects/sessions/events/requests is Acme/A1, so B1 can only view its own node.
@@ -570,6 +582,15 @@ func TestSecRuleMatrix(t *testing.T) {
 				"summary": "Demo question",
 				"status":  "open",
 			}
+		case "messages":
+			return map[string]any{
+				"session": f.sessA1ID,
+				"kind":    "instruct",
+				"body":    "Demo instruction",
+				"seq":     createSeq + 10,
+				"status":  "queued",
+				"origin":  "web",
+			}
 		case "enrollments":
 			return map[string]any{
 				"code_hash":        fmt.Sprintf("ch-%d", createSeq),
@@ -611,6 +632,8 @@ func TestSecRuleMatrix(t *testing.T) {
 			return map[string]any{"truncated": true}
 		case "requests":
 			return map[string]any{"status": "closed"}
+		case "messages":
+			return map[string]any{"status": "cancelled"}
 		case "enrollments":
 			return map[string]any{"status": "approved"}
 		case "setup_tokens":

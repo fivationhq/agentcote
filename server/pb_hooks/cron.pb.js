@@ -43,6 +43,32 @@ cronAdd("stale", "*/5 * * * *", () => {
         txApp.save(rec);
       }
     }
+
+    const expiredMsgs = txApp.findRecordsByFilter(
+      "messages",
+      'status = "queued" && expires != "" && expires < {:now}',
+      "",
+      500,
+      0,
+      { now: nowStr }
+    );
+    for (let i = 0; i < expiredMsgs.length; i++) {
+      expiredMsgs[i].set("status", "expired");
+      txApp.save(expiredMsgs[i]);
+    }
+
+    const ambiguousMsgs = txApp.findRecordsByFilter(
+      "messages",
+      'status = "leased" && lease_until != "" && lease_until < {:now}',
+      "",
+      500,
+      0,
+      { now: nowStr }
+    );
+    for (let i = 0; i < ambiguousMsgs.length; i++) {
+      ambiguousMsgs[i].set("status", "ambiguous");
+      txApp.save(ambiguousMsgs[i]);
+    }
   });
 });
 
@@ -94,6 +120,32 @@ if ($os.getenv("COTE_TEST") === "1" || $os.getenv("HUB_TEST") === "1") {
           txApp.save(rec);
           cleaned++;
         }
+      }
+
+      const expiredMsgs = txApp.findRecordsByFilter(
+        "messages",
+        'status = "queued" && expires != "" && expires < {:now}',
+        "",
+        500,
+        0,
+        { now: nowStr }
+      );
+      for (let i = 0; i < expiredMsgs.length; i++) {
+        expiredMsgs[i].set("status", "expired");
+        txApp.save(expiredMsgs[i]);
+      }
+
+      const ambiguousMsgs = txApp.findRecordsByFilter(
+        "messages",
+        'status = "leased" && lease_until != "" && lease_until < {:now}',
+        "",
+        500,
+        0,
+        { now: nowStr }
+      );
+      for (let i = 0; i < ambiguousMsgs.length; i++) {
+        ambiguousMsgs[i].set("status", "ambiguous");
+        txApp.save(ambiguousMsgs[i]);
       }
     });
 
