@@ -134,12 +134,13 @@
       <div>
         <h3>Available now</h3>
         <ul class="ticks">
-          <li>Live board grouped by workspace: state, goal, latest status and open questions</li>
-          <li>Machine setup in one command, approved with a code on your phone</li>
-          <li>Project registration in one command, or <code>cote scan</code> to register repos in bulk</li>
+          <li>Live board grouped by workspace: state, goal, latest status and open questions, plus registered projects awaiting their first session</li>
+          <li>Guided one-command setup (<code>cote init</code>) with starter workspaces and pre-filled approval codes on your phone</li>
+          <li>Project registration in one command, bulk discovery with <code>cote scan</code>, plus <code>cote projects</code> and <code>cote context</code> for cross-machine handoff</li>
+          <li>Built-in diagnostics via <code>cote doctor</code> and the Web Status checklist (<code>#/doctor</code>)</li>
           <li>Status reminders inside Claude Code sessions; each status is five lines at most</li>
           <li>Staleness detection on the server, unaffected by clock differences between machines</li>
-          <li>Workspace rules by path or git remote</li>
+          <li>Workspace rules by path or git remote; single binary for macOS, Linux (<code>install.sh</code>) and Windows (<code>install.ps1</code>)</li>
           <li>Owner login with an email code, per-machine credentials you can revoke instantly, admin UI closed to the internet</li>
           <li>Backups to S3-compatible storage, with a scripted restore rehearsal</li>
         </ul>
@@ -147,11 +148,11 @@
       <div>
         <h3>Roadmap</h3>
         <ol class="roadmap">
-          <li><b>P1</b> Slack notifications; a release guard for costly or public actions</li>
-          <li><b>P2</b> Opt-in control: send instructions at a session's next turn, answer questions remotely</li>
-          <li><b>P3</b> More harnesses, including OpenCode and local-model setups; Mac hosting with a zero-trust tunnel</li>
+          <li><b>P1</b> Slack and optional ntfy/webhook notifications; <code>cote doctor</code> credential preflight; a release guard for costly or public actions</li>
+          <li><b>P2</b> Opt-in control: send instructions at a session's next turn, answer questions remotely, zero-token idle wake</li>
+          <li><b>P3</b> Native hooks for Codex and Antigravity; OpenCode and local-model setups; Mac hosting with a zero-trust tunnel</li>
           <li><b>P4</b> Web push and WhatsApp; per-action passkey approval; shared knowledge review</li>
-          <li><b>P5</b> Signed binaries, Homebrew core, public release hardening</li>
+          <li><b>P5</b> Signed binaries, Homebrew core, Windows Scoop/Winget, public release hardening</li>
         </ol>
       </div>
     </div>
@@ -186,10 +187,17 @@ APP_URL=http://127.0.0.1:8090 COTE_LOCAL_NO_MFA=1 \
       </div>
     </div>
     <h3>Then, on each machine</h3>
-<pre><code>brew install farhad-abtahi/tap/cote     # or install.sh / install.ps1
+<pre><code># macOS / Linux (Homebrew or install.sh)
+brew install farhad-abtahi/tap/cote
+# or: curl -fsSL https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.sh | sh
+
+# Windows (PowerShell)
+irm https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.ps1 | iex
+
+# One-command setup &amp; project registration
 cote init --url http://127.0.0.1:8090 --harness claude-code
 cote add --title "Demo API" --goal "Ship v1" --status "Writing tests"</code></pre>
-    <p>Open the <code>SETUP LINK:</code> the hub prints to create your owner account. <code>cote init</code> then shows a code to approve on the dashboard.</p>
+    <p>Open the <code>SETUP LINK:</code> the hub prints to create your owner account and starter workspaces. <code>cote init</code> then prints a pre-filled approval link for your dashboard. You can also ask Antigravity, Claude Code, or Codex <em>"Set up AgentCote and register this project"</em> using the <code>project-ops</code> skill.</p>
   </section>
 
   <section id="docs" class="band">
