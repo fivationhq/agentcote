@@ -1,0 +1,50 @@
+name: Release CLI
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - name: Test CLI
+        run: cd cli && go test -count=1 ./...
+
+      - name: Build release binaries
+        run: |
+          mkdir -p dist
+          VERSION="${GITHUB_REF_NAME}"
+          for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            OUT="../dist/hub-${GOOS}-${GOARCH}"
+            echo "Building ${OUT} (${VERSION})"
+            (
+              cd cli
+              CGO_ENABLED=0 GOOS="${GOOS}" GOARCH="${GOARCH}" \
+                go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" \
+                -o "${OUT}" ./cmd/hub
+            )
+          done
+          (cd dist && sha256sum hub-* > SHA256SUMS)
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/hub-darwin-arm64
+            dist/hub-darwin-amd64
+            dist/hub-linux-arm64
+            dist/hub-linux-amd64
+            dist/SHA256SUMS
