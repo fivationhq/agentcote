@@ -9,6 +9,7 @@ import {
   renderChecklist,
   parseHashQuery,
   idleProjects,
+  archivedProjects,
   renderIdleProjectCard,
   planEnrollWorkspaces,
   groupNodes,
@@ -328,6 +329,15 @@ test('idleProjects excludes active sessions and archived projects, sorts by titl
     acmeIdle.map((p) => p.id),
     ['p2', 'p1']
   );
+
+  const allArch = archivedProjects(projects, {});
+  assert.deepEqual(
+    allArch.map((p) => p.id),
+    ['p4']
+  );
+
+  const personalArch = archivedProjects(projects, { workspace: 'ws-personal' });
+  assert.deepEqual(personalArch, []);
 });
 
 test('renderIdleProjectCard renders text not html', () => {

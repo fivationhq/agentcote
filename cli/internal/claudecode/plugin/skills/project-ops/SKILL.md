@@ -73,6 +73,14 @@ cote inbox
 ```
 - Return to read-only mode at any time with `cote mode set monitor`.
 
+## Unregistering a Project
+
+- To stop tracking a project and silence local hooks for its repo (preserving history on the hub):
+```sh
+cote remove
+```
+- Pass `--dry-run` to preview or `--local-disable` to write a `.cote-disable` marker instead of updating `rules.yaml`. To delete history permanently, use **Project settings** (`#/p/<id>`) in the web dashboard.
+
 ## Safety Boundaries
 
 - **Monitor-first default:** Never enable `control` mode unless the user explicitly asks to opt in. `remote_approval` stays off — remote instructions can only use tools already allowed locally.

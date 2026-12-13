@@ -632,6 +632,27 @@ export function idleProjects(projects, sessions, { workspace } = {}) {
   return out;
 }
 
+export function archivedProjects(projects, { workspace } = {}) {
+  const out = [];
+  for (const p of projects || []) {
+    if (!p || !p.archived) continue;
+    const wsId =
+      typeof p.workspace === 'string'
+        ? p.workspace
+        : (p.expand && p.expand.workspace && p.expand.workspace.id) || '';
+    if (workspace && wsId !== workspace) continue;
+    out.push(p);
+  }
+
+  out.sort((a, b) => {
+    const ta = String(a.title || '').toLowerCase();
+    const tb = String(b.title || '').toLowerCase();
+    return ta.localeCompare(tb);
+  });
+
+  return out;
+}
+
 export function renderIdleProjectCard(doc, project) {
   const p = project || {};
   const ws = (p.expand && p.expand.workspace) || null;

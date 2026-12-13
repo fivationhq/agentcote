@@ -154,6 +154,16 @@ cote listen [--harness <name>] [--session-id <id>] [--rewake] [--profile <name>]
 
 Requires local `control` mode. Subscribes to wake-only SSE notifications on `messages`, then leases and acknowledges queued messages on wake-up. With `--rewake`, prints delivered messages and exits `2` (Claude Code `asyncRewake` protocol).
 
+## `cote remove` (alias `cote unregister`)
+
+```bash
+cote remove [--key <key>] [--workspace <name>] [--harness <name>] [--keep-hooks] [--local-disable] [--dry-run] [--profile <name>]
+```
+
+Unregisters the current project: archives it on AgentCote (ending active sessions, closing open requests, and cancelling queued messages while preserving history), clears its cached `last-session` file, and silences local hooks by prepending `<remote-or-path> -> ignore` to `<config>/rules.yaml` (or writing `.cote-disable` when `--local-disable` is set). Pass `--keep-hooks` to only archive on the hub, or `--dry-run` to preview without changing anything.
+
+You can also add `ignore` rules directly with `cote rules add --match "<glob>" --workspace ignore`.
+
 ## `cote reset`
 
 ```bash

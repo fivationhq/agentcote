@@ -7,6 +7,7 @@ import {
   renderChecklist,
   parseHashQuery,
   idleProjects,
+  archivedProjects,
   renderIdleProjectCard,
   planEnrollWorkspaces,
   groupNodes,
@@ -886,11 +887,13 @@ function renderBoard() {
   const tabsEl = el('div', { className: 'tabs', role: 'tablist', 'aria-label': 'Workspace focus' });
   const boardEl = el('div', { className: 'board' });
   const idleProjectsEl = el('section', { className: 'idle-projects', hidden: true });
+  const archivedProjectsEl = el('section', { className: 'archived-projects', hidden: true });
 
   let workspaces = [];
   let enrichedSessions = [];
   let allProjects = [];
   let activeFocus = localStorage.getItem(FOCUS_KEY) || '';
+  let showArchived = false;
   let refreshTimer = null;
   let disposed = false;
 
@@ -907,6 +910,7 @@ function renderBoard() {
         drawTabs();
         drawColumns();
         drawIdleProjects();
+        drawArchivedProjects();
       },
     });
     items.push(allBtn);
@@ -929,6 +933,7 @@ function renderBoard() {
             drawTabs();
             drawColumns();
             drawIdleProjects();
+            drawArchivedProjects();
           },
         },
         [dot, el('span', { text: ws.name })]
@@ -1037,6 +1042,81 @@ function renderBoard() {
     idleProjectsEl.replaceChildren(header, grid);
   }
 
+  function drawArchivedProjects() {
+    const list = archivedProjects(allProjects, {
+      workspace: activeFocus || undefined,
+    });
+    if (list.length === 0) {
+      archivedProjectsEl.hidden = true;
+      archivedProjectsEl.replaceChildren();
+      return;
+    }
+    archivedProjectsEl.hidden = false;
+
+    const toggleBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--sm',
+      text: showArchived ? `Hide archived (${list.length})` : `Show archived (${list.length})`,
+      'aria-expanded': showArchived ? 'true' : 'false',
+      onClick: () => {
+        showArchived = !showArchived;
+        drawArchivedProjects();
+      },
+    });
+
+    const header = el('div', { className: 'idle-projects__header' }, [
+      el('h2', {
+        className: 'idle-projects__title',
+        text: 'Archived projects',
+      }),
+      toggleBtn,
+    ]);
+
+    if (!showArchived) {
+      archivedProjectsEl.replaceChildren(header);
+      return;
+    }
+
+    const grid = el(
+      'div',
+      { className: 'idle-projects__grid' },
+      list.map((p) => {
+        const card = renderIdleProjectCard(document, p);
+        card.classList.add('card--archived');
+        const unarchiveBtn = el('button', {
+          type: 'button',
+          className: 'btn btn--sm',
+          text: 'Unarchive',
+          onClick: async () => {
+            unarchiveBtn.disabled = true;
+            try {
+              await pb.send('/api/cote/project/archive', {
+                method: 'POST',
+                body: { project_id: p.id, archived: false },
+              });
+              showAlert(msgBox, 'success', `Unarchived ${p.title || 'project'}.`);
+              await loadBoardData();
+            } catch (err) {
+              showAlert(msgBox, 'error', `Unarchive failed: ${errorMessage(err)}`);
+              unarchiveBtn.disabled = false;
+            }
+          },
+        });
+        const cardActions = el('div', { className: 'actions card__archived-actions' }, [
+          unarchiveBtn,
+          el('a', {
+            className: 'btn btn--sm',
+            href: `#/p/${encodeURIComponent(String(p.id))}`,
+            text: 'Settings & history',
+          }),
+        ]);
+        card.appendChild(cardActions);
+        return card;
+      })
+    );
+    archivedProjectsEl.replaceChildren(header, grid);
+  }
+
   function drawSetupBanner(status) {
     bannerBox.replaceChildren();
     if (!status || status.ready) return;
@@ -1066,7 +1146,6 @@ function renderBoard() {
         }),
         pb.collection('requests').getFullList({ filter: 'status = "open"' }),
         pb.collection('projects').getFullList({
-          filter: 'archived = false',
           expand: 'workspace',
           sort: 'title',
         }),
@@ -1117,6 +1196,7 @@ function renderBoard() {
       drawTabs();
       drawColumns();
       drawIdleProjects();
+      drawArchivedProjects();
     } catch (err) {
       if (disposed) return;
       if (err && err.status === 401) {
@@ -1149,7 +1229,7 @@ function renderBoard() {
     refreshBtn,
   ]);
 
-  appEl.replaceChildren(header, bannerBox, msgBox, tabsEl, boardEl, idleProjectsEl);
+  appEl.replaceChildren(header, bannerBox, msgBox, tabsEl, boardEl, idleProjectsEl, archivedProjectsEl);
   loadBoardData();
 
   pb.collection('sessions').subscribe('*', scheduleRefresh).catch(() => {});
@@ -1844,13 +1924,16 @@ function renderProject(projectId) {
 
       const archiveBtn = el('button', {
         type: 'button',
-        className: 'btn btn--danger',
+        className: 'btn',
         text: proj.archived ? 'Unarchive project' : 'Archive project',
         onClick: async () => {
           archiveBtn.disabled = true;
           try {
             const nextArchived = !proj.archived;
-            await pb.collection('projects').update(proj.id, { archived: nextArchived });
+            await pb.send('/api/cote/project/archive', {
+              method: 'POST',
+              body: { project_id: proj.id, archived: nextArchived },
+            });
             if (nextArchived) {
               window.location.hash = '#/';
             } else {
@@ -1861,6 +1944,57 @@ function renderProject(projectId) {
             archiveBtn.disabled = false;
           }
         },
+      });
+
+      const deleteConfirmBox = el('div', { className: 'danger-confirm', hidden: true });
+      const deleteBtn = el('button', {
+        type: 'button',
+        className: 'btn btn--danger',
+        text: 'Delete permanently',
+        onClick: () => {
+          deleteConfirmBox.hidden = false;
+          deleteBtn.hidden = true;
+        },
+      });
+      const confirmDeleteBtn = el('button', {
+        type: 'button',
+        className: 'btn btn--danger',
+        text: 'Confirm delete & wipe history',
+        onClick: async () => {
+          confirmDeleteBtn.disabled = true;
+          try {
+            await pb.send('/api/cote/project/delete', {
+              method: 'POST',
+              body: { project_id: proj.id },
+            });
+            window.location.hash = '#/';
+          } catch (err) {
+            showAlert(msgBox, 'error', `Delete failed: ${errorMessage(err)}`);
+            confirmDeleteBtn.disabled = false;
+          }
+        },
+      });
+      const cancelDeleteBtn = el('button', {
+        type: 'button',
+        className: 'btn',
+        text: 'Cancel',
+        onClick: () => {
+          deleteConfirmBox.hidden = true;
+          deleteBtn.hidden = false;
+        },
+      });
+      deleteConfirmBox.replaceChildren(
+        el('span', {
+          className: 'danger-confirm__text',
+          text: 'Permanently delete this project and all its sessions, events, and messages?',
+        }),
+        confirmDeleteBtn,
+        cancelDeleteBtn
+      );
+
+      const unregisterHint = el('p', {
+        className: 'field__hint',
+        text: 'Archive ends active sessions, ignores future hook events, and keeps history (re-open anytime from "Show archived" on the board). To also silence local hooks on your machine, run `cote remove` in the repo. Delete permanently wipes the project and its entire history.',
       });
 
       const form = el(
@@ -1920,8 +2054,11 @@ function renderProject(projectId) {
           el('div', { className: 'actions' }, [
             saveBtn,
             archiveBtn,
+            deleteBtn,
             el('a', { className: 'btn', href: '#/', text: 'Back to board' }),
           ]),
+          deleteConfirmBox,
+          unregisterHint,
         ]
       );
 

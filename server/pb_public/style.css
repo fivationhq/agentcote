@@ -1154,3 +1154,35 @@ a:hover {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.archived-projects {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.card--archived {
+  opacity: 0.85;
+}
+
+.card__archived-actions {
+  margin-top: 8px;
+}
+
+.danger-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+}
+
+.danger-confirm__text {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--danger);
+  margin-right: auto;
+}

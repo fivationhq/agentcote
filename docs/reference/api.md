@@ -152,7 +152,22 @@ The node is refused by every route from its next call, and live updates to it st
 { "key": "github.com/acme/demo-api", "title": "Demo API", "goal": "Ship v1", "status": "Writing tests" }
 ```
 
-`key` is required: the normalized git remote, or the absolute path when there is none. On create, `title` (max 200, defaults to last path segment), `goal` (max 1000), and `status` (max 1000) are stored. On update of an existing project, **only `status` is modified** (nodes cannot overwrite `title`, `goal`, `workspace`, `env`, or `archived`). Response: `{"project_id": "…"}`.
+`key` is required: the normalized git remote, or the absolute path when there is none. On create, `title` (max 200, defaults to last path segment), `goal` (max 1000), and `status` (max 1000) are stored. On update of an existing project, **only `status` is modified** (and an archived project is unarchived; nodes cannot overwrite `title`, `goal`, `workspace`, or `env`). Response: `{"project_id": "…"}`.
+
+### `POST /api/cote/project/archive` (owner or node)
+
+- **Owner:** `{ "project_id": "…", "archived": true }` (default `true`; pass `false` to unarchive). Returns `404 project_not_found` if missing.
+- **Node:** `{ "key": "github.com/acme/demo-api" }` (scoped strictly to the node's own workspace; always archives, never unarchives). Returns `200 {"found": false, "archived": false, "sessions_ended": 0}` if not registered in that workspace.
+
+When `archived` is set to `true`, all active sessions for the project are marked `ended`, open `requests` are closed, and `queued`/`leased` `messages` are cancelled. Passive `POST /api/cote/event` calls for an archived project return `200 {"ok": true, "ignored": true, "reason": "project_archived", "project_id": "…"}` without creating new sessions.
+
+### `POST /api/cote/project/delete` (owner)
+
+```json
+{ "project_id": "…" }
+```
+
+Strictly owner-only (`401` unauthenticated, `403` for nodes). Atomically deletes all `messages`, `requests`, `events`, and `sessions` belonging to the project, then deletes the project itself. Response: `200 {"deleted": true, "project_id": "…", "sessions_deleted": 1}`.
 
 ### `POST /api/cote/event` (node)
 
