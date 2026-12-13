@@ -45,18 +45,18 @@ release:
     - glob: install.sh
     - glob: install.ps1
 
-# Homebrew tap formula (replace example-org with your GitHub org/owner and set
+# Homebrew tap formula (forks: replace farhad-abtahi with your GitHub owner and set
 # HOMEBREW_TAP_GITHUB_TOKEN in GitHub Actions secrets before tagging a release).
 brews:
   - name: cote
     ids:
       - cote-archive
     repository:
-      owner: example-org
+      owner: farhad-abtahi
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
     skip_upload: "{{ if .Env.HOMEBREW_TAP_GITHUB_TOKEN }}false{{ else }}true{{ end }}"
-    homepage: "https://github.com/example-org/agentcote"
+    homepage: "https://github.com/farhad-abtahi/agentcote"
     description: "CLI for AgentCote, a self-hosted monitor-only coding-agent hub"
     license: "Apache-2.0"
     install: |
@@ -64,17 +64,17 @@ brews:
     test: |
       system "#{bin}/cote", "--version"
 
-# Scoop bucket manifest for Windows (replace example-org and set
+# Scoop bucket manifest for Windows (forks: replace farhad-abtahi and set
 # SCOOP_BUCKET_GITHUB_TOKEN in GitHub Actions secrets when ready).
 scoops:
   - name: cote
     ids:
       - cote-archive
     repository:
-      owner: example-org
+      owner: farhad-abtahi
       name: scoop-bucket
       token: "{{ .Env.SCOOP_BUCKET_GITHUB_TOKEN }}"
     skip_upload: "{{ if .Env.SCOOP_BUCKET_GITHUB_TOKEN }}false{{ else }}true{{ end }}"
-    homepage: "https://github.com/example-org/agentcote"
+    homepage: "https://github.com/farhad-abtahi/agentcote"
     description: "CLI for AgentCote, a self-hosted monitor-only coding-agent hub"
     license: "Apache-2.0"

@@ -194,7 +194,7 @@ test('enrollCommands returns OS-specific install, cote init, add, and prompt per
     const unixCmds = enrollCommands('https://cote.example.com/', h);
     assert.equal(unixCmds.harness, h);
     assert.equal(unixCmds.os, 'unix');
-    assert.ok(unixCmds.install.includes('brew install example-org/tap/cote'));
+    assert.ok(unixCmds.install.includes('brew install farhad-abtahi/tap/cote'));
     assert.ok(unixCmds.install.includes('agentcote/releases/latest/download/install.sh'));
     assert.equal(unixCmds.init, `cote init --url https://cote.example.com --harness ${h}`);
     assert.equal(

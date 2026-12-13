@@ -3,7 +3,7 @@ set -eu
 
 VERSION="latest"
 PREFIX="${HOME}/.local/bin"
-REPO="${COTE_REPO:-${HUB_REPO:-example-org/agentcote}}"
+REPO="${COTE_REPO:-${HUB_REPO:-farhad-abtahi/agentcote}}"
 RELEASE_BASE="${COTE_RELEASE_BASE:-${HUB_RELEASE_BASE:-}}"
 
 usage() {
@@ -12,7 +12,7 @@ Usage: install.sh [--version vX.Y.Z] [--prefix ~/.local/bin]
 
 Environment overrides:
   COTE_RELEASE_BASE  Override release base URL (used for local testing)
-  COTE_REPO          GitHub owner/repo (default: example-org/agentcote)
+  COTE_REPO          GitHub owner/repo (default: farhad-abtahi/agentcote)
 EOF
 }
 
