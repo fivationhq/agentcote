@@ -1,0 +1,53 @@
+# Configuration reference
+
+## Hub (server) environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `APP_URL` | `http://127.0.0.1:8090` | The hub's public address. Used in setup and enrollment links, and to decide whether password-only login is allowed |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | none | Mail server for owner login codes. **Required** unless the hub is loopback-only with `COTE_LOCAL_NO_MFA=1` |
+| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_KEY`, `BACKUP_S3_SECRET` | none | S3-compatible storage for automatic daily backups (14-day retention) |
+| `COTE_LOCAL_NO_MFA` | unset | `1` allows password-only owner login. Ignored unless `APP_URL` and `--http` are both loopback; always ignored on Fly.io (`FLY_APP_NAME` set) |
+| `COTE_STALE_MIN` | `60` | Minutes without events before a Working session is marked Stale (checked every 5 minutes) |
+| `COTE_ENROLL_TTL_SEC` | `600` | Lifetime of an enrollment code, in seconds |
+| `COTE_TEST` | unset | `1` enables test-only routes. **Never set this in production** |
+
+The older `HUB_*` names (`HUB_STALE_MIN`, `HUB_LOCAL_NO_MFA`, …) are still read as fallbacks.
+
+Settings in the PocketBase admin UI (`/_/`) are overwritten from these variables when the hub starts.
+
+## CLI environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `COTE_STATUS_INTERVAL_MIN` | `30` | Minutes between status reminders inside a session (5–60) |
+| `COTE_SECRETS_BACKEND` | Keychain on macOS, file elsewhere | `file` forces `secrets.json` (mode 600) in the config folder |
+| `COTE_SKILLS_DIR` | `~/.agents/skills` | Where `setup-harness` installs the skill for Codex and Antigravity |
+| `COTE_CLAUDE_PLUGIN_DIR` | bundled | Use a different Claude Code plugin directory |
+| `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | `~/.config`, `~/.local/state` | Base folders for config and state on macOS and Linux |
+| `APPDATA`, `LOCALAPPDATA` | Windows defaults | Base folders for config and state on Windows |
+
+## CLI files
+
+| File | Contents |
+|---|---|
+| `<config>/config.json` | Profiles: hub URL and mode (`monitor`) for each profile, plus the default profile |
+| `<config>/rules.yaml` | Workspace rules, first match wins |
+| `<config>/secrets.json` | Node credentials, when the file backend is used |
+| `<config>/private-terms.txt` | Contributors only: terms the privacy check blocks (see [CONTRIBUTING.md](../../CONTRIBUTING.md)) |
+| `<state>/emit-errors.log` | Errors from hook calls, which never interrupt the session |
+
+`<config>` is `~/.config/agentcote` (macOS and Linux) or `%APPDATA%\agentcote` (Windows). `<state>` is `~/.local/state/agentcote` or `%LOCALAPPDATA%\agentcote`.
+
+Example `config.json`:
+
+```json
+{
+  "profiles": {
+    "prod": { "hub_url": "https://cote.example.com", "mode_cap": "monitor" }
+  },
+  "default": "prod"
+}
+```
+
+`mode_cap` is always `monitor` in this release. Control (P2) will be switched on here, locally, and never from the hub.

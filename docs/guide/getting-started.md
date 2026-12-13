@@ -1,0 +1,137 @@
+# Getting started
+
+This guide takes you from nothing to a live board with your first project on it, in about 15 minutes. You will:
+
+1. Run the hub somewhere your machines can reach.
+2. Create your owner account and workspaces.
+3. Install the `cote` CLI on each machine.
+4. Connect each machine and register a project.
+
+If something fails along the way, see [Troubleshooting](troubleshooting.md).
+
+## 1. Choose where the hub runs
+
+| Option | Best for | Reachable from | Owner login | Needs |
+|---|---|---|---|---|
+| [A. Native binary](#option-a-try-it-on-this-machine) | Trying it out | This machine only | Password | Go 1.27+ |
+| [B. Docker Compose](#option-b-docker-compose) | An always-on Mac or home server | This machine (or your own reverse proxy) | Password + email code | Docker, SMTP |
+| [C. Docker behind Tailscale](#option-c-docker-behind-tailscale) | Several machines, no open ports | Your tailnet | Password + email code | Docker, Tailscale, SMTP |
+| [D. Fly.io](../deploy-fly.md) | Public HTTPS, automatic backups | Anywhere | Password + email code | Fly account, SMTP, S3 bucket |
+
+**Why some options need SMTP:** whenever the hub is reachable from more than this one machine, the owner login needs a second factor, a code sent by email. AgentCote refuses to finish setup without working SMTP in those cases. Any provider works (for example Resend, Postmark, Amazon SES or your own mail server).
+
+### Option A: try it on this machine
+
+From a clone of the repository:
+
+```bash
+cd server && go build -o bin/pocketbase . && cd ..
+APP_URL=http://127.0.0.1:8090 COTE_LOCAL_NO_MFA=1 \
+  ./server/bin/pocketbase serve --http 127.0.0.1:8090 \
+    --dir server/pb_data --migrationsDir server/pb_migrations \
+    --hooksDir server/pb_hooks --publicDir server/pb_public
+```
+
+`COTE_LOCAL_NO_MFA=1` allows a password-only owner login. The server ignores it unless **both** `APP_URL` and the `--http` address are loopback (`127.0.0.1`, `localhost` or `[::1]`), and it is always ignored on Fly.io. If you later expose the hub, email-code login switches back on by itself.
+
+### Option B: Docker Compose
+
+1. Open `docker-compose.yml` and fill in the `SMTP_*` lines (and the `BACKUP_S3_*` lines if you want backups).
+2. Start it:
+
+   ```bash
+   docker compose up -d --build
+   docker compose logs agentcote | grep "SETUP LINK:"
+   curl -fsS http://127.0.0.1:8090/api/health
+   ```
+
+The container listens on `127.0.0.1:8090` only. Inside Docker the server always requires the email code, even though the compose file sets `COTE_LOCAL_NO_MFA`. That's deliberate: inside a container the server can't confirm it's private.
+
+To use it from other machines without Tailscale, put it behind an HTTPS reverse proxy (for example Caddy or a Cloudflare Tunnel) and set `APP_URL` to the public address.
+
+### Option C: Docker behind Tailscale
+
+The hub joins your tailnet as a machine named `agentcote` and opens no public ports.
+
+```bash
+# 1. Fill in SMTP_* in docker-compose.yml.
+# 2. Create a Tailscale auth key in the Tailscale admin console.
+TS_AUTHKEY="tskey-auth-…" \
+APP_URL="http://agentcote.<your-tailnet>.ts.net:8080" \
+docker compose -f docker-compose.yml -f docker-compose.tailscale.yml up -d --build
+```
+
+Traffic between your machines is encrypted by Tailscale (WireGuard), so plain `http://` inside the tailnet is acceptable. If you want an `https://` address, add `tailscale serve` (or a `TS_SERVE_CONFIG`) to the sidecar yourself, then set `APP_URL` to that address.
+
+### Option D: Fly.io
+
+Follow [deploy-fly.md](../deploy-fly.md). It sets up separate staging and production apps, secrets, backups and the private admin tunnel.
+
+## 2. Create your owner account
+
+The first time the hub starts, it prints a one-time link:
+
+```
+SETUP LINK: http://127.0.0.1:8090/#/setup/<one-time-token>
+```
+
+Open it, then:
+
+1. Enter your email and a strong password.
+2. Name your **workspaces**: one per client, team or area of life, for example `Acme`, `Globex` and `Personal`. You can add more later.
+3. With email-code login, the hub sends a test email first. If it doesn't arrive, setup stops and tells you why.
+
+The link works once. After an owner exists, it's refused.
+
+## 3. Install the CLI on each machine
+
+| Platform | Command |
+|---|---|
+| macOS / Linux (Homebrew) | `brew install farhad-abtahi/tap/cote` |
+| macOS / Linux | `curl -fsSL https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.sh \| sh` |
+| Windows (PowerShell) | `irm https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.ps1 \| iex` |
+| From source | `cd cli && go build -o ~/.local/bin/cote ./cmd/cote` |
+
+The scripts check the download against the release's `SHA256SUMS` and stop on a mismatch. `install.sh` accepts `--version vX.Y.Z` and `--prefix <dir>`. Check the install with `cote --version`.
+
+## 4. Connect a machine
+
+Run this once per machine **and harness**:
+
+```bash
+cote init --url http://127.0.0.1:8090 --harness claude-code
+```
+
+`cote init`:
+
+1. saves the hub URL (profile `prod`), in monitor-only mode;
+2. creates a starter `rules.yaml` if you don't have one;
+3. prints an 8-character code and a link (`<url>/#/enroll`);
+4. installs the harness integration: the Claude Code plugin, or the `project-ops` skill for Codex and Antigravity.
+
+Open the link on your phone or laptop, check the code, **tick the workspaces this machine may report to**, and approve. The CLI collects its credentials once and stores them in the macOS Keychain, or elsewhere in a private file (mode 600).
+
+The code expires after 10 minutes. Five wrong codes in a row lock pending enrollments.
+
+## 5. Register a project
+
+In the project folder:
+
+```bash
+cote add --title "Demo API" --goal "Ship the v1 endpoints" --status "Writing tests"
+```
+
+The project's workspace comes from your [rules](using.md#workspace-rules). If no rule matches, `cote add` asks you. To register many repos at once:
+
+```bash
+cote scan ~/code            # shows each repo and the workspace it would go to
+cote scan --register ~/code # registers them
+```
+
+Now start a session in that folder. It appears on the board as **Working**, moves to **Needs you** when it asks a question, and to **Idle** when the turn ends.
+
+## Next
+
+- [Using AgentCote](using.md): workspaces, states, status updates and the dashboard
+- [Security and privacy](security.md): what the hub can and can't do
+- [CLI reference](../reference/cli.md)

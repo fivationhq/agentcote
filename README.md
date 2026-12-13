@@ -1,112 +1,189 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-on-dark.svg">
+    <img src="docs/assets/logo.svg" alt="AgentCote logo: a Persian dovecote with a pigeon flying home" width="112">
+  </picture>
+</p>
+
 # AgentCote
 
-A self-hosted, monitor-only hub where coding-agent sessions running on enrolled machines report their project, state, status, and open questions to a mobile-friendly dashboard grouped by workspace.
+**See and steer every coding-agent session you run, from one place.**
 
-## Quick Start (Choose Your Path)
+**Running several projects at once, with more than one agent or harness? AgentCote is for you.**
 
-### Path A: Local 60-Second Start (macOS / Linux)
+AgentCote is a small, self-hosted hub. Your agent sessions (Claude Code, Codex, Antigravity and more) check in to it the way homing pigeons return to their cote. Each one reports its project, whether it's working, idle or waiting for you, and a short status. Sessions are grouped into **workspaces**, for example one per client plus your personal work, and you follow them all from one dashboard, even on your phone.
 
-No Docker and no SMTP required when bound strictly to `127.0.0.1`:
+![The AgentCote board: sessions grouped into Acme, Globex and Personal workspaces, with a question being answered from the dashboard](docs/assets/hero.jpg)
+
+| Capability | Status |
+|---|---|
+| **Monitor**: live board of every session, its state and latest status | ✅ Available (P0) |
+| **Workspaces**: separate clients, roles and personal work, assigned automatically by folder or git remote | ✅ Available (P0) |
+| **Control**: answer a session's question and queue instructions for its next turn, from the dashboard or Slack | 🚧 In development (P2), **opt-in per machine** |
+
+## Why AgentCote
+
+Running one coding agent is easy to follow. Running ten is not. Once you have sessions spread across a desktop, a laptop and a GPU server, in different harnesses and for different clients:
+
+- **You lose track.** Which session is blocked on a question? Which finished an hour ago? Which has gone quiet?
+- **Every harness has its own remote view.** Each needs its own account, works only for its own sessions, and lives in its own app.
+- **Work and personal projects blur together** in the same terminal tabs and the same notifications.
+- **Handing work between machines is manual.** You reread logs to remember where a project stood.
+
+AgentCote solves this with the least machinery that works: hooks you already have in each harness, one CLI, and one PocketBase server you own.
+
+**Design principles**
+
+| Principle | What it means |
+|---|---|
+| **Your hub, your data** | Self-hosted on your Mac, a homelab box, Docker or Fly.io. No third-party service sees your projects |
+| **No vendor credentials** | The hub never holds your Anthropic, OpenAI or Google logins. Each machine enrolls once with a short code you approve |
+| **Never in the agent's way** | Reporting can't slow or break a session: every call times out in 2 s and fails silently if the hub is down |
+| **Harness-agnostic** | It works through each harness's own hooks and skills, including with local models, not through vendor remote-control features |
+| **Least privilege** | Enrolled machines can only report about their own workspace. They can't read other workspaces or send anything to other sessions |
+| **You choose how much control** | Each machine is monitor-only unless you switch it to control locally. Remote approval of risky actions stays off by default |
+
+## Use cases
+
+| You are… | AgentCote gives you |
+|---|---|
+| **Running several projects at once** (code, experiments, papers, books) across several agents and harnesses | One board showing each session as *Working*, *Needs you*, *Idle* or *Stale*, with its last status |
+| **Away from your desk** | A phone-friendly dashboard: see which session is waiting on a question without opening a laptop |
+| **Working across several machines** | Every machine reports to the same hub; `cote context` shows where a project stood when you pick it up elsewhere |
+| **Keeping clients or roles separate** | Workspaces (e.g. `Acme`, `Globex`, `Personal`) with automatic assignment by folder or git remote, and a focus filter |
+| **Mixing harnesses and local models** | Claude Code, Codex and Antigravity all report to the same board. Claude Code reports automatically through hooks; Codex and Antigravity through a skill for now. More harnesses plug in through a small, documented contract |
+| **Running agents unattended** | Sessions that go silent are flagged *Stale*, so a crashed or stuck run doesn't go unnoticed |
+| **Unblocking sessions while away** (P2) | Answer a waiting question or queue "then do X" for a session's next turn, without walking back to that machine |
+
+## Features
+
+**Now (P0, monitor-only)**
+- Live board grouped by workspace, showing state, goal, latest status and open questions
+- One-command machine setup: `cote init` (enrollment code approved on your phone)
+- One-command project registration: `cote add --title … --goal … --status …`, or `cote scan` to find and register repos in bulk
+- Periodic status reminders inside Claude Code sessions (the skill asks Codex and Antigravity to report on their own); each status is five lines at most
+- Staleness detection, server-side, unaffected by clock skew between machines
+- Workspace rules that assign projects by path or git remote
+- Owner login with a second factor (email code), per-machine credentials you can revoke instantly, and an admin UI blocked from the public internet
+- Backups to S3-compatible storage, with a scripted restore rehearsal
+- Runs locally, in Docker (optionally behind Tailscale), or on Fly.io
+
+<a id="roadmap"></a>**Roadmap**
+
+| Phase | Adds |
+|---|---|
+| P1 | Slack notifications; release guard for costly or public actions |
+| P2 | Opt-in control: send instructions to a session at its next turn, answer questions remotely |
+| P3 | More harnesses (OpenCode, local-model setups); local Mac hosting with a zero-trust tunnel |
+| P4 | Web push and WhatsApp; per-action passkey approval; shared knowledge review |
+| P5 | Public release hardening, signed binaries, Homebrew core |
+
+## How it works
+
+```
+ Desktop ─┐                                         ┌─ Phone / laptop browser
+ Laptop  ─┼─ harness hooks → cote CLI ──HTTPS──▶  AgentCote hub (PocketBase)
+ Server  ─┘   (Claude Code, Codex, Antigravity)      ├─ projects · sessions · events
+                                                     └─ dashboard grouped by workspace
+```
+
+1. **Hooks** call `cote emit` on session events: start, turn end, questions, permission prompts. That's Claude Code today; harnesses without hooks report through the `project-ops` skill.
+2. **The `cote` CLI** adds the project and machine identity, and posts to the hub with a 2-second timeout.
+3. **The hub** checks that the machine belongs to the workspace, records the event in server time, and updates the session state.
+4. **The dashboard** shows it live, and a scheduled job marks silent sessions as stale.
+
+## Quick start
+
+You need three things: a hub that your machines can reach, the `cote` CLI on each machine, and one enrollment per machine. The full walkthrough is in [Getting started](docs/guide/getting-started.md).
+
+### 1. Run the hub
+
+| Where | Best for | Login | Guide |
+|---|---|---|---|
+| **This machine, native binary** | Trying it out | Password only, allowed **only** on `127.0.0.1` | [Local](docs/guide/getting-started.md#option-a-try-it-on-this-machine) |
+| **Docker Compose** | A home server or always-on Mac | Password + email code (needs SMTP) | [Docker](docs/guide/getting-started.md#option-b-docker-compose) |
+| **Docker + Tailscale** | Several machines, no open ports | Password + email code (needs SMTP) | [Tailscale](docs/guide/getting-started.md#option-c-docker-behind-tailscale) |
+| **Fly.io** | Public HTTPS with backups | Password + email code (needs SMTP) | [Fly.io](docs/deploy-fly.md) |
+
+Fastest trial, from a clone of this repo (needs Go 1.27+):
 
 ```bash
 cd server && go build -o bin/pocketbase . && cd ..
 APP_URL=http://127.0.0.1:8090 COTE_LOCAL_NO_MFA=1 \
-  ./server/bin/pocketbase serve \
-    --http 127.0.0.1:8090 \
-    --dir server/pb_data \
-    --migrationsDir server/pb_migrations \
-    --hooksDir server/pb_hooks \
-    --publicDir server/pb_public
+  ./server/bin/pocketbase serve --http 127.0.0.1:8090 \
+    --dir server/pb_data --migrationsDir server/pb_migrations \
+    --hooksDir server/pb_hooks --publicDir server/pb_public
 ```
 
-Open the `SETUP LINK:` printed in the terminal to create your owner account and starter workspaces (e.g. `Personal`, `Acme`).
+Open the `SETUP LINK:` the server prints, create your owner account, and name your workspaces.
 
-### Path B: Docker Compose (macOS / Linux / Windows / Homelab)
+### 2. Install the CLI
+
+| Platform | Command |
+|---|---|
+| macOS / Linux (Homebrew) | `brew install farhad-abtahi/tap/cote` |
+| macOS / Linux (script) | `curl -fsSL https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.sh \| sh` |
+| Windows (PowerShell) | `irm https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.ps1 \| iex` |
+| From source | `cd cli && go build -o ~/.local/bin/cote ./cmd/cote` |
+
+The installers verify each download against the release's `SHA256SUMS` and refuse a mismatch. Homebrew and the release downloads work from the first tagged release onwards.
+
+### 3. Connect a machine and a project
 
 ```bash
-docker compose up -d --build
-docker compose logs agentcote | grep "SETUP LINK:"
+cote init --url http://127.0.0.1:8090 --harness claude-code   # prints a code; approve it in the dashboard
+cd ~/code/demo-api
+cote add --title "Demo API" --goal "Ship the v1 endpoints" --status "Writing tests"
 ```
 
-Verify health: `curl -fsS http://127.0.0.1:8090/api/health`.
+That's it. Sessions in that project now appear on the board, and the session is reminded every 30 minutes to post a short status.
 
-For private multi-machine access over Tailscale with zero open ports:
-
-```bash
-TS_AUTHKEY="tskey-auth-..." APP_URL="https://agentcote.example.ts.net" \
-  docker compose -f docker-compose.yml -f docker-compose.tailscale.yml up -d --build
-```
-
-> Remove `COTE_LOCAL_NO_MFA` and configure `SMTP_*` whenever exposing AgentCote beyond `127.0.0.1`.
-
-### Path C: Fly.io (Public HTTPS + Mandatory MFA + S3 Backups)
-
-See [docs/deploy-fly.md](docs/deploy-fly.md) for the complete staging and production setup (`fly launch`, persistent volume `pb_data`, `SMTP_*` / `BACKUP_S3_*` secrets, `fly proxy` admin access, and restore rehearsal).
-
----
-
-## Install the CLI (`cote`)
-
-**Homebrew (macOS / Linux):**
-
-```bash
-brew install example-org/tap/cote
-```
-
-**macOS / Linux (`install.sh` — GoReleaser checksums verified):**
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/example-org/agentcote/main/install.sh | sh -s -- --version v0.1.0
-```
-
-**Windows (PowerShell — `install.ps1`):**
-
-```powershell
-irm https://raw.githubusercontent.com/example-org/agentcote/main/install.ps1 | iex
-```
-
-Both installers verify the downloaded binary's SHA-256 against `SHA256SUMS` published by GoReleaser before installing.
-
-## Connect a Machine in One Command
-
-```bash
-cote init --url http://127.0.0.1:8090 --harness claude-code
-```
-
-`cote init` saves your server URL (in monitor-only mode), creates a starter `rules.yaml` if missing, prints an 8-character enrollment code to approve at `<url>/#/enroll`, and installs the harness integration.
-
-## Daily Commands
+## Everyday commands
 
 | Command | What it does |
 |---|---|
-| `cote add --title "..." --goal "..." --status "..."` | Register the current repo/folder as a project in its matched workspace |
-| `cote status "<≤5 lines>"` | Post a concise status update for the current session |
-| `cote scan` | Discover git repositories and suggest workspace mappings |
-| `cote projects` | List registered projects visible to this machine's enrolled nodes |
-| `cote context` | Print the resolved workspace, project key, and node for the current directory |
-| `cote doctor` | Check local config, credentials, rules, and server connectivity |
+| `cote add --title … --goal … --status …` | Register the current folder as a project in its matching workspace |
+| `cote status "<up to 5 lines>"` | Post a status update for the current session |
+| `cote context` | Show this project's goal, status and recent updates (useful when switching machines) |
+| `cote projects` | List the projects your enrolled machines can see |
+| `cote scan [--register] [dir]` | Find git repos under a folder, show their workspace, optionally register them |
+| `cote rules add --match "github.com/acme/*" --workspace Acme` | Assign projects to a workspace automatically |
+| `cote doctor` | Check the CLI setup, credentials, rules and connection to the hub |
 
----
+All commands and flags are in the [CLI reference](docs/reference/cli.md).
 
-## Architecture & Security
+## Documentation
 
-- **Server (`server/`):** Stock PocketBase built from source at a pinned version (`server/VERSION`), with JS migrations (`pb_migrations/`) and hooks (`pb_hooks/`) for one-time owner setup, per-workspace node enrollment, event ingest, staleness cron, and public-edge admin blocking.
-- **CLI (`cli/`):** Go `cote` binary. All HTTP calls live in `cli/internal/coteclient` with a 2 s timeout; `cote emit` always exits `0` and never blocks agent sessions.
-- **Adapters (`adapters/`):** Harness plugins and skills (including Claude Code monitor-only hooks and `project-ops` skill).
-- **Dashboard (`dashboard/`):** Static mobile-first SPA served from `server/pb_public/`, built with `createElement` / `textContent` only (no `innerHTML` with data).
-- **Least-privilege nodes:** Enrolled nodes have no direct collection write access; all writes go through `/api/cote/*` routes enforcing workspace scope and immediate revocation.
+| For people | For agents |
+|---|---|
+| [Getting started](docs/guide/getting-started.md): hosting, setup, first machine | [Using AgentCote from a session](docs/agents/using-agentcote.md): how and when to report |
+| [Using AgentCote](docs/guide/using.md): workspaces, states, the dashboard | [Adding a harness](docs/agents/adding-a-harness.md): the integration contract |
+| [Security and privacy](docs/guide/security.md) | [AGENTS.md](AGENTS.md): rules for agents working on this repo |
+| [Troubleshooting](docs/guide/troubleshooting.md) | [llms.txt](llms.txt): a machine-readable index |
+| [CLI reference](docs/reference/cli.md) · [Configuration](docs/reference/configuration.md) | [HTTP API reference](docs/reference/api.md) |
 
-## Development Setup
+Design background: [design](docs/design.md), [user stories](docs/user-stories.md), [test plan](docs/test-plan.md), [spike results](docs/spikes.md).
 
-Install the pre-commit hook before committing:
+## Repository layout
 
-```bash
-cp scripts/pre-commit .git/hooks/pre-commit
-chmod +x .git/hooks/pre-commit
-```
+| Path | Contents |
+|---|---|
+| `server/` | PocketBase built from source at a pinned version, plus migrations, hooks and the bundled dashboard |
+| `cli/` | The `cote` CLI (Go). All network calls live in `cli/internal/coteclient` |
+| `dashboard/` | The mobile-first dashboard source (plain JavaScript, no framework) |
+| `adapters/` | Harness integrations: the Claude Code plugin and the skills for Codex and Antigravity |
+| `skills/` | The shared `project-ops` skill |
+| `docs/` | Guides, reference and design documents |
+| `site/` | The project website (GitHub Pages) |
 
-Create a private terms file outside the repository (default `~/.config/agentcote/private-terms.txt`, or set `AGENTCOTE_PRIVATE_TERMS`) containing any personal terms to guard against, one per line.
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. In short: tests first, no personal data anywhere in the repo, and the privacy pre-commit hook must pass. Security issues go through [SECURITY.md](SECURITY.md), not public issues.
+
+## About the name
+
+A *cote* is a shelter for pigeons. The logo is a Persian dovecote, a *kabootar-khaneh*: the round towers of central Iran where thousands of pigeons come home to roost. AgentCote is that tower for your agent sessions.
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+AgentCote is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).

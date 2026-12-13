@@ -1,0 +1,64 @@
+# Security and privacy
+
+AgentCote sits next to your agent sessions, so it's built to be **low-risk by default**. This page explains what it can and can't do, and what you're responsible for.
+
+## What AgentCote never does
+
+| Never | Why it matters |
+|---|---|
+| Holds your Anthropic, OpenAI, Google or other vendor logins | A compromised hub can't run up bills or read your chats with those services |
+| Sends anything into a session (P0) | Monitor-only: the hooks report and never return instructions |
+| Blocks or slows a session | Every network call has a 2-second timeout; `cote emit` always exits successfully, even when the hub is down |
+| Lets one machine see another workspace | Nodes can only report about, and read, their own workspace |
+| Lets a machine write to the database directly | All writes from machines go through checked `/api/cote/*` routes |
+| Contacts third parties | The dashboard and this project's website load no external fonts, scripts or trackers |
+
+## Who can do what
+
+| Actor | Can | Can't |
+|---|---|---|
+| **Owner** (you) | Everything on the dashboard: approve and revoke machines, manage workspaces and projects | Sign up a second account (public sign-up is disabled) |
+| **Node** (a harness on a machine, in one workspace) | Register projects and report events for its own workspace; read its own workspace's projects and sessions | Write to any collection directly, read other workspaces, decide or send anything, change its own workspace or revoke status |
+| **Revoked node** | Nothing: every route refuses it, and live updates stop | |
+| **Anyone else** | Load the login page | Read or write any data |
+
+These rules are enforced in the server and pinned by a test that checks every combination of actor, collection and operation (272 cases). The test runs on every commit and every PocketBase upgrade.
+
+## Logging in
+
+- The owner logs in with **password + a code sent by email**. That's why SMTP is required whenever the hub can be reached from more than one machine.
+- **Password-only login** (`COTE_LOCAL_NO_MFA=1`) exists for trying AgentCote on one machine. The server only honours it when `APP_URL` *and* the listen address are both loopback, never on Fly.io and never inside Docker. Don't try to work around this.
+- **The PocketBase admin UI** (`/_/`) is blocked from the public internet on Fly.io. Reach it through `fly proxy` (see [deploy-fly.md](../deploy-fly.md)).
+
+## Machine credentials
+
+- Each node gets its own credentials, delivered once at enrollment and never shown again.
+- On macOS they're stored in the **Keychain**. Elsewhere, or with `COTE_SECRETS_BACKEND=file`, they go in `secrets.json` in your config folder with permissions `600`.
+- Enrollment codes are 8 characters long and expire after 10 minutes. Five wrong codes in a row lock pending enrollments. Only the owner can approve a code.
+- If a machine is lost, **revoke its nodes** on the dashboard. The next call from that machine is refused.
+
+## What the hub stores
+
+| Data | Example | Kept |
+|---|---|---|
+| Project title, goal, status, git remote or path | "Demo API", "Ship v1", `github.com/acme/demo-api` | Until you delete it |
+| Session state and events | "Needs you", question text, the first 200 characters of a permission request | In the hub's database and backups |
+| Status updates | Up to 5 lines written by the agent | Same |
+
+Payloads over 4 KB are truncated and flagged. **Question text and status updates are written by agents**, so they can contain anything an agent saw. Host the hub somewhere you'd be comfortable keeping that, and remember that backups contain it too.
+
+## Your responsibilities
+
+1. Keep the hub on hosting you control: your machine, your tailnet, or your own Fly.io account.
+2. Use a strong, unique owner password, and protect the email account that receives the login codes.
+3. Turn on backups (`BACKUP_S3_*`), and run `scripts/restore-rehearsal.sh` after upgrades.
+4. Revoke machines you no longer use.
+5. Keep `rules.yaml` and any notes that reveal clients or projects out of public repositories.
+
+## When control arrives (P2)
+
+Control will be **opt-in, per machine, and set locally**: the hub can't switch it on. Approving risky actions remotely will be **off** by default. A signed option (a passkey for each action) and a "trusted" option (which needs an explicit local flag and shows a permanent warning) will be available. Actions that cost money or publish publicly stay behind local or CI approval. See [design.md](../design.md) §10.
+
+## Reporting a vulnerability
+
+See [SECURITY.md](../../SECURITY.md). Please don't open a public issue.
