@@ -111,6 +111,37 @@ function ownerOrDeny(e) {
   return e.auth;
 }
 
+const LOOPBACK_URL_RE = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/.*)?$/i;
+const LOOPBACK_ADDR_RE = /^(127\.0\.0\.1|localhost|\[::1\]):\d+$/i;
+
+function isLocalNoMFA(app) {
+  if ($os.getenv("HUB_LOCAL_NO_MFA") !== "1") {
+    return false;
+  }
+  if ($os.getenv("FLY_APP_NAME")) {
+    return false;
+  }
+  const a = app || $app;
+  const rawURL = $os.getenv("APP_URL") || (a && a.settings().meta.appURL) || "http://127.0.0.1:8090";
+  if (!LOOPBACK_URL_RE.test(String(rawURL).trim())) {
+    return false;
+  }
+  const args = $os.args ? $os.args.slice(1) : [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = String(args[i]);
+    let addr = "";
+    if (arg === "--http" && i + 1 < args.length) {
+      addr = String(args[i + 1]).trim();
+    } else if (arg.startsWith("--http=")) {
+      addr = arg.slice("--http=".length).trim();
+    }
+    if (addr && !LOOPBACK_ADDR_RE.test(addr)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 module.exports = {
   ALPHABET,
   randomCode,
@@ -118,4 +149,5 @@ module.exports = {
   truncateJSON,
   nodeOrDeny,
   ownerOrDeny,
+  isLocalNoMFA,
 };

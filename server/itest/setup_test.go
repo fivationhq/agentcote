@@ -152,3 +152,107 @@ func TestSetupTokenNotInDB(t *testing.T) {
 		t.Fatalf("raw setup token leaked into setup_tokens record JSON: %s", string(rawJSON))
 	}
 }
+
+func TestLocalNoMFAAllowsPasswordOnlyOnLoopback(t *testing.T) {
+	hub := startHubWithEnv(t, map[string]string{
+		"HUB_LOCAL_NO_MFA": "1",
+		"SMTP_HOST":        "",
+		"SMTP_PORT":        "",
+		"SMTP_USER":        "",
+		"SMTP_PASS":        "",
+		"SMTP_FROM":        "",
+	})
+
+	token := extractSetupToken(t, hub)
+
+	status, body := hub.Anon.Do(http.MethodPost, "/api/hub/setup", map[string]any{
+		"token":    token,
+		"email":    "owner@example.com",
+		"password": "StrongPassword123!",
+		"name":     "Demo Owner",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("expected 200 from /api/hub/setup in local no-MFA mode, got %d (body=%v)", status, body)
+	}
+	if mfaReq, ok := body["mfa_required"].(bool); !ok || mfaReq {
+		t.Fatalf("expected mfa_required=false in local no-MFA setup response, got %v", body)
+	}
+
+	// Password-only auth should immediately succeed with a token (no OTP).
+	authStatus, authBody := hub.Anon.Do(http.MethodPost, "/api/collections/users/auth-with-password", map[string]any{
+		"identity": "owner@example.com",
+		"password": "StrongPassword123!",
+	})
+	if authStatus != http.StatusOK {
+		t.Fatalf("expected 200 from password-only auth in local no-MFA mode, got %d (body=%v)", authStatus, authBody)
+	}
+	jwt, _ := authBody["token"].(string)
+	if jwt == "" {
+		t.Fatalf("expected non-empty token from password-only auth, got %v", authBody)
+	}
+
+	// Owner token should be able to create a workspace.
+	owner := newClient(hub.URL, jwt)
+	wsStatus, wsBody := owner.Do(http.MethodPost, "/api/collections/workspaces/records", map[string]any{
+		"name": "Personal",
+	})
+	if wsStatus != http.StatusOK {
+		t.Fatalf("expected 200 creating workspace with password-only owner token, got %d (body=%v)", wsStatus, wsBody)
+	}
+}
+
+func TestLocalNoMFARejectedForPublicURL(t *testing.T) {
+	t.Run("public_app_url", func(t *testing.T) {
+		hub := startHubWithEnv(t, map[string]string{
+			"HUB_LOCAL_NO_MFA": "1",
+			"APP_URL":          "https://hub.example.com",
+			"SMTP_HOST":        "",
+			"SMTP_PORT":        "",
+			"SMTP_USER":        "",
+			"SMTP_PASS":        "",
+			"SMTP_FROM":        "",
+		})
+
+		token := extractSetupToken(t, hub)
+
+		status, body := hub.Anon.Do(http.MethodPost, "/api/hub/setup", map[string]any{
+			"token":    token,
+			"email":    "owner@example.com",
+			"password": "StrongPassword123!",
+			"name":     "Demo Owner",
+		})
+		if status != http.StatusPreconditionFailed {
+			t.Fatalf("expected 412 when APP_URL is public even with HUB_LOCAL_NO_MFA=1, got %d (body=%v)", status, body)
+		}
+		if body["error"] != "smtp_required" {
+			t.Fatalf("expected error=smtp_required, got %v", body)
+		}
+	})
+
+	t.Run("fly_env", func(t *testing.T) {
+		hub := startHubWithEnv(t, map[string]string{
+			"HUB_LOCAL_NO_MFA": "1",
+			"FLY_APP_NAME":     "demo-hub",
+			"SMTP_HOST":        "",
+			"SMTP_PORT":        "",
+			"SMTP_USER":        "",
+			"SMTP_PASS":        "",
+			"SMTP_FROM":        "",
+		})
+
+		token := extractSetupToken(t, hub)
+
+		status, body := hub.Anon.Do(http.MethodPost, "/api/hub/setup", map[string]any{
+			"token":    token,
+			"email":    "owner@example.com",
+			"password": "StrongPassword123!",
+			"name":     "Demo Owner",
+		})
+		if status != http.StatusPreconditionFailed {
+			t.Fatalf("expected 412 when FLY_APP_NAME is set even with HUB_LOCAL_NO_MFA=1, got %d (body=%v)", status, body)
+		}
+		if body["error"] != "smtp_required" {
+			t.Fatalf("expected error=smtp_required, got %v", body)
+		}
+	})
+}

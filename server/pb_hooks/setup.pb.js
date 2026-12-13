@@ -12,6 +12,25 @@ onBootstrap((e) => {
   // Ensure app migrations (pb_migrations/*.js) have run before querying setup_tokens.
   e.app.runAllMigrations();
 
+  const util = require(`${__hooks}/lib/util.js`);
+  const localNoMFA = util.isLocalNoMFA(e.app);
+
+  // Sync users MFA mode with HUB_LOCAL_NO_MFA (loopback-only; auto-restores MFA otherwise).
+  const usersCol = e.app.findCollectionByNameOrId("users");
+  if (localNoMFA) {
+    if (usersCol.mfa.enabled) {
+      usersCol.mfa.enabled = false;
+      e.app.save(usersCol);
+    }
+    console.log("LOCAL MODE: HUB_LOCAL_NO_MFA=1 active on loopback (password-only owner login).");
+  } else {
+    if (!usersCol.mfa.enabled || usersCol.mfa.rule !== "") {
+      usersCol.mfa.enabled = true;
+      usersCol.mfa.rule = "";
+      e.app.save(usersCol);
+    }
+  }
+
   if (e.app.countRecords("users") > 0) {
     return;
   }
@@ -21,7 +40,6 @@ onBootstrap((e) => {
     return;
   }
 
-  const util = require(`${__hooks}/lib/util.js`);
   const token = util.randomCode(32);
 
   const col = e.app.findCollectionByNameOrId("setup_tokens");
@@ -61,7 +79,8 @@ routerAdd("GET", "/api/hub/setup/smtp-check", (e) => {
   }
 
   const settings = $app.settings();
-  if (!settings.smtp.enabled || !settings.smtp.host) {
+  const localNoMFA = util.isLocalNoMFA($app);
+  if (!localNoMFA && (!settings.smtp.enabled || !settings.smtp.host)) {
     return e.json(412, { error: "smtp_required" });
   }
 
@@ -88,7 +107,8 @@ routerAdd("POST", "/api/hub/setup", (e) => {
   const body = e.requestInfo().body || {};
 
   const settings = $app.settings();
-  if (!settings.smtp.enabled || !settings.smtp.host) {
+  const localNoMFA = util.isLocalNoMFA($app);
+  if (!localNoMFA && (!settings.smtp.enabled || !settings.smtp.host)) {
     return e.json(412, { error: "smtp_required" });
   }
 
@@ -145,8 +165,10 @@ routerAdd("POST", "/api/hub/setup", (e) => {
     resp = {
       ok: true,
       user_id: user.id,
-      mfa_required: true,
-      message: "Owner created. MFA (password + email OTP) is required at first login.",
+      mfa_required: !localNoMFA,
+      message: localNoMFA
+        ? "Owner created (localhost password-only mode). Sign in with your email and password."
+        : "Owner created. MFA (password + email OTP) is required at first login.",
     };
   });
 
