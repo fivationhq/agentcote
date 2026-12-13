@@ -12,6 +12,7 @@ import {
   groupNodes,
   renderNodeGroup,
   formatRecoveryCodesText,
+  mergeTimeline,
 } from './board.js';
 
 const pb = new PocketBase(window.location.origin);
@@ -942,6 +943,50 @@ function renderBoard() {
     const grouped = columns(enrichedSessions, { workspace: activeFocus || undefined });
     const colEls = [];
 
+    const cardActions = {
+      onAnswer: async (payload, btn, inputEl) => {
+        try {
+          await pb.send('/api/cote/message', { method: 'POST', body: payload });
+          if (inputEl) inputEl.value = '';
+          showAlert(msgBox, 'success', 'Reply queued for the agent.');
+          await loadBoardData();
+        } catch (err) {
+          showAlert(msgBox, 'error', `Reply failed: ${errorMessage(err)}`);
+          if (btn) btn.disabled = false;
+        }
+      },
+      onSend: async (payload, btn, inputEl) => {
+        try {
+          await pb.send('/api/cote/message', { method: 'POST', body: payload });
+          if (inputEl) inputEl.value = '';
+          showAlert(
+            msgBox,
+            'success',
+            payload.kind === 'stop'
+              ? 'Wrap-up request queued for the agent.'
+              : 'Instruction queued for the agent.'
+          );
+          await loadBoardData();
+        } catch (err) {
+          showAlert(msgBox, 'error', `Send failed: ${errorMessage(err)}`);
+          if (btn) btn.disabled = false;
+        }
+      },
+      onCancelMessage: async (messageId, btn) => {
+        try {
+          await pb.send('/api/cote/message/cancel', {
+            method: 'POST',
+            body: { message_id: messageId },
+          });
+          showAlert(msgBox, 'success', 'Message cancelled.');
+          await loadBoardData();
+        } catch (err) {
+          showAlert(msgBox, 'error', `Cancel failed: ${errorMessage(err)}`);
+          if (btn) btn.disabled = false;
+        }
+      },
+    };
+
     for (const def of COLUMN_DEFS) {
       const list = grouped[def.key] || [];
       const header = el('div', { className: 'column__header' }, [
@@ -957,7 +1002,7 @@ function renderBoard() {
         children.push(el('p', { className: 'column__empty', text: 'None' }));
       } else {
         for (const s of list) {
-          children.push(renderCard(document, s));
+          children.push(renderCard(document, s, cardActions));
         }
       }
 
@@ -1013,7 +1058,7 @@ function renderBoard() {
   async function loadBoardData() {
     if (disposed) return;
     try {
-      const [wsList, sessList, openReqs, projList, status] = await Promise.all([
+      const [wsList, sessList, openReqs, projList, msgPage, status] = await Promise.all([
         pb.collection('workspaces').getFullList({ sort: 'name' }),
         pb.collection('sessions').getFullList({
           expand: 'project,project.workspace,node',
@@ -1025,6 +1070,10 @@ function renderBoard() {
           expand: 'workspace',
           sort: 'title',
         }),
+        pb
+          .collection('messages')
+          .getList(1, 200, { sort: '-seq' })
+          .catch(() => ({ items: [] })),
         pb.send('/api/cote/status', { method: 'GET' }).catch(() => null),
       ]);
       if (disposed) return;
@@ -1041,13 +1090,25 @@ function renderBoard() {
         reqBySession.set(req.session, req);
       }
 
+      const msgsBySession = new Map();
+      for (const m of (msgPage && msgPage.items) || []) {
+        if (m.status !== 'queued' && m.status !== 'leased' && m.status !== 'ambiguous') {
+          continue;
+        }
+        const arr = msgsBySession.get(m.session) || [];
+        arr.push(m);
+        msgsBySession.set(m.session, arr);
+      }
+
       enrichedSessions = sessList.map((s) => {
         const req = reqBySession.get(s.id);
         return {
           ...s,
+          requestId: req ? req.id : '',
           question: req ? req.summary : '',
           questionKind: req ? req.kind : '',
           options: req && Array.isArray(req.options) ? req.options : [],
+          messages: msgsBySession.get(s.id) || [],
         };
       });
 
@@ -1094,6 +1155,7 @@ function renderBoard() {
   pb.collection('sessions').subscribe('*', scheduleRefresh).catch(() => {});
   pb.collection('requests').subscribe('*', scheduleRefresh).catch(() => {});
   pb.collection('projects').subscribe('*', scheduleRefresh).catch(() => {});
+  pb.collection('messages').subscribe('*', scheduleRefresh).catch(() => {});
 
   return () => {
     disposed = true;
@@ -1101,6 +1163,7 @@ function renderBoard() {
     pb.collection('sessions').unsubscribe('*').catch(() => {});
     pb.collection('requests').unsubscribe('*').catch(() => {});
     pb.collection('projects').unsubscribe('*').catch(() => {});
+    pb.collection('messages').unsubscribe('*').catch(() => {});
   };
 }
 
@@ -1118,6 +1181,7 @@ function renderEnroll(prefillCode = '', requestedWorkspacesParam = '') {
     'aria-label': 'Select coding harness',
   });
   const guideStepsEl = el('div', { className: 'guide-steps' });
+  const projectStepsEl = el('div', { className: 'guide-steps' });
 
   let selectedOS = /Windows/i.test(navigator.userAgent || '') ? 'windows' : 'unix';
   let selectedHarness = 'claude-code';
@@ -1172,35 +1236,55 @@ function renderEnroll(prefillCode = '', requestedWorkspacesParam = '') {
       el('div', { className: 'guide-step' }, [
         el('div', {
           className: 'guide-step__title',
-          text: '2. Run one-command setup on your machine',
+          text: '2. Run one-command setup on your machine, then approve the 8-character code below',
         }),
         createCommandBlock(cmds.init),
         claudeTip,
+        el('div', {
+          className: 'alert',
+          text: 'Machines enroll in read-only monitor mode by default. To enable replying and sending instructions from this dashboard, run cote mode set control on that machine.',
+        }),
+      ])
+    );
+
+    projectStepsEl.replaceChildren(
+      el('div', { className: 'guide-step' }, [
+        el('div', {
+          className: 'guide-step__title',
+          text: 'Register a project folder',
+        }),
+        createCommandBlock(cmds.add),
+      ]),
+      el('div', { className: 'guide-step' }, [
+        el('div', {
+          className: 'guide-step__title',
+          text: 'Verify with a self-cleaning live smoke test',
+        }),
+        createCommandBlock(cmds.smoke),
+      ]),
+      el('div', { className: 'guide-step' }, [
+        el('div', {
+          className: 'guide-step__title',
+          text: 'Or bulk-discover and register git repositories',
+        }),
+        createCommandBlock(cmds.scan),
+      ]),
+      el('div', { className: 'guide-step' }, [
         el('div', {
           className: 'field__hint',
           text: 'Once `cote init` or `cote setup-harness` installs the `project-ops` skill, you can also paste this prompt into Antigravity, Claude Code, or Codex (or point your agent to `llms.txt`):',
         }),
         createCommandBlock(cmds.prompt),
-      ]),
-      el('div', { className: 'guide-step' }, [
-        el('div', {
-          className: 'guide-step__title',
-          text: '3. Approve the 8-char code below, then register any project folder',
-        }),
-        createCommandBlock(cmds.add),
       ])
     );
   }
 
-  const guidePanel = el('section', { className: 'panel panel--wide' }, [
-    el('h1', { className: 'page-title', text: 'Machine enrollment guide' }),
+  const guideHeader = el('div', { style: { marginBottom: '12px' } }, [
+    el('h1', { className: 'page-title', text: 'Enroll a Machine & Harness' }),
     el('p', {
       className: 'page-subtitle',
-      text: 'Pick your OS and coding harness, run `cote init`, and approve the code below.',
+      text: 'Approve an 8-character code once per machine and harness (Claude Code, Antigravity, or Codex). Once enrolled, you can register any number of projects from that machine without a new code.',
     }),
-    osTabsEl,
-    guideTabsEl,
-    guideStepsEl,
   ]);
 
   const codeInput = el('input', {
@@ -1387,18 +1471,37 @@ function renderEnroll(prefillCode = '', requestedWorkspacesParam = '') {
     ]
   );
 
-  const approvePanel = el('section', { className: 'panel panel--wide' }, [
-    el('h2', { className: 'page-title', text: 'Approve enrollment code' }),
+  const connectPanel = el('section', { className: 'panel panel--wide' }, [
+    guideHeader,
+    el('h2', {
+      className: 'page-title',
+      style: { fontSize: '17px', marginTop: '12px' },
+      text: 'Connect & approve a machine + harness (8-character code)',
+    }),
+    osTabsEl,
+    guideTabsEl,
+    guideStepsEl,
+    el('div', { style: { marginTop: '18px', paddingTop: '16px', borderTop: '1px solid var(--border)' } }, [
+      el('h3', { className: 'page-title', style: { fontSize: '16px', marginBottom: '8px' }, text: 'Approve enrollment code' }),
+      msgBox,
+      form,
+    ]),
+  ]);
+
+  const registerPanel = el('section', { className: 'panel panel--wide' }, [
+    el('h2', {
+      className: 'page-title',
+      text: 'Register projects from an already-enrolled machine (no approval code needed)',
+    }),
     el('p', {
       className: 'page-subtitle',
-      text: 'Enter the code from `cote enroll` and pick which workspaces this machine may report to.',
+      text: 'Run these in any project folder on a machine you have already enrolled.',
     }),
-    msgBox,
-    form,
+    projectStepsEl,
   ]);
 
   drawGuide();
-  appEl.replaceChildren(guidePanel, approvePanel);
+  appEl.replaceChildren(connectPanel, registerPanel);
   loadWorkspaces();
 }
 
@@ -1505,6 +1608,196 @@ function renderDoctor() {
 function renderProject(projectId) {
   const msgBox = el('div');
   const host = el('div');
+  const sessionsHost = el('div');
+  const timelineHost = el('div');
+
+  const safeFilterId = String(projectId).replace(/["\\]/g, '');
+
+  async function loadSessionsAndTimeline() {
+    try {
+      const [sessList, evPage, msgPage] = await Promise.all([
+        pb.collection('sessions').getFullList({
+          filter: `project = "${safeFilterId}"`,
+          expand: 'node',
+          sort: '-last_event_at',
+        }),
+        pb
+          .collection('events')
+          .getList(1, 50, {
+            filter: `session.project = "${safeFilterId}"`,
+            sort: '-at',
+          })
+          .catch(() => ({ items: [] })),
+        pb
+          .collection('messages')
+          .getList(1, 50, {
+            filter: `session.project = "${safeFilterId}"`,
+            sort: '-seq',
+          })
+          .catch(() => ({ items: [] })),
+      ]);
+
+      // 1. Active & Recent Sessions
+      const sessMsgBox = el('div');
+      if (sessList.length === 0) {
+        sessionsHost.replaceChildren(
+          el('section', { className: 'panel panel--wide' }, [
+            el('h2', { className: 'page-title', text: 'Active & Recent Sessions' }),
+            el('p', { className: 'field__hint', text: 'No sessions recorded for this project yet.' }),
+          ])
+        );
+      } else {
+        const sessItems = sessList.map((s) => {
+          const node = (s.expand && s.expand.node) || null;
+          const label = [node && node.machine, node && node.harness].filter(Boolean).join(' · ') || 'Node';
+          const age = s.last_event_at ? `${ageLabel(s.last_event_at)} ago` : 'Never';
+          const isEnded = s.state === 'ended';
+
+          const rowChildren = [
+            el('div', { className: 'node-group__header' }, [
+              el('div', { className: 'list-item__info' }, [
+                el('div', { className: 'list-item__title', text: label }),
+                el('div', { className: 'list-item__meta', text: `Last event ${age}` }),
+              ]),
+              el('div', { className: 'actions' }, [
+                el('span', {
+                  className: `badge ${isEnded ? 'badge--revoked' : 'badge--active'}`,
+                  text: s.state,
+                }),
+                !isEnded
+                  ? el('button', {
+                      type: 'button',
+                      className: 'btn btn--sm btn--danger',
+                      text: 'End session',
+                      onClick: async (ev) => {
+                        ev.currentTarget.disabled = true;
+                        try {
+                          await pb.send('/api/cote/session/end', {
+                            method: 'POST',
+                            body: { session_id: s.id },
+                          });
+                          showAlert(sessMsgBox, 'success', 'Session ended.');
+                          await loadSessionsAndTimeline();
+                        } catch (err) {
+                          showAlert(sessMsgBox, 'error', `End session failed: ${errorMessage(err)}`);
+                          ev.currentTarget.disabled = false;
+                        }
+                      },
+                    })
+                  : null,
+              ]),
+            ]),
+          ];
+
+          if (!isEnded) {
+            const instrInput = el('input', {
+              className: 'input input--sm',
+              type: 'text',
+              placeholder: 'Queue instruction for next turn…',
+              'aria-label': 'Send instruction to session',
+            });
+            const sendBtn = el('button', {
+              type: 'submit',
+              className: 'btn btn--primary btn--sm',
+              text: 'Send',
+            });
+            const instrForm = el(
+              'form',
+              {
+                className: 'card__reply-form',
+                onSubmit: async (ev) => {
+                  ev.preventDefault();
+                  const text = instrInput.value.trim();
+                  if (!text) return;
+                  sendBtn.disabled = true;
+                  try {
+                    await pb.send('/api/cote/message', {
+                      method: 'POST',
+                      body: { session_id: s.id, kind: 'instruct', body: text },
+                    });
+                    instrInput.value = '';
+                    showAlert(sessMsgBox, 'success', 'Instruction queued.');
+                    await loadSessionsAndTimeline();
+                  } catch (err) {
+                    showAlert(sessMsgBox, 'error', `Send failed: ${errorMessage(err)}`);
+                  } finally {
+                    sendBtn.disabled = false;
+                  }
+                },
+              },
+              [instrInput, sendBtn]
+            );
+            rowChildren.push(instrForm);
+          }
+
+          return el('div', { className: 'node-group' }, rowChildren);
+        });
+
+        sessionsHost.replaceChildren(
+          el('section', { className: 'panel panel--wide' }, [
+            el('h2', { className: 'page-title', text: 'Active & Recent Sessions' }),
+            sessMsgBox,
+            el('div', { className: 'list', style: { marginTop: '12px' } }, sessItems),
+          ])
+        );
+      }
+
+      // 2. Update & Event History Timeline
+      const merged = mergeTimeline(
+        (evPage && evPage.items) || [],
+        (msgPage && msgPage.items) || []
+      );
+      if (merged.length === 0) {
+        timelineHost.replaceChildren(
+          el('section', { className: 'panel panel--wide' }, [
+            el('h2', { className: 'page-title', text: 'Update & Event History' }),
+            el('p', { className: 'field__hint', text: 'No events or owner messages recorded yet.' }),
+          ])
+        );
+      } else {
+        const timelineItems = merged.map((item) => {
+          const badges = [el('span', { className: 'badge', text: item.badge })];
+          if (item.deliveryStatus) {
+            badges.push(
+              el('span', {
+                className: `badge ${
+                  item.deliveryStatus === 'acked'
+                    ? 'badge--active'
+                    : item.deliveryStatus === 'ambiguous'
+                      ? 'badge--warn'
+                      : 'badge--queued'
+                }`,
+                text: item.deliveryStatus,
+              })
+            );
+          }
+          const timeText = item.at ? `${ageLabel(item.at)} ago · ${item.at}` : '—';
+          return el(
+            'li',
+            {
+              className: `timeline__item ${item.source === 'message' ? 'timeline__item--message' : ''}`,
+            },
+            [
+              el('div', { className: 'timeline__header' }, [
+                el('div', { className: 'card__badges' }, badges),
+                el('span', { className: 'card__age', text: timeText }),
+              ]),
+              item.text ? el('p', { className: 'timeline__text', text: item.text }) : null,
+            ]
+          );
+        });
+
+        timelineHost.replaceChildren(
+          el('section', { className: 'panel panel--wide' }, [
+            el('h2', { className: 'page-title', text: 'Update & Event History' }),
+            el('ul', { className: 'timeline', style: { marginTop: '12px' } }, timelineItems),
+          ])
+        );
+      }
+    } catch (err) {
+      showAlert(msgBox, 'error', `Failed to load project history: ${errorMessage(err)}`);
+    }
+  }
 
   async function loadProject() {
     try {
@@ -1638,13 +1931,14 @@ function renderProject(projectId) {
     }
   }
 
-  const panel = el('section', { className: 'panel' }, [
+  const panel = el('section', { className: 'panel panel--wide' }, [
     el('h1', { className: 'page-title', text: 'Project settings' }),
     msgBox,
     host,
   ]);
-  appEl.replaceChildren(panel);
+  appEl.replaceChildren(panel, sessionsHost, timelineHost);
   loadProject();
+  loadSessionsAndTimeline();
 }
 
 function renderNodes() {

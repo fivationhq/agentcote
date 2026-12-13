@@ -14,6 +14,7 @@ import {
   groupNodes,
   renderNodeGroup,
   formatRecoveryCodesText,
+  mergeTimeline,
 } from './board.js';
 
 test('groups by state and excludes ended/archived', () => {
@@ -202,12 +203,14 @@ test('enrollCommands returns OS-specific install, cote init, add, and prompt per
     assert.ok(unixCmds.install.includes('agentcote/releases/latest/download/install.sh'));
     assert.equal(
       unixCmds.init,
-      `cote init --url https://cote.example.com --harness ${h} --workspaces Personal,Acme`
+      `cote init --url https://cote.example.com --harness ${h}`
     );
     assert.equal(
       unixCmds.add,
-      `cote add --harness ${h} --workspace Personal --title "Demo App" --goal "Project goal" --status "Initial setup"`
+      'cote add --title "Demo App" --goal "Project goal" --status "Initial setup"'
     );
+    assert.equal(unixCmds.smoke, 'cote doctor --smoke');
+    assert.equal(unixCmds.scan, 'cote scan --register ~/code');
     assert.equal(
       unixCmds.prompt,
       'Set up AgentCote and register this project using the project-ops skill'
@@ -219,7 +222,7 @@ test('enrollCommands returns OS-specific install, cote init, add, and prompt per
     assert.ok(winCmds.install.includes('agentcote/releases/latest/download/install.ps1'));
     assert.equal(
       winCmds.init,
-      `cote init --url https://cote.example.com --harness ${h} --workspaces Personal,Acme`
+      `cote init --url https://cote.example.com --harness ${h}`
     );
     assert.equal(winCmds.add, unixCmds.add);
     assert.equal(winCmds.prompt, unixCmds.prompt);
@@ -229,7 +232,7 @@ test('enrollCommands returns OS-specific install, cote init, add, and prompt per
   assert.equal(fallback.harness, 'claude-code');
   assert.equal(
     fallback.init,
-    'cote init --url https://cote.example.com --harness claude-code --workspaces Personal,Acme'
+    'cote init --url https://cote.example.com --harness claude-code'
   );
 });
 
@@ -520,4 +523,90 @@ test('columns deduplicates sessions sharing the same (project, node) and keeps d
     ['s-needs']
   );
   assert.equal(grouped.needs_you[0].extraSessions, 1);
+});
+
+test('renderCard renders P2 reply chips, delivery badges, cancel, history, and steer safely', () => {
+  const { document: doc } = parseHTML('<!doctype html><html><body></body></html>');
+  const calls = [];
+  const el = renderCard(
+    doc,
+    {
+      id: 's-p2',
+      projectId: 'p-p2',
+      state: 'needs_you',
+      title: 'demo-api',
+      question: 'Which split?',
+      questionKind: 'question',
+      requestId: 'req-1',
+      options: ['<img src=x onerror=alert(1)>', 'Validation'],
+      messages: [
+        { id: 'm1', kind: 'instruct', body: 'Run tests', status: 'queued' },
+        { id: 'm2', kind: 'answer', body: 'Use held-out', status: 'ambiguous' },
+      ],
+      last_event_at: '2026-01-01T00:00:00Z',
+      now: Date.parse('2026-01-01T00:05:00Z'),
+    },
+    {
+      onAnswer: (payload) => calls.push(['answer', payload]),
+      onSend: (payload) => calls.push(['send', payload]),
+      onCancelMessage: (id) => calls.push(['cancel', id]),
+    }
+  );
+
+  assert.equal(el.querySelector('img'), null);
+  const chips = el.querySelectorAll('button.chip--action');
+  assert.equal(chips.length, 2);
+  assert.equal(chips[0].textContent, '<img src=x onerror=alert(1)>');
+  assert.ok(el.textContent.includes('1 queued'));
+  assert.ok(el.textContent.includes('1 ambiguous'));
+  assert.ok(el.textContent.includes('Cancel'));
+  const historyLink = el.querySelector('a[href="#/p/p-p2"].card__action-link');
+  assert.ok(historyLink);
+  assert.equal(historyLink.textContent, 'History');
+  assert.ok(el.textContent.includes('Steer'));
+});
+
+test('mergeTimeline merges events and owner messages reverse-chronologically', () => {
+  const events = [
+    {
+      id: 'e1',
+      type: 'status',
+      at: '2026-01-01 10:00:00.000Z',
+      payload: { text: 'Initial build green' },
+    },
+    {
+      id: 'e2',
+      type: 'question',
+      at: '2026-01-01 10:10:00.000Z',
+      payload: { text: 'Deploy now?' },
+    },
+  ];
+  const messages = [
+    {
+      id: 'm1',
+      kind: 'answer',
+      body: 'Yes, deploy to staging',
+      choice: 'Yes',
+      status: 'acked',
+      expires: '2026-01-02 10:05:00.000Z',
+    },
+    {
+      id: 'm2',
+      kind: 'instruct',
+      body: 'Run smoke test after deploy',
+      status: 'queued',
+      expires: '2026-01-02 10:15:00.000Z',
+    },
+  ];
+
+  const items = mergeTimeline(events, messages);
+  assert.equal(items.length, 4);
+  assert.deepEqual(
+    items.map((i) => i.id),
+    ['m2', 'e2', 'm1', 'e1']
+  );
+  assert.equal(items[0].badge, 'owner: instruct');
+  assert.equal(items[0].deliveryStatus, 'queued');
+  assert.equal(items[1].badge, 'question');
+  assert.equal(items[1].text, 'Deploy now?');
 });

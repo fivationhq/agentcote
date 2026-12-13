@@ -75,10 +75,10 @@ Globs match the absolute project path or the normalized git remote (`host/owner/
 ## `cote doctor`
 
 ```bash
-cote doctor [--harness claude-code] [--profile <name>] [--json]
+cote doctor [--harness <name>] [--profile <name>] [--smoke] [--json]
 ```
 
-Runs the checks listed in [troubleshooting](../guide/troubleshooting.md#cote-doctor-checks). Exits non-zero if a required check fails.
+Runs the checks listed in [troubleshooting](../guide/troubleshooting.md#cote-doctor-checks) and reports the active `mode_cap` (`monitor` or `control`). Pass `--smoke` to run a self-cleaning live round-trip smoke test (`session.start` → `status` → `turn.end` → control `lease` if in `control` mode → `session.end`). Exits non-zero if a required check fails.
 
 ## `cote add`
 
@@ -129,6 +129,30 @@ cote emit --harness <name> (--from-hook <HookEvent> | --type <event-type>) [--se
 Used by harness hooks; you rarely run it yourself. With `--from-hook`, it reads the hook's JSON from stdin and maps it (see [adding a harness](../agents/adding-a-harness.md)). It **always exits 0** and writes nothing to stdout, except the fixed status reminder for Claude Code's `PostToolUse`. Failures go to `emit-errors.log` in the state folder. Set `COTE_DISABLED=1` or place a `.cote-disable` file in a repository (or any parent directory) to silently no-op all hook emissions.
 
 Event types: `session.start`, `turn.end`, `status`, `question`, `permission.request`, `error`, `session.end`, `heartbeat`.
+
+## `cote mode`
+
+```bash
+cote mode [set monitor|control] [--profile <name>]
+```
+
+Shows or switches the local profile's `mode_cap`. Machines enroll in read-only `monitor` mode by default. Switching to `control` enables `cote inbox` and `cote listen` locally (`remote_approval` remains `off`).
+
+## `cote inbox`
+
+```bash
+cote inbox [--harness <name>] [--session-id <id>] [--from-stop-hook] [--profile <name>] [--json]
+```
+
+Leases and acknowledges queued owner messages (`answer`, `instruct`, `stop`) for the current project's session, deduplicating against `<state>/delivered-messages.json`. In `monitor` mode with `--from-stop-hook`, exits `0` immediately with empty stdout and zero HTTP calls. In `control` mode with `--from-stop-hook`, outputs `{"decision":"block","reason":"..."}` when messages are delivered and exits `0` silently on empty inbox or offline hub.
+
+## `cote listen`
+
+```bash
+cote listen [--harness <name>] [--session-id <id>] [--rewake] [--profile <name>]
+```
+
+Requires local `control` mode. Subscribes to wake-only SSE notifications on `messages`, then leases and acknowledges queued messages on wake-up. With `--rewake`, prints delivered messages and exits `2` (Claude Code `asyncRewake` protocol).
 
 ## `cote reset`
 

@@ -139,7 +139,7 @@ export function ageLabel(iso, now = Date.now()) {
   return `${days}d`;
 }
 
-export function renderCard(doc, s) {
+export function renderCard(doc, s, actions = {}) {
   const proj = (s.expand && s.expand.project) || (s.project && typeof s.project === 'object' ? s.project : null);
   const node = (s.expand && s.expand.node) || (s.node && typeof s.node === 'object' ? s.node : null);
 
@@ -253,19 +253,123 @@ export function renderCard(doc, s) {
       const optList = doc.createElement('ul');
       optList.className = 'card__options';
       for (const opt of options) {
+        const label =
+          opt && typeof opt === 'object' && opt.label !== undefined
+            ? String(opt.label)
+            : String(opt);
         const li = doc.createElement('li');
-        li.className = 'card__option';
-        if (opt && typeof opt === 'object' && opt.label !== undefined) {
-          li.textContent = String(opt.label);
+        if (questionKind === 'question' && typeof actions.onAnswer === 'function' && s.id) {
+          const btn = doc.createElement('button');
+          btn.setAttribute('type', 'button');
+          btn.className = 'chip chip--action';
+          btn.textContent = label;
+          btn.addEventListener('click', () => {
+            btn.disabled = true;
+            actions.onAnswer(
+              {
+                session_id: String(s.id),
+                kind: 'answer',
+                choice: label,
+                body: label,
+                request_id: s.requestId ? String(s.requestId) : '',
+              },
+              btn
+            );
+          });
+          li.appendChild(btn);
         } else {
-          li.textContent = String(opt);
+          li.className = 'card__option';
+          li.textContent = label;
         }
         optList.appendChild(li);
       }
       reqBox.appendChild(optList);
     }
 
+    if (questionKind === 'question' && typeof actions.onAnswer === 'function' && s.id) {
+      const replyForm = doc.createElement('form');
+      replyForm.className = 'card__reply-form';
+
+      const replyInput = doc.createElement('input');
+      replyInput.className = 'input input--sm';
+      replyInput.setAttribute('type', 'text');
+      replyInput.setAttribute('placeholder', 'Type a reply…');
+      replyInput.setAttribute('aria-label', 'Reply to question');
+
+      const replyBtn = doc.createElement('button');
+      replyBtn.setAttribute('type', 'submit');
+      replyBtn.className = 'btn btn--primary btn--sm';
+      replyBtn.textContent = 'Reply';
+
+      replyForm.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const text = replyInput.value.trim();
+        if (!text) return;
+        replyBtn.disabled = true;
+        actions.onAnswer(
+          {
+            session_id: String(s.id),
+            kind: 'answer',
+            body: text,
+            request_id: s.requestId ? String(s.requestId) : '',
+          },
+          replyBtn,
+          replyInput
+        );
+      });
+
+      replyForm.appendChild(replyInput);
+      replyForm.appendChild(replyBtn);
+      reqBox.appendChild(replyForm);
+    }
+
     card.appendChild(reqBox);
+  }
+
+  // Delivery status badges for queued / leased / ambiguous owner messages
+  const sessionMsgs = Array.isArray(s.messages) ? s.messages : [];
+  if (sessionMsgs.length > 0) {
+    const queuedCount = sessionMsgs.filter((m) => m && m.status === 'queued').length;
+    const leasedCount = sessionMsgs.filter((m) => m && m.status === 'leased').length;
+    const ambiguousMsgs = sessionMsgs.filter((m) => m && m.status === 'ambiguous');
+
+    if (queuedCount > 0 || leasedCount > 0 || ambiguousMsgs.length > 0) {
+      const deliveryRow = doc.createElement('div');
+      deliveryRow.className = 'card__delivery';
+
+      if (queuedCount > 0) {
+        const b = doc.createElement('span');
+        b.className = 'badge badge--queued';
+        b.textContent = `${queuedCount} queued`;
+        deliveryRow.appendChild(b);
+      }
+      if (leasedCount > 0) {
+        const b = doc.createElement('span');
+        b.className = 'badge badge--leased';
+        b.textContent = `${leasedCount} leased`;
+        deliveryRow.appendChild(b);
+      }
+      if (ambiguousMsgs.length > 0) {
+        const b = doc.createElement('span');
+        b.className = 'badge badge--warn';
+        b.textContent = `${ambiguousMsgs.length} ambiguous`;
+        deliveryRow.appendChild(b);
+
+        if (typeof actions.onCancelMessage === 'function') {
+          const cancelBtn = doc.createElement('button');
+          cancelBtn.setAttribute('type', 'button');
+          cancelBtn.className = 'btn btn--sm btn--danger';
+          cancelBtn.textContent = 'Cancel';
+          cancelBtn.addEventListener('click', () => {
+            cancelBtn.disabled = true;
+            actions.onCancelMessage(String(ambiguousMsgs[0].id), cancelBtn);
+          });
+          deliveryRow.appendChild(cancelBtn);
+        }
+      }
+
+      card.appendChild(deliveryRow);
+    }
   }
 
   // Footer metadata
@@ -280,6 +384,98 @@ export function renderCard(doc, s) {
     meta.className = 'card__meta';
     meta.textContent = metaParts.join(' · ');
     card.appendChild(meta);
+  }
+
+  // Compact footer actions: History + Steer
+  const hasSend = Boolean(s.id && typeof actions.onSend === 'function');
+  if (projectId || hasSend) {
+    const actionsRow = doc.createElement('div');
+    actionsRow.className = 'card__actions';
+
+    if (projectId) {
+      const historyLink = doc.createElement('a');
+      historyLink.className = 'btn btn--sm card__action-link';
+      historyLink.setAttribute('href', `#/p/${encodeURIComponent(String(projectId))}`);
+      historyLink.textContent = 'History';
+      actionsRow.appendChild(historyLink);
+    }
+
+    let steerForm = null;
+    if (hasSend) {
+      steerForm = doc.createElement('form');
+      steerForm.className = 'card__steer-form';
+      steerForm.hidden = true;
+
+      const steerInput = doc.createElement('input');
+      steerInput.className = 'input input--sm';
+      steerInput.setAttribute('type', 'text');
+      steerInput.setAttribute('placeholder', 'Queue instruction for next turn…');
+      steerInput.setAttribute('aria-label', 'Queue instruction for next turn');
+
+      const sendBtn = doc.createElement('button');
+      sendBtn.setAttribute('type', 'submit');
+      sendBtn.className = 'btn btn--primary btn--sm';
+      sendBtn.textContent = 'Send';
+
+      const stopBtn = doc.createElement('button');
+      stopBtn.setAttribute('type', 'button');
+      stopBtn.className = 'btn btn--sm btn--danger';
+      stopBtn.textContent = 'Wrap up';
+
+      steerForm.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const text = steerInput.value.trim();
+        if (!text) return;
+        sendBtn.disabled = true;
+        actions.onSend(
+          {
+            session_id: String(s.id),
+            kind: 'instruct',
+            body: text,
+          },
+          sendBtn,
+          steerInput
+        );
+      });
+
+      stopBtn.addEventListener('click', () => {
+        stopBtn.disabled = true;
+        actions.onSend(
+          {
+            session_id: String(s.id),
+            kind: 'stop',
+            body: steerInput.value.trim(),
+          },
+          stopBtn,
+          steerInput
+        );
+      });
+
+      const steerBtnRow = doc.createElement('div');
+      steerBtnRow.className = 'actions';
+      steerBtnRow.appendChild(sendBtn);
+      steerBtnRow.appendChild(stopBtn);
+
+      steerForm.appendChild(steerInput);
+      steerForm.appendChild(steerBtnRow);
+
+      const steerToggle = doc.createElement('button');
+      steerToggle.setAttribute('type', 'button');
+      steerToggle.className = 'btn btn--sm';
+      steerToggle.textContent = 'Steer';
+      steerToggle.addEventListener('click', () => {
+        steerForm.hidden = !steerForm.hidden;
+        if (!steerForm.hidden) {
+          steerInput.focus();
+        }
+      });
+      actionsRow.appendChild(steerToggle);
+    }
+
+    card.appendChild(actionsRow);
+    if (steerForm) {
+      card.appendChild(steerForm);
+    }
   }
 
   return card;
@@ -301,11 +497,13 @@ export function enrollCommands(origin, harness = 'claude-code', os = 'unix') {
     harness: h,
     os: targetOS,
     install: targetOS === 'windows' ? INSTALL_WINDOWS : INSTALL_UNIX,
-    init: `cote init --url ${cleanOrigin} --harness ${h} --workspaces Personal,Acme`,
+    init: `cote init --url ${cleanOrigin} --harness ${h}`,
     login: `cote login --url ${cleanOrigin}`,
     rules: 'cote rules init --workspace ask',
     enroll: `cote enroll --harness ${h}`,
-    add: `cote add --harness ${h} --workspace Personal --title "Demo App" --goal "Project goal" --status "Initial setup"`,
+    add: 'cote add --title "Demo App" --goal "Project goal" --status "Initial setup"',
+    smoke: 'cote doctor --smoke',
+    scan: 'cote scan --register ~/code',
     prompt: AGENT_PROMPT,
     agentPrompt: AGENT_PROMPT,
   };
@@ -740,4 +938,59 @@ export function formatRecoveryCodesText(codes, origin = '') {
     '',
   ];
   return lines.filter((line, idx) => !(idx === 1 && line === '')).join('\n');
+}
+
+export function mergeTimeline(events, messages) {
+  const items = [];
+
+  for (const ev of events || []) {
+    if (!ev) continue;
+    const ts = parseTimestamp(ev.at);
+    const payload = ev.payload && typeof ev.payload === 'object' ? ev.payload : {};
+    const text =
+      payload.text !== undefined
+        ? String(payload.text)
+        : payload.summary !== undefined
+          ? String(payload.summary)
+          : '';
+    items.push({
+      id: String(ev.id || ''),
+      source: 'event',
+      badge: String(ev.type || 'event'),
+      text,
+      deliveryStatus: '',
+      at: ev.at ? String(ev.at) : '',
+      timestamp: Number.isNaN(ts) ? 0 : ts,
+    });
+  }
+
+  for (const msg of messages || []) {
+    if (!msg) continue;
+    let ts = parseTimestamp(msg.created);
+    let atStr = msg.created ? String(msg.created) : '';
+    if (Number.isNaN(ts) && msg.expires) {
+      const expTs = parseTimestamp(msg.expires);
+      if (!Number.isNaN(expTs)) {
+        ts = expTs - 24 * 3600 * 1000;
+        atStr = new Date(ts).toISOString();
+      }
+    }
+    if (Number.isNaN(ts) && msg.lease_until) {
+      ts = parseTimestamp(msg.lease_until);
+      atStr = String(msg.lease_until);
+    }
+    const text = msg.body ? String(msg.body) : msg.choice ? String(msg.choice) : '';
+    items.push({
+      id: String(msg.id || ''),
+      source: 'message',
+      badge: `owner: ${String(msg.kind || 'instruct')}`,
+      text,
+      deliveryStatus: String(msg.status || ''),
+      at: atStr,
+      timestamp: Number.isNaN(ts) ? 0 : ts,
+    });
+  }
+
+  items.sort((a, b) => b.timestamp - a.timestamp);
+  return items;
 }

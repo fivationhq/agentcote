@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Phase P2 opt-in control:** Server `messages` collection + lease/ack/cancel/end routes (`POST /api/cote/{message,message/cancel,session/end,lease,ack}`), CLI `cote mode`, `cote inbox` (Stop-hook next-turn delivery with monitor-mode zero-HTTP guardrail and local ID dedup), `cote listen --rewake`, `cote doctor --smoke`, dashboard clickable question replies, inline Steer/Wrap-up controls, delivery status badges, and `#/p/<id>` **Update & Event History** timeline.
 - **Account & Security page (`#/account`):** Owner self-service password change (signing out other sessions), safe Authenticator App QR migration (`POST /api/cote/account/totp/{init,confirm}`), and one-time recovery code regeneration (`POST /api/cote/account/totp/recovery-codes`), all with `Cache-Control: no-store`.
 - **Harness opt-out & `/reload-plugins` guidance:** Added `cote setup-harness --harness <name> --disable`, `COTE_DISABLED=1` env opt-out, `.cote-disable` per-repo opt-out, and `/reload-plugins` activation tip for already-open Claude Code sessions.
 - **Board session deduplication:** Duplicate active sessions sharing the same `(project, node)` collapse into a single card with a `+N session` badge while keeping distinct nodes separate.

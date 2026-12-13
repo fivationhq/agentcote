@@ -60,9 +60,13 @@ Payloads over 4 KB are truncated and flagged. **Question text and status updates
 4. Revoke machines you no longer use.
 5. Keep `rules.yaml` and any notes that reveal clients or projects out of public repositories.
 
-## When control arrives (P2)
+## Opt-in control (P2)
 
-Control will be **opt-in, per machine, and set locally**: the hub can't switch it on. Approving risky actions remotely will be **off** by default. A signed option (a passkey for each action) and a "trusted" option (which needs an explicit local flag and shows a permanent warning) will be available. Actions that cost money or publish publicly stay behind local or CI approval. See [design.md](../design.md) §10.
+Control is **opt-in, per machine, and set locally** (`cote mode set control`): the hub cannot switch a machine out of `monitor` mode remotely.
+- In `monitor` mode, `cote inbox --from-stop-hook` makes zero HTTP calls and emits nothing to stdout.
+- In `control` mode, `remote_approval` stays `off`: queued replies and instructions can only execute within tools already permitted locally.
+- Delivery uses explicit server leases (`POST /api/cote/lease`) + generation-checked acks (`POST /api/cote/ack`) and local message-ID deduplication (`delivered-messages.json`, mode `0600`). Expired leases transition to `ambiguous` and are never silently redelivered; the owner can inspect or cancel them from the dashboard.
+- SSE (`/api/realtime` on `messages`) is used strictly as a wake-up signal — message payloads are never trusted from SSE. See [design.md](../design.md) §10.
 
 ## Reporting a vulnerability
 

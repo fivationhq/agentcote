@@ -76,7 +76,7 @@ Open your hub's URL in any browser. It's designed for phones first.
 | Account (`#/account`) | View MFA status and remaining recovery codes, change owner password (signing out other sessions), migrate or enable your Authenticator QR code, and regenerate 8 one-time recovery codes |
 | Login (`#/login`) | Sign in with password + Authenticator / recovery code or email OTP (or password-only on loopback with `COTE_LOCAL_NO_MFA=1`) |
 
-From the board you can also click any project (`#/p/<id>`) to edit its title, goal, status, environment (`dev`/`prod`), or archive it. A revoked node is refused immediately on its next call.
+From the board you can also click any project (`#/p/<id>`) or **History** on any session card to edit its title, goal, status, environment (`dev`/`prod`), archive it, send instructions or end active sessions, and inspect the reverse-chronological **Update & Event History** timeline (server-stamped events and owner messages with delivery status). A revoked node is refused immediately on its next call.
 
 ## Moving between machines
 
@@ -97,6 +97,15 @@ cote login --url https://cote-staging.example.com --profile staging
 cote doctor --profile staging
 ```
 
-## What's coming
+## Opt-in control (P2)
 
-Control is planned for P2: answering a session's question and queueing an instruction for its next turn, from the dashboard (and predefined answers from Slack). It will be **off by default**. Each machine has to be switched to control locally; the hub can't switch it on remotely. See the [design](../design.md) for details.
+Every machine enrolls in read-only **monitor** mode by default. To allow a machine to receive dashboard question replies, queued next-turn instructions, and wrap-up requests, opt in locally on that machine:
+
+```bash
+cote mode set control
+```
+
+- **Next-turn delivery:** In Claude Code, the `Stop` hook runs `cote inbox --harness claude-code --from-stop-hook` to lease and inject queued owner messages (in `monitor` mode it exits immediately with zero HTTP calls and empty stdout).
+- **Idle wake (`cote listen`):** Run `cote listen --rewake` to subscribe to wake-only SSE notifications and exit `2` when an owner message arrives.
+- **Safety boundary:** `remote_approval` stays `off` — instructions and answers can only use tools already allowed locally, and expired leases become `ambiguous` rather than silently redelivering.
+- **Verify end-to-end:** Run `cote doctor --smoke` for a self-cleaning round-trip smoke test (including control `lease` verification when in `control` mode). Switch back to read-only anytime with `cote mode set monitor`.

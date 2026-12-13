@@ -38,6 +38,11 @@ Errors are JSON: `{"error": "<code>"}`, sometimes with `detail`.
 | `POST /api/cote/account/totp/init` | owner | Generate a new candidate TOTP secret + SVG QR without replacing the active secret (`Cache-Control: no-store`) |
 | `POST /api/cote/account/totp/confirm` | owner | Verify a 6-digit code for the new secret, replace/enable TOTP, and issue 8 new recovery codes (`Cache-Control: no-store`) |
 | `POST /api/cote/account/totp/recovery-codes` | owner | Regenerate 8 single-use recovery codes, invalidating previous ones (`Cache-Control: no-store`) |
+| `POST /api/cote/message` | owner | Queue an `instruct`, `answer`, or `stop` message for an active session |
+| `POST /api/cote/message/cancel` | owner | Cancel a `queued` or `ambiguous` owner message |
+| `POST /api/cote/session/end` | owner | Mark an active session `ended` and close any open requests |
+| `POST /api/cote/lease` | node | Atomically lease due queued messages for a session (`stop`-first, 60 s `lease_gen`) |
+| `POST /api/cote/ack` | node | Acknowledge leased messages with exact `lease_gen` match |
 
 ### `GET /api/cote/setup/info`
 
@@ -226,6 +231,46 @@ Errors: `400 invalid_json` / `invalid_totp_secret` / `invalid_totp_code`, `403 i
 Verifies `current_password`, replaces the owner's recovery code hashes with 8 fresh single-use codes, and returns `200` (`Cache-Control: no-store`) with `{"ok": true, "recovery_codes": […], "recovery_codes_remaining": 8, "message": "…"}`.
 
 Errors: `400 invalid_json` / `totp_not_enabled`, `403 invalid_current_password`.
+
+### `POST /api/cote/message` (owner)
+
+```json
+{ "session_id": "…", "kind": "answer", "choice": "Held-out", "body": "Held-out", "request_id": "…" }
+```
+
+Queues an owner message (`kind`: `instruct`, `answer`, or `stop`) with a monotonic `seq` and 24-hour expiry. Rejects `ended` sessions (`400 session_ended`). When `kind` is `answer`, closes the matching open `question` request(s) on that session. Returns `200 {"message_id": "…", "seq": 1, "status": "queued"}`.
+
+### `POST /api/cote/message/cancel` (owner)
+
+```json
+{ "message_id": "…" }
+```
+
+Cancels a `queued` or `ambiguous` message (`status: "cancelled"`). Returns `200 {"ok": true, "status": "cancelled"}`.
+
+### `POST /api/cote/session/end` (owner)
+
+```json
+{ "session_id": "…" }
+```
+
+Marks a session `ended` and closes any open `requests` on that session. Returns `200 {"ok": true}`.
+
+### `POST /api/cote/lease` (node)
+
+```json
+{ "harness_session_id": "abc123", "project_key": "github.com/acme/demo-api", "limit": 5 }
+```
+
+Resolves the active session owned by the calling node, marks expired `queued` messages as `expired` and expired `leased` messages as `ambiguous` (never silently redelivered), and leases up to `limit` (1–10) due messages with `stop` prioritized first. Returns `200 {"session_id": "…", "lease_gen": "…", "messages": […]}`.
+
+### `POST /api/cote/ack` (node)
+
+```json
+{ "message_ids": ["…"], "lease_gen": "…" }
+```
+
+Atomically marks the leased messages `acked` after verifying node ownership and exact `lease_gen` match (`409 lease_generation_mismatch` on stale generation, `403` on wrong node). Returns `200 {"acked": 1}`.
 
 ## Not part of the public API
 

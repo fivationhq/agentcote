@@ -58,8 +58,9 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 ## Features
 
 **Now (P0, monitor-only)**
-- Live board grouped by workspace, showing state, goal, latest status and open questions
-- One-command machine setup: `cote init` (enrollment code approved on your phone)
+- Live board grouped by workspace, showing state, goal, latest status, open questions, and per-project **Update & Event History** timelines (`#/p/<id>`)
+- **Opt-in P2 control (off by default):** machines enroll in read-only `monitor` mode; run `cote mode set control` locally to enable answering questions, queueing next-turn instructions, and wrap-up requests from the dashboard (`remote_approval` remains `off`)
+- One-command machine setup (`cote init`) and live self-cleaning diagnostics (`cote doctor --smoke`)
 - One-command project registration: `cote add --title … --goal … --status …`, or `cote scan` to find and register repos in bulk
 - Periodic status reminders inside Claude Code sessions (the skill asks Codex and Antigravity to report on their own); each status is five lines at most
 - Staleness detection, server-side, unaffected by clock skew between machines
@@ -73,7 +74,7 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 | Phase | Adds |
 |---|---|
 | P1 | Slack notifications; release guard for costly or public actions |
-| P2 | Opt-in control: send instructions to a session at its next turn, answer questions remotely |
+| P2 | Opt-in control: **shipped** (`cote mode set control`, `cote inbox`, `cote listen`, Stop-hook next-turn delivery, dashboard replies & instruction queue) |
 | P3 | More harnesses (OpenCode, local-model setups); local Mac hosting with a zero-trust tunnel |
 | P4 | Web push and WhatsApp; per-action passkey approval; shared knowledge review |
 | P5 | Public release hardening, signed binaries, Homebrew core |
