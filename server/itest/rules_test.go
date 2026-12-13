@@ -28,6 +28,7 @@ type seededFixture struct {
 	reqA2ID      string
 	enrollID     string
 	setupTokID   string
+	totpSecID    string
 }
 
 func mustCreate(t *testing.T, c *Client, col string, body map[string]any) string {
@@ -353,6 +354,12 @@ func TestSecRuleMatrix(t *testing.T) {
 		"name":            "Matrix Owner",
 		"verified":        true,
 	})
+	f.totpSecID = mustCreate(t, hub.Super, "totp_secrets", map[string]any{
+		"user":            ownerID,
+		"secret":          "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+		"last_used_step":  0,
+		"recovery_hashes": []string{"hash-matrix-1"},
+	})
 
 	t.Run("owner-no-mfa/cannot-get-token", func(t *testing.T) {
 		status, body := hub.Anon.Do(http.MethodPost, "/api/collections/users/auth-with-password", map[string]any{
@@ -419,6 +426,7 @@ func TestSecRuleMatrix(t *testing.T) {
 		"requests",
 		"enrollments",
 		"setup_tokens",
+		"totp_secrets",
 	}
 
 	// Target record IDs to test view/update/delete against (scoped to A1 where applicable).
@@ -457,6 +465,8 @@ func TestSecRuleMatrix(t *testing.T) {
 			return f.enrollID
 		case "setup_tokens":
 			return f.setupTokID
+		case "totp_secrets":
+			return f.totpSecID
 		default:
 			return ""
 		}
@@ -464,7 +474,7 @@ func TestSecRuleMatrix(t *testing.T) {
 
 	// Expected allow/deny matrix for (actor, collection, op) against the target above.
 	expectAllowed := func(actor, col, op string) bool {
-		if col == "enrollments" || col == "setup_tokens" {
+		if col == "enrollments" || col == "setup_tokens" || col == "totp_secrets" {
 			return false // superuser & hooks only
 		}
 		switch actor {
@@ -573,6 +583,13 @@ func TestSecRuleMatrix(t *testing.T) {
 				"token_hash": fmt.Sprintf("th-%d", createSeq),
 				"used":       false,
 			}
+		case "totp_secrets":
+			return map[string]any{
+				"user":            ownerID,
+				"secret":          "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+				"last_used_step":  0,
+				"recovery_hashes": []string{"hash1"},
+			}
 		default:
 			return nil
 		}
@@ -598,6 +615,8 @@ func TestSecRuleMatrix(t *testing.T) {
 			return map[string]any{"status": "approved"}
 		case "setup_tokens":
 			return map[string]any{"used": true}
+		case "totp_secrets":
+			return map[string]any{"last_used_step": 99}
 		default:
 			return map[string]any{}
 		}
@@ -614,7 +633,7 @@ func TestSecRuleMatrix(t *testing.T) {
 						t.Fatalf("expected 200 list, got %d (body=%v)", status, body)
 					}
 				} else {
-					if col == "enrollments" || col == "setup_tokens" {
+					if col == "enrollments" || col == "setup_tokens" || col == "totp_secrets" {
 						if status != http.StatusForbidden {
 							t.Fatalf("expected 403 on null-rule collection %s, got %d", col, status)
 						}

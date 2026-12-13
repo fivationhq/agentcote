@@ -6,7 +6,7 @@ WORKDIR /src/server
 COPY server/go.mod server/go.sum ./
 RUN go mod download
 
-COPY server/main.go ./
+COPY server/*.go ./
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -o /pb/pocketbase . \
     && mkdir -p /pb/pb_data
 
