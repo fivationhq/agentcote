@@ -418,3 +418,133 @@ func TestRevokedNodeRejected(t *testing.T) {
 		t.Fatalf("expected 400/403 on re-auth with old password after revoke, got %d %v", reAuthStatus, reAuthBody)
 	}
 }
+
+func TestEnrollApproveCreatesRequestedWorkspaces(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+
+	personalID := mustCreate(t, hub.Super, "workspaces", map[string]any{
+		"name":                "Personal",
+		"color":               "#16a34a",
+		"status_interval_min": 30,
+	})
+	existingNode, _ := hub.NewNode(t, personalID)
+
+	// 1. Start enrollment 1
+	sStatus, sBody := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/start", map[string]any{
+		"machine": "demo-workstation",
+		"harness": "claude-code",
+	})
+	if sStatus != http.StatusOK {
+		t.Fatalf("enroll/start failed: %d %v", sStatus, sBody)
+	}
+	enrollID, _ := sBody["enroll_id"].(string)
+	code, _ := sBody["code"].(string)
+	pollSecret, _ := sBody["poll_secret"].(string)
+
+	// Anon (401) and node (403) cannot use create_workspaces
+	anonSt, _ := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/approve", map[string]any{
+		"code":              code,
+		"create_workspaces": []string{"Acme"},
+	})
+	if anonSt != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for anon approve with create_workspaces, got %d", anonSt)
+	}
+	nodeSt, _ := existingNode.Do(http.MethodPost, "/api/cote/enroll/approve", map[string]any{
+		"code":              code,
+		"create_workspaces": []string{"Acme"},
+	})
+	if nodeSt != http.StatusForbidden {
+		t.Fatalf("expected 403 for node approve with create_workspaces, got %d", nodeSt)
+	}
+
+	// 2. Owner approves with workspace_ids=[personalID] + create_workspaces=["Acme", "Globex", "Personal", ""]
+	aStatus, aBody := owner.Do(http.MethodPost, "/api/cote/enroll/approve", map[string]any{
+		"code":              code,
+		"workspace_ids":     []string{personalID},
+		"create_workspaces": []string{"Acme", "Globex", "Personal", ""},
+	})
+	if aStatus != http.StatusOK {
+		t.Fatalf("enroll/approve failed: %d %v", aStatus, aBody)
+	}
+
+	// Verify exactly 3 workspaces exist (Personal reused, Acme & Globex created)
+	_, wsList := hub.Super.Do(http.MethodGet, "/api/collections/workspaces/records", nil)
+	wsItems, _ := wsList["items"].([]any)
+	if len(wsItems) != 3 {
+		t.Fatalf("expected 3 total workspaces (Personal, Acme, Globex), got %d (%v)", len(wsItems), wsList)
+	}
+
+	// 3. Poll returns 3 credentials (Personal, Acme, Globex), each authenticating into its own workspace
+	pStatus, pBody := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/poll", map[string]any{
+		"enroll_id":   enrollID,
+		"poll_secret": pollSecret,
+	})
+	if pStatus != http.StatusOK || pBody["status"] != "approved" {
+		t.Fatalf("expected 200 approved on poll, got %d %v", pStatus, pBody)
+	}
+	rawCreds, _ := pBody["credentials"].([]any)
+	if len(rawCreds) != 3 {
+		t.Fatalf("expected 3 credentials, got %d (%v)", len(rawCreds), pBody)
+	}
+
+	seenWS := map[string]bool{}
+	for _, rc := range rawCreds {
+		cred, _ := rc.(map[string]any)
+		wsID, _ := cred["workspace_id"].(string)
+		wsName, _ := cred["workspace_name"].(string)
+		identity, _ := cred["identity"].(string)
+		password, _ := cred["password"].(string)
+		seenWS[wsName] = true
+
+		authSt, authBody := hub.Anon.Do(http.MethodPost, "/api/collections/nodes/auth-with-password", map[string]any{
+			"identity": identity,
+			"password": password,
+		})
+		if authSt != http.StatusOK {
+			t.Fatalf("node auth failed for %s: %d %v", wsName, authSt, authBody)
+		}
+		nc := newClient(hub.URL, authBody["token"].(string))
+		meSt, meBody := nc.Do(http.MethodGet, "/api/cote/me", nil)
+		if meSt != http.StatusOK || meBody["workspace"] != wsID {
+			t.Fatalf("/api/cote/me mismatch for %s: %d %v", wsName, meSt, meBody)
+		}
+	}
+	if !seenWS["Personal"] || !seenWS["Acme"] || !seenWS["Globex"] {
+		t.Fatalf("expected Personal, Acme, Globex credentials, got %v", seenWS)
+	}
+
+	// 4. Approving with ONLY create_workspaces (empty workspace_ids) works cleanly
+	_, sBody2 := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/start", map[string]any{
+		"machine": "demo-laptop-2",
+		"harness": "antigravity",
+	})
+	enrollID2, _ := sBody2["enroll_id"].(string)
+	code2, _ := sBody2["code"].(string)
+	pollSecret2, _ := sBody2["poll_secret"].(string)
+
+	a2St, a2Body := owner.Do(http.MethodPost, "/api/cote/enroll/approve", map[string]any{
+		"code":              code2,
+		"workspace_ids":     []string{},
+		"create_workspaces": []string{"Initech"},
+	})
+	if a2St != http.StatusOK {
+		t.Fatalf("approve with only create_workspaces failed: %d %v", a2St, a2Body)
+	}
+
+	p2St, p2Body := hub.Anon.Do(http.MethodPost, "/api/cote/enroll/poll", map[string]any{
+		"enroll_id":   enrollID2,
+		"poll_secret": pollSecret2,
+	})
+	if p2St != http.StatusOK || p2Body["status"] != "approved" {
+		t.Fatalf("poll 2 expected 200 approved, got %d %v", p2St, p2Body)
+	}
+	rawCreds2, _ := p2Body["credentials"].([]any)
+	if len(rawCreds2) != 1 {
+		t.Fatalf("expected 1 credential for Initech, got %d (%v)", len(rawCreds2), p2Body)
+	}
+	c0, _ := rawCreds2[0].(map[string]any)
+	if c0["workspace_name"] != "Initech" {
+		t.Fatalf("expected workspace_name=Initech, got %v", c0["workspace_name"])
+	}
+}

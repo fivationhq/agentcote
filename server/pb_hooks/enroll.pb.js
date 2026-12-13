@@ -58,6 +58,7 @@ routerAdd("POST", "/api/cote/enroll/approve", (e) => {
   const body = e.requestInfo().body || {};
   const normalizedCode = String(body.code || "").replace(/[\s-]+/g, "").toUpperCase();
   const rawWsIDs = Array.isArray(body.workspace_ids) ? body.workspace_ids : [];
+  const rawCreateNames = Array.isArray(body.create_workspaces) ? body.create_workspaces : [];
 
   const wsIDs = [];
   const seen = {};
@@ -69,10 +70,24 @@ routerAdd("POST", "/api/cote/enroll/approve", (e) => {
     }
   }
 
+  const createNames = [];
+  const seenCreateLower = {};
+  for (let i = 0; i < rawCreateNames.length && createNames.length < 20; i++) {
+    const name = String(rawCreateNames[i] || "").trim().slice(0, 100);
+    if (!name) {
+      continue;
+    }
+    const lower = name.toLowerCase();
+    if (!seenCreateLower[lower]) {
+      seenCreateLower[lower] = true;
+      createNames.push(name);
+    }
+  }
+
   if (!normalizedCode) {
     return e.json(400, { error: "code_required" });
   }
-  if (wsIDs.length === 0) {
+  if (wsIDs.length === 0 && createNames.length === 0) {
     return e.json(400, { error: "workspace_ids_required" });
   }
 
@@ -135,8 +150,9 @@ routerAdd("POST", "/api/cote/enroll/approve", (e) => {
       return;
     }
 
-    // Validate all requested workspaces exist.
+    // Validate all requested existing workspaces and atomically create any requested new ones.
     const workspaces = [];
+    const seenWsIDs = {};
     for (let i = 0; i < wsIDs.length; i++) {
       let ws;
       try {
@@ -146,7 +162,46 @@ routerAdd("POST", "/api/cote/enroll/approve", (e) => {
         resp = { error: "invalid_workspace", workspace_id: wsIDs[i] };
         return;
       }
-      workspaces.push(ws);
+      if (!seenWsIDs[ws.id]) {
+        seenWsIDs[ws.id] = true;
+        workspaces.push(ws);
+      }
+    }
+
+    if (createNames.length > 0) {
+      const palette = ["#2563eb", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#db2777"];
+      const existingAll = txApp.findRecordsByFilter("workspaces", "id != ''", "", 500, 0) || [];
+      const byLower = {};
+      for (let i = 0; i < existingAll.length; i++) {
+        byLower[existingAll[i].getString("name").toLowerCase()] = existingAll[i];
+      }
+      const wsCol = txApp.findCollectionByNameOrId("workspaces");
+      let colorOffset = existingAll.length;
+
+      for (let i = 0; i < createNames.length; i++) {
+        const wsName = createNames[i];
+        const lower = wsName.toLowerCase();
+        let ws = byLower[lower];
+        if (!ws) {
+          ws = new Record(wsCol);
+          ws.set("name", wsName);
+          ws.set("color", palette[colorOffset % palette.length]);
+          ws.set("status_interval_min", 30);
+          txApp.save(ws);
+          byLower[lower] = ws;
+          colorOffset++;
+        }
+        if (!seenWsIDs[ws.id]) {
+          seenWsIDs[ws.id] = true;
+          workspaces.push(ws);
+        }
+      }
+    }
+
+    if (workspaces.length === 0) {
+      status = 400;
+      resp = { error: "workspace_ids_required" };
+      return;
     }
 
     const nodesCol = txApp.findCollectionByNameOrId("nodes");
