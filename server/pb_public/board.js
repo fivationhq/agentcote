@@ -236,11 +236,11 @@ export function renderCard(doc, s) {
 
 const KNOWN_HARNESSES = ['antigravity', 'claude-code', 'codex', 'opencode'];
 const INSTALL_UNIX =
-  'curl -fsSL https://github.com/example-org/agent-hub/releases/latest/download/install.sh | sh';
+  'brew install example-org/tap/cote  # or: curl -fsSL https://github.com/example-org/agentcote/releases/latest/download/install.sh | sh';
 const INSTALL_WINDOWS =
-  'irm https://github.com/example-org/agent-hub/releases/latest/download/install.ps1 | iex';
+  'irm https://github.com/example-org/agentcote/releases/latest/download/install.ps1 | iex';
 const AGENT_PROMPT =
-  'Set up Agent Hub and register this project using the project-ops skill';
+  'Set up AgentCote and register this project using the project-ops skill';
 
 export function enrollCommands(origin, harness = 'claude-code', os = 'unix') {
   const cleanOrigin = String(origin || 'http://127.0.0.1:8090').replace(/\/+$/, '');
@@ -250,11 +250,11 @@ export function enrollCommands(origin, harness = 'claude-code', os = 'unix') {
     harness: h,
     os: targetOS,
     install: targetOS === 'windows' ? INSTALL_WINDOWS : INSTALL_UNIX,
-    init: `hub init --hub ${cleanOrigin} --harness ${h}`,
-    login: `hub login --hub ${cleanOrigin}`,
-    rules: 'hub rules init --workspace ask',
-    enroll: `hub enroll --harness ${h}`,
-    add: `hub add --harness ${h} --title "My Project" --goal "Project goal" --status "Initial setup"`,
+    init: `cote init --url ${cleanOrigin} --harness ${h}`,
+    login: `cote login --url ${cleanOrigin}`,
+    rules: 'cote rules init --workspace ask',
+    enroll: `cote enroll --harness ${h}`,
+    add: `cote add --harness ${h} --title "Demo App" --goal "Project goal" --status "Initial setup"`,
     prompt: AGENT_PROMPT,
     agentPrompt: AGENT_PROMPT,
   };

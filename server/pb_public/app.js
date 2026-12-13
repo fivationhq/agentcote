@@ -11,7 +11,7 @@ import {
 } from './board.js';
 
 const pb = new PocketBase(window.location.origin);
-const FOCUS_KEY = 'hub.focus';
+const FOCUS_KEY = 'cote.focus';
 const OS_TABS = [
   { id: 'unix', label: 'macOS / Linux' },
   { id: 'windows', label: 'Windows' },
@@ -213,7 +213,7 @@ function renderSetup(token) {
       smtpBtn.disabled = true;
       showAlert(msgBox, 'info', 'Sending SMTP check email…');
       try {
-        const res = await fetch('/api/hub/setup/smtp-check', {
+        const res = await fetch('/api/cote/setup/smtp-check', {
           method: 'GET',
           headers: { 'X-Setup-Token': token },
         });
@@ -250,7 +250,7 @@ function renderSetup(token) {
             .split(',')
             .map((s) => s.trim())
             .filter(Boolean);
-          const res = await fetch('/api/hub/setup', {
+          const res = await fetch('/api/cote/setup', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -307,7 +307,7 @@ function renderSetup(token) {
   );
 
   const panel = el('section', { className: 'panel' }, [
-    el('h1', { className: 'page-title', text: 'Agent Hub Setup' }),
+    el('h1', { className: 'page-title', text: 'AgentCote Setup' }),
     el('p', { className: 'page-subtitle', text: 'Verify SMTP and create the owner account.' }),
     msgBox,
     form,
@@ -472,7 +472,7 @@ function renderLogin() {
   showPasswordStep();
 
   const panel = el('section', { className: 'panel' }, [
-    el('h1', { className: 'page-title', text: 'Sign in to Agent Hub' }),
+    el('h1', { className: 'page-title', text: 'Sign in to AgentCote' }),
     el('p', { className: 'page-subtitle', text: 'Owner password and email OTP required.' }),
     msgBox,
     formHost,
@@ -626,7 +626,7 @@ function renderBoard() {
           expand: 'workspace',
           sort: 'title',
         }),
-        pb.send('/api/hub/status', { method: 'GET' }).catch(() => null),
+        pb.send('/api/cote/status', { method: 'GET' }).catch(() => null),
       ]);
       if (disposed) return;
 
@@ -789,7 +789,7 @@ function renderEnroll(prefillCode = '') {
     el('h1', { className: 'page-title', text: 'Machine enrollment guide' }),
     el('p', {
       className: 'page-subtitle',
-      text: 'Pick your OS and coding harness, run `hub init`, and approve the code below.',
+      text: 'Pick your OS and coding harness, run `cote init`, and approve the code below.',
     }),
     osTabsEl,
     guideTabsEl,
@@ -908,7 +908,7 @@ function renderEnroll(prefillCode = '') {
         submitBtn.disabled = true;
         showAlert(msgBox, 'info', 'Approving enrollment…');
         try {
-          const data = await pb.send('/api/hub/enroll/approve', {
+          const data = await pb.send('/api/cote/enroll/approve', {
             method: 'POST',
             body: { code, workspace_ids: workspaceIds },
           });
@@ -944,7 +944,7 @@ function renderEnroll(prefillCode = '') {
     el('h2', { className: 'page-title', text: 'Approve enrollment code' }),
     el('p', {
       className: 'page-subtitle',
-      text: 'Enter the code from `hub enroll` and pick which workspaces this machine may report to.',
+      text: 'Enter the code from `cote enroll` and pick which workspaces this machine may report to.',
     }),
     msgBox,
     form,
@@ -971,7 +971,7 @@ function renderDoctor() {
   async function loadStatus() {
     refreshBtn.disabled = true;
     try {
-      const status = await pb.send('/api/hub/status', { method: 'GET' });
+      const status = await pb.send('/api/cote/status', { method: 'GET' });
       showAlert(msgBox, '', '');
 
       const remaining = countRemainingRequired(status.checks);
@@ -1022,7 +1022,7 @@ function renderDoctor() {
         window.location.hash = '#/login';
         return;
       }
-      showAlert(msgBox, 'error', `Failed to load hub status: ${errorMessage(err)}`);
+      showAlert(msgBox, 'error', `Failed to load AgentCote status: ${errorMessage(err)}`);
     } finally {
       refreshBtn.disabled = false;
     }
@@ -1031,10 +1031,10 @@ function renderDoctor() {
   const panel = el('section', { className: 'panel panel--wide' }, [
     el('div', { className: 'page-header' }, [
       el('div', {}, [
-        el('h1', { className: 'page-title', text: 'Hub Status & Setup Doctor' }),
+        el('h1', { className: 'page-title', text: 'AgentCote Status & Setup Doctor' }),
         el('p', {
           className: 'page-subtitle',
-          text: 'Verify hub readiness, enrolled machines, and active projects.',
+          text: 'Verify AgentCote readiness, enrolled machines, and active projects.',
         }),
       ]),
       el('div', { className: 'actions' }, [badgeHost, refreshBtn]),
@@ -1047,7 +1047,7 @@ function renderDoctor() {
         className: 'guide-step__title',
         text: 'Run local CLI diagnostics on your workstation',
       }),
-      createCommandBlock('hub doctor'),
+      createCommandBlock('cote doctor'),
     ]),
   ]);
 
@@ -1239,7 +1239,7 @@ function renderNodes() {
             onClick: async () => {
               revokeBtn.disabled = true;
               try {
-                await pb.send('/api/hub/node/revoke', {
+                await pb.send('/api/cote/node/revoke', {
                   method: 'POST',
                   body: { node_id: n.id },
                 });

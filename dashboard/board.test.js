@@ -188,26 +188,30 @@ test('renders text not html', () => {
   assert.ok(text.includes('<iframe src=x></iframe>'));
 });
 
-test('enrollCommands returns OS-specific install, hub init, add, and prompt per harness', () => {
+test('enrollCommands returns OS-specific install, cote init, add, and prompt per harness', () => {
   const harnesses = ['antigravity', 'claude-code', 'codex', 'opencode'];
   for (const h of harnesses) {
-    const unixCmds = enrollCommands('https://hub.example.com/', h);
+    const unixCmds = enrollCommands('https://cote.example.com/', h);
     assert.equal(unixCmds.harness, h);
     assert.equal(unixCmds.os, 'unix');
-    assert.ok(unixCmds.install.includes('install.sh'));
-    assert.equal(unixCmds.init, `hub init --hub https://hub.example.com --harness ${h}`);
-    assert.ok(unixCmds.add.startsWith(`hub add --harness ${h} `));
+    assert.ok(unixCmds.install.includes('brew install example-org/tap/cote'));
+    assert.ok(unixCmds.install.includes('agentcote/releases/latest/download/install.sh'));
+    assert.equal(unixCmds.init, `cote init --url https://cote.example.com --harness ${h}`);
+    assert.equal(
+      unixCmds.add,
+      `cote add --harness ${h} --title "Demo App" --goal "Project goal" --status "Initial setup"`
+    );
     assert.equal(
       unixCmds.prompt,
-      'Set up Agent Hub and register this project using the project-ops skill'
+      'Set up AgentCote and register this project using the project-ops skill'
     );
 
-    const winCmds = enrollCommands('https://hub.example.com/', h, 'windows');
+    const winCmds = enrollCommands('https://cote.example.com/', h, 'windows');
     assert.equal(winCmds.harness, h);
     assert.equal(winCmds.os, 'windows');
-    assert.ok(winCmds.install.includes('install.ps1'));
-    assert.equal(winCmds.init, `hub init --hub https://hub.example.com --harness ${h}`);
-    assert.ok(winCmds.add.startsWith(`hub add --harness ${h} `));
+    assert.ok(winCmds.install.includes('agentcote/releases/latest/download/install.ps1'));
+    assert.equal(winCmds.init, `cote init --url https://cote.example.com --harness ${h}`);
+    assert.equal(winCmds.add, unixCmds.add);
     assert.equal(winCmds.prompt, unixCmds.prompt);
   }
 });
