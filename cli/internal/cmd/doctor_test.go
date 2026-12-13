@@ -104,6 +104,7 @@ func TestDoctorReportsMissingAndReady(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(config.ConfigDir(), "rules.yaml"), []byte("- match: \"*\"\n  workspace: Personal\n"), 0600); err != nil {
 		t.Fatalf("write rules: %v", err)
 	}
+	t.Setenv("COTE_ANTIGRAVITY_HOOKS_FILE", filepath.Join(t.TempDir(), "hooks.json"))
 	if err := harness.Install("antigravity"); err != nil {
 		t.Fatalf("harness.Install: %v", err)
 	}

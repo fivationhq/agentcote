@@ -333,3 +333,44 @@ func TestDoctorSmokeRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestListenStopHookMonitorAndRewake(t *testing.T) {
+	var httpCalls int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&httpCalls, 1)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/collections/nodes/auth-with-password":
+			_, _ = w.Write([]byte(`{"token":"tok-listen","record":{"id":"node-acme"}}`))
+		case "/api/cote/lease":
+			_, _ = w.Write([]byte(`{"session_id":"s1","lease_gen":"lg1","messages":[{"id":"m-listen-1","kind":"instruct","body":"Wake up idle session","seq":1}]}`))
+		case "/api/cote/ack":
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	// 1. Monitor mode: --from-stop-hook exits 0 immediately with 0 HTTP calls
+	projDir := setupControlEnv(t, srv.URL, config.ModeMonitor)
+	origWD, _ := os.Getwd()
+	_ = os.Chdir(projDir)
+	defer func() { _ = os.Chdir(origWD) }()
+
+	var out, errBuf bytes.Buffer
+	code := RunListen([]string{"--harness", "claude-code", "--rewake", "--from-stop-hook"}, strings.NewReader(`{"session_id":"s1"}`), &out, &errBuf)
+	if code != 0 || out.Len() != 0 || errBuf.Len() != 0 || atomic.LoadInt32(&httpCalls) != 0 {
+		t.Fatalf("monitor-mode listen must exit 0 silently with 0 HTTP calls: code=%d out=%q err=%q calls=%d", code, out.String(), errBuf.String(), httpCalls)
+	}
+
+	// 2. Control mode: --rewake --from-stop-hook reads session_id from stdin, delivers to stderr, and exits 2
+	projDir2 := setupControlEnv(t, srv.URL, config.ModeControl)
+	_ = os.Chdir(projDir2)
+	out.Reset()
+	errBuf.Reset()
+	code = RunListen([]string{"--harness", "claude-code", "--rewake", "--from-stop-hook"}, strings.NewReader(`{"session_id":"s1"}`), &out, &errBuf)
+	if code != 2 || !strings.Contains(errBuf.String(), "Wake up idle session") {
+		t.Fatalf("control-mode listen --rewake expected exit 2 with stderr message, got code=%d out=%q err=%q", code, out.String(), errBuf.String())
+	}
+}

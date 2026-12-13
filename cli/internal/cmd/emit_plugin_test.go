@@ -78,6 +78,7 @@ func TestEmitDisabledByEnvAndDotfile(t *testing.T) {
 func TestSetupHarnessDisable(t *testing.T) {
 	skillsDir := filepath.Join(t.TempDir(), "skills")
 	t.Setenv("COTE_SKILLS_DIR", skillsDir)
+	t.Setenv("COTE_ANTIGRAVITY_HOOKS_FILE", filepath.Join(t.TempDir(), "hooks.json"))
 
 	var out, errBuf bytes.Buffer
 	if code := RunSetupHarness([]string{"--harness", "antigravity"}, &out, &errBuf); code != 0 {

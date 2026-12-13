@@ -126,7 +126,7 @@ func dispatch(sub string, subArgs []string, stdin io.Reader, stdout, stderr io.W
 	case "update":
 		return cmd.RunUpdate(subArgs, Version, stdout, stderr)
 	case "listen":
-		return cmd.RunListen(subArgs, stdout, stderr)
+		return cmd.RunListen(subArgs, stdin, stdout, stderr)
 	case "emit":
 		return cmd.RunEmit(subArgs, stdin, stdout)
 	case "reset":

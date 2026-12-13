@@ -10,6 +10,7 @@ import (
 func TestHarnessInstallAntigravityAndCodex(t *testing.T) {
 	skillsDir := filepath.Join(t.TempDir(), "skills")
 	t.Setenv("COTE_SKILLS_DIR", skillsDir)
+	t.Setenv("COTE_ANTIGRAVITY_HOOKS_FILE", filepath.Join(t.TempDir(), "hooks.json"))
 
 	if IsInstalled("antigravity") {
 		t.Fatal("expected antigravity skill not installed initially")

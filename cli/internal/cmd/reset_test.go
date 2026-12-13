@@ -24,6 +24,7 @@ func setupResetFixture(t *testing.T) (cfgDir, stateDir, skillsDir, pluginDir str
 	t.Setenv("COTE_SECRETS_BACKEND", "file")
 	t.Setenv("COTE_SKILLS_DIR", skillsDir)
 	t.Setenv("COTE_CLAUDE_PLUGIN_DIR", pluginDir)
+	t.Setenv("COTE_ANTIGRAVITY_HOOKS_FILE", filepath.Join(root, "hooks.json"))
 
 	cfgDir = config.ConfigDir()
 	stateDir = config.StateDir()

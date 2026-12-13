@@ -23,6 +23,12 @@
             "type": "command",
             "command": "cote inbox --harness claude-code --from-stop-hook",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "cote listen --harness claude-code --rewake --from-stop-hook",
+            "asyncRewake": true,
+            "timeout": 86400
           }
         ]
       }
