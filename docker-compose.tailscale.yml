@@ -1,0 +1,33 @@
+# Private Tailnet overlay: runs Agent Hub behind a Tailscale sidecar with zero public ports.
+# Usage:
+#   TS_AUTHKEY="tskey-auth-..." docker compose -f docker-compose.yml -f docker-compose.tailscale.yml up -d
+#
+# Configure SMTP_* in docker-compose.yml (or an .env file) and set APP_URL to your MagicDNS URL
+# (e.g. https://agent-hub.tailnet-name.ts.net) so owner MFA (password + email OTP) is enforced.
+
+services:
+  tailscale:
+    image: tailscale/tailscale:latest
+    hostname: agent-hub
+    environment:
+      TS_AUTHKEY: "${TS_AUTHKEY:?Set TS_AUTHKEY to a Tailscale auth key}"
+      TS_STATE_DIR: "/var/lib/tailscale"
+      TS_USERSPACE: "false"
+    volumes:
+      - ts_state:/var/lib/tailscale
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    restart: unless-stopped
+
+  agent-hub:
+    network_mode: "service:tailscale"
+    depends_on:
+      - tailscale
+    ports: !reset []
+    environment:
+      APP_URL: "${APP_URL:-https://agent-hub.example.ts.net}"
+      HUB_LOCAL_NO_MFA: ""
+
+volumes:
+  ts_state:

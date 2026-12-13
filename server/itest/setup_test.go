@@ -256,3 +256,64 @@ func TestLocalNoMFARejectedForPublicURL(t *testing.T) {
 		}
 	})
 }
+
+func TestSetupCreatesStarterWorkspaces(t *testing.T) {
+	hub := startHubWithEnv(t, map[string]string{
+		"HUB_LOCAL_NO_MFA": "1",
+		"SMTP_HOST":        "",
+		"SMTP_PORT":        "",
+		"SMTP_USER":        "",
+		"SMTP_PASS":        "",
+		"SMTP_FROM":        "",
+	})
+
+	token := extractSetupToken(t, hub)
+
+	status, body := hub.Anon.Do(http.MethodPost, "/api/hub/setup", map[string]any{
+		"token":      token,
+		"email":      "owner@example.com",
+		"password":   "StrongPassword123!",
+		"name":       "Demo Owner",
+		"workspaces": []string{"Personal", "Acme", "Personal", ""},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("expected 200 from /api/hub/setup, got %d (body=%v)", status, body)
+	}
+	if body["workspaces_created"] != float64(2) {
+		t.Fatalf("expected workspaces_created=2, got %v (body=%v)", body["workspaces_created"], body)
+	}
+
+	// Authenticate as owner and list workspaces
+	authStatus, authBody := hub.Anon.Do(http.MethodPost, "/api/collections/users/auth-with-password", map[string]any{
+		"identity": "owner@example.com",
+		"password": "StrongPassword123!",
+	})
+	if authStatus != http.StatusOK {
+		t.Fatalf("owner auth failed: %d %v", authStatus, authBody)
+	}
+	owner := newClient(hub.URL, authBody["token"].(string))
+
+	wsStatus, wsBody := owner.Do(http.MethodGet, "/api/collections/workspaces/records", nil)
+	if wsStatus != http.StatusOK {
+		t.Fatalf("list workspaces failed: %d %v", wsStatus, wsBody)
+	}
+	items, _ := wsBody["items"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("expected 2 workspaces, got %d (%v)", len(items), wsBody)
+	}
+	seen := map[string]bool{}
+	for _, raw := range items {
+		m, _ := raw.(map[string]any)
+		name, _ := m["name"].(string)
+		seen[name] = true
+		if m["status_interval_min"] != float64(30) {
+			t.Fatalf("expected status_interval_min=30 for %s, got %v", name, m["status_interval_min"])
+		}
+		if color, _ := m["color"].(string); !strings.HasPrefix(color, "#") || len(color) != 7 {
+			t.Fatalf("expected hex color for %s, got %q", name, color)
+		}
+	}
+	if !seen["Personal"] || !seen["Acme"] {
+		t.Fatalf("expected Personal and Acme workspaces, got %v", seen)
+	}
+}

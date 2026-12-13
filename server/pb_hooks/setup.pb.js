@@ -161,11 +161,37 @@ routerAdd("POST", "/api/hub/setup", (e) => {
     tokRec.set("used", true);
     txApp.save(tokRec);
 
+    let workspacesCreated = 0;
+    if (Array.isArray(body.workspaces)) {
+      const palette = ["#2563eb", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#db2777"];
+      const wsCol = txApp.findCollectionByNameOrId("workspaces");
+      const seenNames = {};
+      for (let i = 0; i < body.workspaces.length && workspacesCreated < 20; i++) {
+        const wsName = String(body.workspaces[i] || "").trim().slice(0, 100);
+        if (!wsName) {
+          continue;
+        }
+        const key = wsName.toLowerCase();
+        if (seenNames[key]) {
+          continue;
+        }
+        seenNames[key] = true;
+
+        const ws = new Record(wsCol);
+        ws.set("name", wsName);
+        ws.set("color", palette[workspacesCreated % palette.length]);
+        ws.set("status_interval_min", 30);
+        txApp.save(ws);
+        workspacesCreated++;
+      }
+    }
+
     status = 200;
     resp = {
       ok: true,
       user_id: user.id,
       mfa_required: !localNoMFA,
+      workspaces_created: workspacesCreated,
       message: localNoMFA
         ? "Owner created (localhost password-only mode). Sign in with your email and password."
         : "Owner created. MFA (password + email OTP) is required at first login.",
