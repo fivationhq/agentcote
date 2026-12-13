@@ -39,6 +39,7 @@ func printRootHelp(w io.Writer) {
 	fmt.Fprintln(w, "  scan           Discover local git repos and optionally register them")
 	fmt.Fprintln(w, "  status         Emit a short status update for the current session")
 	fmt.Fprintln(w, "  emit           Emit a session event (monitor-only, always exits 0)")
+	fmt.Fprintln(w, "  reset          Remove local CLI config, credentials, state, and optional skills")
 	fmt.Fprintln(w, "  help           Show help for cote or a specific subcommand")
 	fmt.Fprintln(w, "  version        Print version")
 	fmt.Fprintln(w, "")
@@ -111,6 +112,8 @@ func dispatch(sub string, subArgs []string, stdin io.Reader, stdout, stderr io.W
 		return cmd.RunStatus(subArgs, stdout, stderr)
 	case "emit":
 		return cmd.RunEmit(subArgs, stdin, stdout)
+	case "reset":
+		return cmd.RunReset(subArgs, stdin, stdout, stderr)
 	case "version":
 		fmt.Fprintln(stdout, Version)
 		return 0

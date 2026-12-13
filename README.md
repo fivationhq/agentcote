@@ -163,6 +163,7 @@ That's it. Sessions in that project now appear on the board, and Claude Code ses
 | `cote scan [--register] [dir]` | Find git repos under a folder, show their workspace, optionally register them |
 | `cote rules add --match "github.com/acme/*" --workspace Acme` | Assign projects to a workspace automatically |
 | `cote doctor` | Check the CLI setup, credentials, rules and connection to the hub |
+| `cote reset [--dry-run] [--yes]` | Safely clean local CLI config, Keychain/file credentials, state cache (and optionally `--skills`) without touching `private-terms.txt` |
 
 All commands and flags are in the [CLI reference](docs/reference/cli.md).
 

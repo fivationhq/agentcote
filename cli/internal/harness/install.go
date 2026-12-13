@@ -153,3 +153,12 @@ func installAgentSkill() error {
 	}
 	return os.Chmod(path, 0644)
 }
+
+// UninstallAll removes the shared project-ops skill directory and uninstalls
+// the Claude Code plugin.
+func UninstallAll() error {
+	if err := os.RemoveAll(filepath.Join(SkillsDir(), "project-ops")); err != nil {
+		return err
+	}
+	return claudecode.Uninstall()
+}

@@ -37,7 +37,7 @@ Settings in the PocketBase admin UI (`/_/`) are overwritten from these variables
 | `<config>/private-terms.txt` | Contributors only: terms the privacy check blocks (see [CONTRIBUTING.md](../../CONTRIBUTING.md)) |
 | `<state>/emit-errors.log` | Errors from hook calls, which never interrupt the session |
 
-`<config>` is `~/.config/agentcote` (macOS and Linux) or `%APPDATA%\agentcote` (Windows). `<state>` is `~/.local/state/agentcote` or `%LOCALAPPDATA%\agentcote`.
+`<config>` is `~/.config/agentcote` (macOS and Linux) or `%APPDATA%\agentcote` (Windows). `<state>` is `~/.local/state/agentcote` or `%LOCALAPPDATA%\agentcote`. Run `cote reset --dry-run` / `cote reset --yes` to safely remove CLI runtime files and Keychain credentials without touching `private-terms.txt`.
 
 Example `config.json`:
 

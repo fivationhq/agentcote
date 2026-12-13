@@ -54,4 +54,15 @@ Required checks fail `cote doctor` (exit code 1); optional checks report warning
 - Prove that a backup restores: `scripts/restore-rehearsal.sh <backup.zip>`.
 - To upgrade PocketBase: change `server/VERSION` and `server/go.mod`, run `go mod verify`, run the full server test suite (`cd server && go test ./...`), deploy to staging, rehearse a restore, then deploy to production. Details are in [deploy-fly.md](../deploy-fly.md).
 
+## Clean reset or switching hubs
+
+To clear local CLI config, enrolled node credentials (macOS Keychain or `secrets.json`), and session state — for example when moving from a localhost trial to Fly.io or Docker — run:
+
+```bash
+cote reset --dry-run   # preview what will be removed
+cote reset --yes       # remove config, rules, credentials, and state
+```
+
+Use `--keep-rules` to preserve `rules.yaml`, `--profile <name>` to remove only one profile, or `--skills` to also remove installed harness skills and the Claude Code plugin. `cote reset` never touches `private-terms.txt` or any server `pb_data/` directory.
+
 Still stuck? Open an issue with the output of `cote doctor --json`, after removing your hub URL if it's private.

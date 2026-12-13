@@ -128,6 +128,31 @@ Used by harness hooks; you rarely run it yourself. With `--from-hook`, it reads 
 
 Event types: `session.start`, `turn.end`, `status`, `question`, `permission.request`, `error`, `session.end`, `heartbeat`.
 
+## `cote reset`
+
+```bash
+cote reset [--profile <name>] [--keep-rules] [--skills] [--dry-run] [--yes]
+```
+
+Safely removes local AgentCote CLI runtime files and enrolled node credentials (both macOS Keychain entries and `secrets.json`), making it easy to switch from a localhost trial to a remote hub (Docker, Tailscale, or Fly.io) or recover from a broken setup.
+
+| Flag | What it does |
+|---|---|
+| `--dry-run` | Print every credential, file, and directory that would be removed without changing anything |
+| `--yes`, `-y` | Skip the interactive confirmation prompt (required in non-interactive shells and scripts) |
+| `--profile <name>` | Remove only the named profile and its enrolled node credentials (keeps other profiles and `rules.yaml`) |
+| `--keep-rules` | Keep `<config>/rules.yaml` during a full reset |
+| `--skills` | Also remove `~/.agents/skills/project-ops`, `<config>/claude-plugin`, and uninstall `agentcote@agentcote-local` from Claude Code |
+
+`cote reset` uses a strict allowlist of CLI runtime files and **never** removes `private-terms.txt` or any server `pb_data/` directory.
+
+```bash
+cote reset --dry-run
+cote reset --yes
+cote reset --keep-rules --yes
+cote reset --profile local --yes
+```
+
 ## Exit codes
 
 | Code | Meaning |

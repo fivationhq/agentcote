@@ -88,6 +88,43 @@ func InstallWith(
 	return nil
 }
 
+// Uninstall removes the extracted Claude Code plugin directory and, when the
+// `claude` CLI is on PATH, uninstalls the monitor-only agentcote plugin.
+func Uninstall() error {
+	dir := strings.TrimSpace(os.Getenv("COTE_CLAUDE_PLUGIN_DIR"))
+	if dir == "" {
+		dir = strings.TrimSpace(os.Getenv("HUB_CLAUDE_PLUGIN_DIR"))
+	}
+	if dir == "" {
+		dir = filepath.Join(config.ConfigDir(), "claude-plugin")
+	}
+	return UninstallWith(dir, os.Stdout, exec.LookPath, runClaude)
+}
+
+// UninstallWith allows injecting paths and runners for tests.
+func UninstallWith(
+	pluginDir string,
+	out io.Writer,
+	lookPath func(string) (string, error),
+	runCmd func(name string, args ...string) error,
+) error {
+	if pluginDir != "" {
+		if err := os.RemoveAll(pluginDir); err != nil {
+			return fmt.Errorf("remove plugin dir: %w", err)
+		}
+	}
+	if _, err := lookPath("claude"); err != nil {
+		return nil
+	}
+	if err := runCmd("claude", "plugin", "uninstall", pluginRef); err != nil {
+		low := strings.ToLower(err.Error())
+		if !strings.Contains(low, "not installed") && !strings.Contains(low, "not found") {
+			return fmt.Errorf("plugin uninstall: %w", err)
+		}
+	}
+	return nil
+}
+
 func runClaude(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	out, err := cmd.CombinedOutput()
