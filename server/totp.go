@@ -660,4 +660,238 @@ func registerTOTPRoutes(e *core.ServeEvent) {
 
 		return apis.RecordAuthResponse(re, user, "totp", meta)
 	})
+
+	requireOwner := func(re *core.RequestEvent) (*core.Record, error) {
+		if re.Auth == nil {
+			_ = re.JSON(http.StatusUnauthorized, map[string]any{"error": "authentication_required"})
+			return nil, errors.New("unauthenticated")
+		}
+		if re.Auth.Collection().Name != "users" {
+			_ = re.JSON(http.StatusForbidden, map[string]any{"error": "owner_access_required"})
+			return nil, errors.New("forbidden")
+		}
+		return re.Auth, nil
+	}
+
+	// 6. GET /api/cote/account (owner-only)
+	e.Router.GET("/api/cote/account", func(re *core.RequestEvent) error {
+		user, err := requireOwner(re)
+		if err != nil {
+			return nil
+		}
+		re.Response.Header().Set("Cache-Control", "no-store")
+
+		settings := re.App.Settings()
+		smtpConfigured := settings.SMTP.Enabled && strings.TrimSpace(settings.SMTP.Host) != ""
+		localNoMFA := isLocalNoMFA(re.App)
+
+		totpEnabled := false
+		recoveryRemaining := 0
+		if recs, err := re.App.FindRecordsByFilter("totp_secrets", "user = {:uid}", "", 1, 0, dbx.Params{"uid": user.Id}); err == nil && len(recs) > 0 {
+			totpEnabled = true
+			var hashes []string
+			if raw := recs[0].GetString("recovery_hashes"); raw != "" {
+				_ = json.Unmarshal([]byte(raw), &hashes)
+			}
+			recoveryRemaining = len(hashes)
+		}
+
+		return re.JSON(http.StatusOK, map[string]any{
+			"email":                    user.Email(),
+			"name":                     user.GetString("name"),
+			"totp_enabled":             totpEnabled,
+			"recovery_codes_remaining": recoveryRemaining,
+			"smtp_configured":          smtpConfigured,
+			"local_no_mfa":             localNoMFA,
+		})
+	})
+
+	// 7. POST /api/cote/account/password (owner-only)
+	e.Router.POST("/api/cote/account/password", func(re *core.RequestEvent) error {
+		user, err := requireOwner(re)
+		if err != nil {
+			return nil
+		}
+		re.Response.Header().Set("Cache-Control", "no-store")
+
+		var body struct {
+			CurrentPassword    string `json:"current_password"`
+			NewPassword        string `json:"new_password"`
+			NewPasswordConfirm string `json:"new_password_confirm"`
+		}
+		if err := re.BindBody(&body); err != nil {
+			return re.JSON(http.StatusBadRequest, map[string]any{"error": "invalid_json"})
+		}
+		if !user.ValidatePassword(body.CurrentPassword) {
+			return re.JSON(http.StatusForbidden, map[string]any{"error": "invalid_current_password"})
+		}
+		if len(body.NewPassword) < 8 {
+			return re.JSON(http.StatusBadRequest, map[string]any{"error": "password_too_short"})
+		}
+		if body.NewPassword != body.NewPasswordConfirm {
+			return re.JSON(http.StatusBadRequest, map[string]any{"error": "password_mismatch"})
+		}
+
+		user.SetPassword(body.NewPassword)
+		if err := re.App.Save(user); err != nil {
+			return re.JSON(http.StatusInternalServerError, map[string]any{"error": "password_save_failed"})
+		}
+		freshToken, err := user.NewAuthToken()
+		if err != nil {
+			return re.JSON(http.StatusInternalServerError, map[string]any{"error": "token_issue_failed"})
+		}
+
+		return re.JSON(http.StatusOK, map[string]any{
+			"ok":      true,
+			"token":   freshToken,
+			"record":  user,
+			"message": "Password updated. Other sessions have been signed out.",
+		})
+	})
+
+	// 8. POST /api/cote/account/totp/init (owner-only)
+	e.Router.POST("/api/cote/account/totp/init", func(re *core.RequestEvent) error {
+		user, err := requireOwner(re)
+		if err != nil {
+			return nil
+		}
+		re.Response.Header().Set("Cache-Control", "no-store")
+
+		var body struct {
+			CurrentPassword string `json:"current_password"`
+		}
+		if err := re.BindBody(&body); err != nil {
+			return re.JSON(http.StatusBadRequest, map[string]any{"error": "invalid_json"})
+		}
+		if !user.ValidatePassword(body.CurrentPassword) {
+			return re.JSON(http.StatusForbidden, map[string]any{"error": "invalid_current_password"})
+		}
+
+		secret, err := GenerateTOTPSecret()
+		if err != nil {
+			return re.JSON(http.StatusInternalServerError, map[string]any{"error": "totp_generate_failed"})
+		}
+		account := strings.TrimSpace(user.Email())
+		if account == "" {
+			account = "owner"
+		}
+		uri := BuildOTPAuthURI(totpIssuer, account, secret)
+		qrURL, err := RenderQRSVGDataURL(uri)
+		if err != nil {
+			return re.JSON(http.StatusInternalServerError, map[string]any{"error": "qr_render_failed"})
+		}
+
+		return re.JSON(http.StatusOK, map[string]any{
+			"secret":          secret,
+			"otpauth_uri":     uri,
+			"qr_svg_data_url": qrURL,
+		})
+	})
+
+	// 9. POST /api/cote/account/totp/confirm (owner-only)
+	e.Router.POST("/api/cote/account/totp/confirm", func(re *core.RequestEvent) error {
+		user, err := requireOwner(re)
+		if err != nil {
+			return nil
+		}
+		re.Response.Header().Set("Cache-Control", "no-store")
+
+		var body struct {
+			CurrentPassword string `json:"current_password"`
+			TOTPSecret      string `json:"totp_secret"`
+			TOTPCode        string `json:"totp_code"`
+		}
+		if err := re.BindBody(&body); err != nil {
+			return re.JSON(http.StatusBadRequest, map[string]any{"error": "invalid_json"})
+		}
+		if !user.ValidatePassword(body.CurrentPassword) {
+			return re.JSON(http.StatusForbidden, map[string]any{"error": "invalid_current_password"})
+		}
+		if _, err := decodeTOTPSecret(body.TOTPSecret); err != nil {
+			return re.JSON(http.StatusBadRequest, map[string]any{"error": "invalid_totp_secret"})
+		}
+		matchedStep, ok := VerifyTOTP(body.TOTPSecret, body.TOTPCode, time.Now(), 0)
+		if !ok {
+			return re.JSON(http.StatusBadRequest, map[string]any{"error": "invalid_totp_code"})
+		}
+
+		plainCodes, hashes, err := GenerateRecoveryCodes(8)
+		if err != nil {
+			return re.JSON(http.StatusInternalServerError, map[string]any{"error": "recovery_generate_failed"})
+		}
+
+		cleanedSecret := strings.TrimRight(strings.ReplaceAll(strings.ReplaceAll(strings.ToUpper(strings.TrimSpace(body.TOTPSecret)), " ", ""), "-", ""), "=")
+
+		if err := re.App.RunInTransaction(func(txApp core.App) error {
+			recs, err := txApp.FindRecordsByFilter("totp_secrets", "user = {:uid}", "", 1, 0, dbx.Params{"uid": user.Id})
+			if err != nil {
+				return err
+			}
+			var rec *core.Record
+			if len(recs) > 0 {
+				rec = recs[0]
+			} else {
+				col, err := txApp.FindCollectionByNameOrId("totp_secrets")
+				if err != nil {
+					return err
+				}
+				rec = core.NewRecord(col)
+				rec.Set("user", user.Id)
+			}
+			rec.Set("secret", cleanedSecret)
+			rec.Set("last_used_step", matchedStep)
+			rec.Set("recovery_hashes", hashes)
+			return txApp.Save(rec)
+		}); err != nil {
+			return re.JSON(http.StatusInternalServerError, map[string]any{"error": "totp_save_failed"})
+		}
+
+		return re.JSON(http.StatusOK, map[string]any{
+			"ok":                       true,
+			"recovery_codes":           plainCodes,
+			"recovery_codes_remaining": len(plainCodes),
+			"message":                  "Authenticator updated. Save your new recovery codes — previous codes are invalidated.",
+		})
+	})
+
+	// 10. POST /api/cote/account/totp/recovery-codes (owner-only)
+	e.Router.POST("/api/cote/account/totp/recovery-codes", func(re *core.RequestEvent) error {
+		user, err := requireOwner(re)
+		if err != nil {
+			return nil
+		}
+		re.Response.Header().Set("Cache-Control", "no-store")
+
+		var body struct {
+			CurrentPassword string `json:"current_password"`
+		}
+		if err := re.BindBody(&body); err != nil {
+			return re.JSON(http.StatusBadRequest, map[string]any{"error": "invalid_json"})
+		}
+		if !user.ValidatePassword(body.CurrentPassword) {
+			return re.JSON(http.StatusForbidden, map[string]any{"error": "invalid_current_password"})
+		}
+
+		recs, err := re.App.FindRecordsByFilter("totp_secrets", "user = {:uid}", "", 1, 0, dbx.Params{"uid": user.Id})
+		if err != nil || len(recs) == 0 {
+			return re.JSON(http.StatusBadRequest, map[string]any{"error": "totp_not_enabled"})
+		}
+
+		plainCodes, hashes, err := GenerateRecoveryCodes(8)
+		if err != nil {
+			return re.JSON(http.StatusInternalServerError, map[string]any{"error": "recovery_generate_failed"})
+		}
+
+		recs[0].Set("recovery_hashes", hashes)
+		if err := re.App.Save(recs[0]); err != nil {
+			return re.JSON(http.StatusInternalServerError, map[string]any{"error": "recovery_save_failed"})
+		}
+
+		return re.JSON(http.StatusOK, map[string]any{
+			"ok":                       true,
+			"recovery_codes":           plainCodes,
+			"recovery_codes_remaining": len(plainCodes),
+			"message":                  "New recovery codes generated. Previous recovery codes are invalidated.",
+		})
+	})
 }
