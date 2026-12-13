@@ -1,0 +1,49 @@
+name: Bug report
+description: Report a bug in AgentCote (server, CLI, dashboard, or harness adapter)
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do **not** include real personal data, private URLs, tokens, or credentials.
+        For security vulnerabilities, report privately via `SECURITY.md` instead of opening a public issue.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Server (PocketBase / hooks / migrations)
+        - CLI (cote)
+        - Dashboard
+        - Harness adapter / skill
+        - Packaging / Docker / Fly.io
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version & OS
+      placeholder: "e.g. cote 1.0.0, macOS 15 arm64"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal commands or steps to reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Redacted `cote doctor --json` output (optional)
+      description: Remove any private hub URLs or workspace names before pasting.
+      render: json

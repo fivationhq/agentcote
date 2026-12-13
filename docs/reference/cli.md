@@ -20,17 +20,18 @@ Every command that talks to the hub accepts `--profile <name>`. The profile pick
 | [`context`](#cote-context) | Show the current project's summary and recent updates |
 | [`status`](#cote-status) | Post a status update |
 | [`emit`](#cote-emit) | Send a raw session event (used by hooks) |
+| `help` | Print command usage and help (`--help`, `-h`) |
 | `version` | Print the version (same as `--version`) |
 
-Harness names are `claude-code`, `codex` and `antigravity`.
+Harness names are `claude-code`, `codex` and `antigravity`. When `--harness` is omitted on commands like `add`, `scan`, `projects`, `context`, `status`, or `doctor`, `cote` automatically selects your sole enrolled harness (or defaults to `claude-code` if none/multiple are enrolled).
 
 ## `cote init`
 
 ```bash
-cote init --url <hub-url> [--harness claude-code] [--workspace ask] [--machine <name>] [--profile prod] [--skip-enroll]
+cote init --url <hub-url> [--harness claude-code] [--workspace ask] [--workspaces Acme,Personal] [--machine <name>] [--profile prod] [--skip-enroll]
 ```
 
-Saves the hub URL in monitor-only mode, creates `rules.yaml` if missing (with `--workspace` as the catch-all), installs the harness integration, and starts enrollment. `--hub` is an alias for `--url`. `--machine` defaults to the hostname.
+Saves the hub URL in monitor-only mode, creates `rules.yaml` if missing (with `--workspace` as the catch-all), installs the harness integration, and starts enrollment. `--workspaces` passes comma-separated suggested workspace names into the `#/enroll` link so the dashboard can pre-select or create them on approval. `--hub` is an alias for `--url`. `--machine` defaults to the hostname.
 
 ## `cote login`
 
@@ -43,10 +44,10 @@ Stores only the URL. There is no password here: machines authenticate with crede
 ## `cote enroll`
 
 ```bash
-cote enroll --harness <name> [--machine <name>] [--profile <name>]
+cote enroll --harness <name> [--workspaces Acme,Personal] [--machine <name>] [--profile <name>]
 ```
 
-Prints an 8-character code and the approval link (`<hub>/#/enroll`), then waits. Approve on the dashboard, ticking the workspaces this machine may report to. Credentials are delivered once, then stored in the Keychain (macOS) or a private file.
+Prints an 8-character code and the approval link (`<hub>/#/enroll`), then waits. Approve on the dashboard, ticking existing workspaces or creating new ones (`--workspaces` pre-populates suggestions in the link). Credentials are delivered once, then stored in the Keychain (macOS) or a private file.
 
 ## `cote setup-harness`
 
@@ -80,10 +81,10 @@ Runs the checks listed in [troubleshooting](../guide/troubleshooting.md#cote-doc
 ## `cote add`
 
 ```bash
-cote add --title <title> --goal <one sentence> --status <1–2 lines> [--harness claude-code] [--profile <name>]
+cote add --title <title> [--goal <one sentence>] [--status <1–2 lines>] [--workspace <name>] [--harness <name>] [--profile <name>]
 ```
 
-Registers the current folder. The project key is the normalized git remote, or the path if there is none. The workspace comes from your rules. If the rule says `ask`, you are prompted in a terminal; in a script (no terminal) the command fails and asks you to add a rule.
+Registers the current folder. `--goal` and `--status` are optional. The project key is the normalized git remote, or the path if there is none. The workspace comes from `--workspace` if given, otherwise from your rules. If the rule says `ask`, you are prompted in a terminal; in a script (no terminal) the command fails and asks you to add a rule or pass `--workspace`.
 
 ## `cote scan`
 
@@ -112,10 +113,10 @@ Shows the current project's title, goal, status and the most recent `--limit` up
 ## `cote status`
 
 ```bash
-cote status "<up to 5 lines>" [--session-id <id>] [--harness claude-code] [--profile <name>]
+cote status [--session-id <id>] [--harness <name>] [--profile <name>] "<up to 5 lines>"
 ```
 
-Posts a status update and sets the session to **Working**. Without `--session-id`, it uses the last active session for this project.
+Flags must precede the status text argument. Posts a status update and sets the session to **Working**. Without `--session-id`, it uses the last active session for this project.
 
 ## `cote emit`
 

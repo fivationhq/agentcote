@@ -30,6 +30,12 @@ Errors are JSON: `{"error": "<code>"}`, sometimes with `detail`.
 | `POST /api/cote/event` | node | Report a session event |
 | `GET /api/cote/status` | owner | Readiness and counts, for the dashboard's Doctor page |
 
+### `GET /api/cote/setup/smtp-check`
+
+Requires a valid unused setup token in the `X-Setup-Token` header (or `?token=` query parameter) while no owner exists. Sends a test email via the configured SMTP server and returns `200 {"ok": true}`.
+
+Errors: `403 invalid_token`, `403 already_initialized`, `412 smtp_required`, `502 smtp_failed`.
+
 ### `POST /api/cote/setup`
 
 ```json
@@ -37,7 +43,7 @@ Errors are JSON: `{"error": "<code>"}`, sometimes with `detail`.
   "workspaces": ["Acme", "Globex", "Personal"] }
 ```
 
-Errors: `403 invalid_token` (wrong token, or an owner already exists), `400 email_and_password_required`, `412 smtp_required`. At most 20 workspaces are created.
+Errors: `403 invalid_token`, `403 already_initialized` (an owner already exists), `400 email_and_password_required`, `412 smtp_required`. At most 20 deduplicated starter workspaces are created (`workspaces_created` in the `200` response).
 
 ### `POST /api/cote/enroll/start`
 
@@ -56,10 +62,12 @@ Errors: `400 invalid_machine_or_harness`, `429 too_many_pending_enrollments`. Co
 ### `POST /api/cote/enroll/approve` (owner)
 
 ```json
-{ "code": "KX4-92P-QA", "workspace_ids": ["<workspace id>", "…"] }
+{ "code": "KX4-92P-QA", "workspace_ids": ["<workspace id>"], "create_workspaces": ["Acme", "Personal"] }
 ```
 
-Spaces and dashes in the code are ignored. Five wrong codes lock the pending enrollments. Errors: `400 code_required`, `400 workspace_ids_required`.
+Spaces and dashes in the code are ignored. `create_workspaces` is optional (up to 20 names, case-insensitively deduplicated against existing workspaces and created atomically inside the approval transaction); at least one existing or newly created workspace is required. Five wrong codes lock active pending enrollments.
+
+Errors: `400 code_required`, `400 workspace_ids_required`, `400 invalid_workspace`, `401` (unauthenticated), `403` (not owner or `invalid_code`), `410 enrollment_expired` / `enrollment_not_pending`, `423 enrollment_locked`.
 
 ### `POST /api/cote/enroll/poll`
 
@@ -73,6 +81,7 @@ Spaces and dashes in the code are ignored. Five wrong codes lock the pending enr
 | `200 {"status":"approved","credentials":[…]}` | One credential set per approved workspace. **Returned exactly once**; the server then deletes them |
 | `403 invalid_poll` | Wrong ID or secret |
 | `410 enrollment_expired` | Too late; start again |
+| `410 enrollment_unavailable` | Already collected or locked |
 
 ### `POST /api/cote/node/revoke` (owner)
 
@@ -94,7 +103,7 @@ The node is refused by every route from its next call, and live updates to it st
 { "key": "github.com/acme/demo-api", "title": "Demo API", "goal": "Ship v1", "status": "Writing tests" }
 ```
 
-`key` is required: the normalized git remote, or the absolute path when there is none. Text fields are limited to 1000 characters. Response: `{"project_id": "…"}`.
+`key` is required: the normalized git remote, or the absolute path when there is none. On create, `title` (max 200, defaults to last path segment), `goal` (max 1000), and `status` (max 1000) are stored. On update of an existing project, **only `status` is modified** (nodes cannot overwrite `title`, `goal`, `workspace`, `env`, or `archived`). Response: `{"project_id": "…"}`.
 
 ### `POST /api/cote/event` (node)
 
@@ -123,7 +132,7 @@ Errors: `400 invalid_event_fields`, `401` (not a node, or revoked).
 
 ### `GET /api/cote/status` (owner)
 
-Returns `ready`, `mfa_mode`, `smtp_configured`, `backups_s3_configured`, `counts` (workspaces, active and revoked nodes, projects, sessions), `harnesses_enrolled` and a list of `checks`.
+Returns `ready`, `mfa_mode`, `smtp_configured`, `backups_s3_configured`, `counts` (`workspaces`, `active_nodes`, `revoked_nodes`, `projects`, `active_sessions`, `total_sessions`), `harnesses_enrolled` and an ordered list of `checks`.
 
 ## Not part of the public API
 

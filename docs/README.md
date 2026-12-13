@@ -37,5 +37,5 @@ These explain why AgentCote is built the way it is. They are kept for context an
 | [User stories](user-stories.md) | Stories with acceptance checks |
 | [Test plan](test-plan.md) | Test levels, security suite, failure tests |
 | [Spike results](spikes.md) | What the P0 experiments found |
-| [Repository separation](repo-separation.md) | How private work is kept out of the public repository |
-| [Plans](plans/) | Implementation plans per phase |
+| [Versioning & compatibility](VERSIONING.md) | SemVer 2.0.0 guarantees, release channels, and scope boundary |
+| [Changelog](../CHANGELOG.md) | Release history |

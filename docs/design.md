@@ -4,7 +4,7 @@
 *Companion: [user stories, onboarding and daily use](user-stories.md)*
 
 > Sanitized design: examples use fictitious workspaces and projects. Its companion is
-> [user-stories.md](user-stories.md); see also [test-plan.md](test-plan.md) and [repo-separation.md](repo-separation.md).
+> [user-stories.md](user-stories.md); see also [test-plan.md](test-plan.md) and [VERSIONING.md](VERSIONING.md).
 
 ## 1. Intent
 

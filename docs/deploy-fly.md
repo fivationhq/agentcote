@@ -58,9 +58,9 @@ fly logs --app <app> | grep "SETUP LINK:"
 Open `https://<app>.fly.dev/#/setup/<token>` on your browser or phone:
 
 1. Click **Test SMTP** (calls `GET /api/cote/setup/smtp-check` with `X-Setup-Token`).
-2. Create the owner account (consumes the one-time setup token).
+2. Create the owner account and optional starter workspaces (for example `Acme`, `Globex`, `Personal`), which consumes the one-time setup token.
 3. Sign in at `#/login` with your password and the email OTP code.
-4. Create your workspaces (e.g. `Acme`, `Personal`).
+4. Add or rename workspaces anytime at `#/workspaces`.
 
 ## 5. Superuser and Admin UI (private tunnel only)
 

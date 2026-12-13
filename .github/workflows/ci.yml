@@ -26,7 +26,7 @@ jobs:
             TERMS_FILE="$(mktemp)"
             trap 'rm -f "$TERMS_FILE"' EXIT
             printf '%s\n' "$PRIVATE_TERMS" > "$TERMS_FILE"
-            AGENT_HUB_PRIVATE_TERMS="$TERMS_FILE" bash scripts/check-private-terms.sh
+            AGENTCOTE_PRIVATE_TERMS="$TERMS_FILE" bash scripts/check-private-terms.sh
           else
             bash scripts/check-private-terms.sh
           fi
@@ -55,6 +55,9 @@ jobs:
             (cd cli && go test ./...)
           fi
 
+      - name: Test installer script
+        run: bash scripts/test-install.sh
+
   test-dashboard:
     runs-on: ubuntu-latest
     steps:
@@ -67,6 +70,25 @@ jobs:
       - name: Test dashboard
         run: |
           if [ -d dashboard ]; then
-            (cd dashboard && npm install --no-audit --no-fund)
+            (cd dashboard && npm ci --no-audit --no-fund)
             node --test dashboard/*.test.js
           fi
+
+  build-docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build server Docker image
+        run: docker build -f server/Dockerfile .
+
+  check-release-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check GoReleaser config
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          version: "~> v2"
+          args: check

@@ -122,13 +122,27 @@ Open the `SETUP LINK:` the server prints, create your owner account, and name yo
 | Platform | Command |
 |---|---|
 | macOS / Linux (Homebrew) | `brew install farhad-abtahi/tap/cote` |
-| macOS / Linux (script) | `curl -fsSL https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.sh \| sh` |
-| Windows (PowerShell) | `irm https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.ps1 \| iex` |
-| From source | `cd cli && go build -o ~/.local/bin/cote ./cmd/cote` |
+| Debian / Ubuntu (`.deb`) | Download from Releases, then `sudo apt install ./cote_*.deb` |
+| Fedora / RHEL (`.rpm`) | Download from Releases, then `sudo dnf install ./cote_*.rpm` |
+| Alpine (`.apk`) | Download from Releases, then `sudo apk add --allow-untrusted ./cote_*.apk` |
+| macOS / Linux (`install.sh`) | `curl -fsSL https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.sh \| sh` |
+| Windows PowerShell (`install.ps1`) | `irm https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.ps1 \| iex` |
+| From source | `mkdir -p ~/.local/bin && (cd cli && go build -o ~/.local/bin/cote ./cmd/cote)` |
 
-The installers verify each download against the release's `SHA256SUMS` and refuse a mismatch. Homebrew and the release downloads work from the first tagged release onwards.
+The installers verify each download against the release's `SHA256SUMS` and refuse a mismatch. Homebrew, Linux packages, and release downloads work from the first tagged release (`v1.0.0`) onwards.
 
-### 3. Connect a machine and a project
+### 3. Setting up agent skills & plugins
+
+`cote init` installs the integration for your chosen harness automatically, or you can install or refresh integrations at any time with `cote setup-harness`:
+
+| Harness | Command | What it installs |
+|---|---|---|
+| **Claude Code** | `cote setup-harness --harness claude-code` | Registers the embedded plugin `agentcote@agentcote-local` (monitor-only hooks + `project-ops` skill). **Restart Claude Code** to load hooks |
+| **Antigravity** | `cote setup-harness --harness antigravity` | Installs `~/.agents/skills/project-ops/SKILL.md` |
+| **Codex** | `cote setup-harness --harness codex` | Installs `~/.agents/skills/project-ops/SKILL.md` |
+| **All harnesses** | `cote setup-harness --harness all` | Installs Claude Code plugin + shared `project-ops` skill |
+
+### 4. Connect a machine and a project
 
 ```bash
 cote init --url http://127.0.0.1:8090 --harness claude-code   # prints a code; approve it in the dashboard
@@ -136,7 +150,7 @@ cd ~/code/demo-api
 cote add --title "Demo API" --goal "Ship the v1 endpoints" --status "Writing tests"
 ```
 
-That's it. Sessions in that project now appear on the board, and the session is reminded every 30 minutes to post a short status.
+That's it. Sessions in that project now appear on the board, and Claude Code sessions are reminded every 30 minutes to post a short status.
 
 ## Everyday commands
 
@@ -162,7 +176,7 @@ All commands and flags are in the [CLI reference](docs/reference/cli.md).
 | [Troubleshooting](docs/guide/troubleshooting.md) | [llms.txt](llms.txt): a machine-readable index |
 | [CLI reference](docs/reference/cli.md) · [Configuration](docs/reference/configuration.md) | [HTTP API reference](docs/reference/api.md) |
 
-Design background: [design](docs/design.md), [user stories](docs/user-stories.md), [test plan](docs/test-plan.md), [spike results](docs/spikes.md).
+Design & releases: [design](docs/design.md), [user stories](docs/user-stories.md), [test plan](docs/test-plan.md), [spike results](docs/spikes.md), [versioning policy](docs/VERSIONING.md), [changelog](CHANGELOG.md).
 
 ## Repository layout
 

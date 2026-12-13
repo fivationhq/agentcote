@@ -35,7 +35,7 @@ cote status "Tests for /orders pass. Next: pagination. Blocked on staging DB cre
 
 Keep it to 5 lines at most: what's done, what's in progress, what's blocking. You can post one yourself at any time.
 
-Change the interval for a machine with `COTE_STATUS_INTERVAL_MIN` (5–60).
+Change the reminder interval on a machine with `COTE_STATUS_INTERVAL_MIN` (5–60). In P0, the per-project `status_interval_min` field is stored on the hub for dashboard display and future server-driven overrides; the local Claude Code reminder reads `COTE_STATUS_INTERVAL_MIN` (default 30 min).
 
 ## Workspace rules
 
@@ -68,12 +68,14 @@ Open your hub's URL in any browser. It's designed for phones first.
 
 | Page | What you do there |
 |---|---|
-| Board (`#/`) | See every session grouped by workspace and by state, with the latest status. Use the focus filter to show one workspace; your choice is remembered |
-| Enroll (`#/enroll`) | Approve a machine's enrollment code and choose its workspaces |
-| Doctor (`#/doctor`) | Check the hub: SMTP, backups, enrolled harnesses, counts of nodes and sessions |
-| Login (`#/login`) | Sign in with password + email code |
+| Board (`#/`) | See active sessions grouped by state (**Needs you**, **Working**, **Idle**, **Stale**) plus registered projects without active sessions below. Use workspace tabs to focus on one workspace; your choice is remembered |
+| Enroll (`#/enroll`) | Approve a machine's enrollment code, choose existing workspaces, or create new workspaces on the spot |
+| Nodes (`#/nodes`) | Inspect enrolled machines, harnesses, last-seen timestamps, and revoke compromised or retired nodes |
+| Workspaces (`#/workspaces`) | Create and rename workspaces, pick colors, and adjust default status intervals |
+| Status (`#/doctor`) | Check hub readiness: owner, auth mode, SMTP, S3 backups, enrolled harnesses, and counts of workspaces, nodes, projects, and sessions |
+| Login (`#/login`) | Sign in with password + email code (or password-only on loopback with `COTE_LOCAL_NO_MFA=1`) |
 
-From the board you can also open a project to see its goal, latest status and sessions, manage workspaces, and revoke a node. A revoked node is refused on its next call.
+From the board you can also click any project (`#/p/<id>`) to edit its title, goal, status, environment (`dev`/`prod`), or archive it. A revoked node is refused immediately on its next call.
 
 ## Moving between machines
 

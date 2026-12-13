@@ -73,7 +73,7 @@
 
 ## Plan deviations
 
-- **Task 2 (`docker build`):** Local `docker build -f server/Dockerfile -t agent-hub-server:test .` was deferred because the Docker daemon is not running on the dev machine. The Go static Linux cross-compile (`CGO_ENABLED=0 GOOS=linux go build -trimpath`) succeeded locally; `docker build` should be verified once Docker is running or in CI.
+- **Task 2 (`docker build`):** Local `docker build -f server/Dockerfile -t agentcote-server:test .` was deferred because the Docker daemon is not running on the dev machine. The Go static Linux cross-compile (`CGO_ENABLED=0 GOOS=linux go build -trimpath`) succeeded locally; `docker build` should be verified once Docker is running or in CI.
 - **Task 3 (`settings_sync.pb.js` hook):** PocketBase `v0.43.1` excludes `OnServe` from JSVM (`plugins/jsvm/binds.go`). `server/pb_hooks/settings_sync.pb.js` uses `onBootstrap((e) => { e.next(); ... })` instead, which runs after DB/migrations/settings initialization.
 - **Task 3 (`nodes` collection rules):** `createRule`, `updateRule`, and `deleteRule` on `nodes` are set to `null` (superuser and `/api/cote/*` hooks only) rather than owner-writable, matching the enrollment/revocation hook design.
 - **Task 5 (`TestRevokedNodeRejected`):** Exercised `GET /api/cote/me`, `POST /api/collections/nodes/auth-refresh`, `projects` list/view, and password re-auth until `POST /api/cote/event` landed in Task 8 (now also covered by `TestRevokedNodeRejectedOnEvent`).

@@ -37,7 +37,7 @@ These rules apply to every coding agent (Claude Code, Codex, Antigravity, others
 
 ## How to work here
 
-1. Read the relevant guide or design section first. The design lives in [docs/design.md](docs/design.md); implementation plans are in [docs/plans/](docs/plans/).
+1. Read the relevant guide or design section first. The design lives in [docs/design.md](docs/design.md); versioning and compatibility rules are in [docs/VERSIONING.md](docs/VERSIONING.md).
 2. Write the failing test, watch it fail, implement, watch it pass.
 3. Keep changes small; one concern per commit. Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:` …) and sign off (`git commit -s`).
 4. Update the docs in the same change when you change a command, flag, route, environment variable or behaviour. The reference pages are [cli.md](docs/reference/cli.md), [api.md](docs/reference/api.md) and [configuration.md](docs/reference/configuration.md).

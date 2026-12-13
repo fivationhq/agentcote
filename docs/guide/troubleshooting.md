@@ -7,19 +7,21 @@ cote doctor          # on the machine: config, rules, hub connection, enrollment
 cote doctor --json   # the same, machine-readable
 ```
 
-On the dashboard, open **Doctor** (`#/doctor`) for the hub's side: SMTP, backups, enrolled harnesses, and counts of nodes and sessions.
+On the dashboard, open **Status** (`#/doctor`) for the hub's side: SMTP, backups, enrolled harnesses, and counts of nodes and sessions.
 
 ## `cote doctor` checks
 
-| Check ID | Fails when | Fix |
-|---|---|---|
-| `hub_configured` | No hub URL saved | `cote login --url <hub-url>` (or `cote init …`) |
-| `hub_reachable` | The hub doesn't answer `/api/health` | Is the hub running? Is the URL right? On Tailscale, is this machine connected? |
-| `rules_file` | No `rules.yaml` | `cote rules init --workspace ask` |
-| `harness_enrolled` | No node for this harness | `cote enroll --harness <name>`, then approve the code |
-| `node_auth` | Stored credentials are rejected (often: the node was revoked) | Enroll again |
-| `harness_skill` | The plugin or skill isn't installed | `cote setup-harness --harness <name>` |
-| `project_workspace` | The current folder matches no workspace this machine is enrolled in | Add a rule, or enroll the machine in that workspace |
+Required checks fail `cote doctor` (exit code 1); optional checks report warnings without failing overall readiness.
+
+| Check ID | Level | Fails when | Fix |
+|---|---|---|---|
+| `hub_configured` | Required | No hub URL saved | `cote login --url <hub-url>` (or `cote init …`) |
+| `hub_reachable` | Required | The hub doesn't answer `/api/health` | Is the hub running? Is the URL right? On Tailscale, is this machine connected? |
+| `rules_file` | Required | No `rules.yaml` | `cote rules init --workspace ask` |
+| `harness_enrolled` | Required | No node for this harness | `cote enroll --harness <name>`, then approve the code |
+| `node_auth` | Required | Stored credentials are rejected (often: the node was revoked) | Enroll again |
+| `harness_skill` | Optional | The plugin or skill isn't installed | `cote setup-harness --harness <name>` |
+| `project_workspace` | Optional | The current folder matches no workspace this machine is enrolled in | Add a rule, or enroll the machine in that workspace |
 
 ## Common problems
 
@@ -50,6 +52,6 @@ On the dashboard, open **Doctor** (`#/doctor`) for the hub's side: SMTP, backups
 
 - Backups to S3-compatible storage run automatically when `BACKUP_S3_*` is set.
 - Prove that a backup restores: `scripts/restore-rehearsal.sh <backup.zip>`.
-- To upgrade PocketBase: change `server/VERSION` and `server/go.mod`, run `go mod verify`, run the full server test suite (`go test ./itest/...` in `server/`), deploy to staging, rehearse a restore, then deploy to production. Details are in [deploy-fly.md](../deploy-fly.md).
+- To upgrade PocketBase: change `server/VERSION` and `server/go.mod`, run `go mod verify`, run the full server test suite (`cd server && go test ./...`), deploy to staging, rehearse a restore, then deploy to production. Details are in [deploy-fly.md](../deploy-fly.md).
 
 Still stuck? Open an issue with the output of `cote doctor --json`, after removing your hub URL if it's private.

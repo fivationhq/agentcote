@@ -79,7 +79,7 @@ Open it, then:
 
 1. Enter your email and a strong password.
 2. Name your **workspaces**: one per client, team or area of life, for example `Acme`, `Globex` and `Personal`. You can add more later.
-3. With email-code login, the hub sends a test email first. If it doesn't arrive, setup stops and tells you why.
+3. With email-code login, click **Test SMTP** first to verify mail delivery before submitting setup. If SMTP is unconfigured, setup refuses with `smtp_required`.
 
 The link works once. After an owner exists, it's refused.
 
@@ -88,13 +88,25 @@ The link works once. After an owner exists, it's refused.
 | Platform | Command |
 |---|---|
 | macOS / Linux (Homebrew) | `brew install farhad-abtahi/tap/cote` |
-| macOS / Linux | `curl -fsSL https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.sh \| sh` |
-| Windows (PowerShell) | `irm https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.ps1 \| iex` |
-| From source | `cd cli && go build -o ~/.local/bin/cote ./cmd/cote` |
+| Debian / Ubuntu (`.deb`) | Download from Releases, then `sudo apt install ./cote_*.deb` |
+| Fedora / RHEL (`.rpm`) | Download from Releases, then `sudo dnf install ./cote_*.rpm` |
+| Alpine (`.apk`) | Download from Releases, then `sudo apk add --allow-untrusted ./cote_*.apk` |
+| macOS / Linux (`install.sh`) | `curl -fsSL https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.sh \| sh` |
+| Windows PowerShell (`install.ps1`) | `irm https://github.com/farhad-abtahi/agentcote/releases/latest/download/install.ps1 \| iex` |
+| From source | `mkdir -p ~/.local/bin && (cd cli && go build -o ~/.local/bin/cote ./cmd/cote)` |
 
 The scripts check the download against the release's `SHA256SUMS` and stop on a mismatch. `install.sh` accepts `--version vX.Y.Z` and `--prefix <dir>`. Check the install with `cote --version`.
 
-## 4. Connect a machine
+## 4. Setting up agent skills & plugins
+
+`cote init` runs this step for you, or you can run `cote setup-harness` directly:
+
+- **Claude Code:** `cote setup-harness --harness claude-code` — registers the embedded plugin `agentcote@agentcote-local` (monitor-only hooks + `project-ops` skill). **Restart Claude Code** so the hooks load.
+- **Antigravity:** `cote setup-harness --harness antigravity` — installs `~/.agents/skills/project-ops/SKILL.md`.
+- **Codex:** `cote setup-harness --harness codex` — installs `~/.agents/skills/project-ops/SKILL.md`.
+- **All harnesses at once:** `cote setup-harness --harness all`.
+
+## 5. Connect a machine
 
 Run this once per machine **and harness**:
 
@@ -113,7 +125,7 @@ Open the link on your phone or laptop, check the code, **tick the workspaces thi
 
 The code expires after 10 minutes. Five wrong codes in a row lock pending enrollments.
 
-## 5. Register a project
+## 6. Register a project
 
 In the project folder:
 

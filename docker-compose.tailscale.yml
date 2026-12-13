@@ -3,7 +3,8 @@
 #   TS_AUTHKEY="tskey-auth-..." docker compose -f docker-compose.yml -f docker-compose.tailscale.yml up -d
 #
 # Configure SMTP_* in docker-compose.yml (or an .env file) and set APP_URL to your MagicDNS URL
-# (e.g. https://agentcote.tailnet-name.ts.net) so owner MFA (password + email OTP) is enforced.
+# (e.g. http://agentcote.<your-tailnet>.ts.net:8080). For HTTPS over your tailnet, enable Tailscale Serve
+# (tailscale serve / TS_SERVE_CONFIG) and point APP_URL to https://agentcote.<your-tailnet>.ts.net.
 
 services:
   tailscale:
@@ -26,8 +27,7 @@ services:
       - tailscale
     ports: !reset []
     environment:
-      APP_URL: "${APP_URL:-https://agentcote.example.ts.net}"
-      COTE_LOCAL_NO_MFA: ""
+      APP_URL: "${APP_URL:-http://agentcote.example.ts.net:8080}"
 
 volumes:
   ts_state:

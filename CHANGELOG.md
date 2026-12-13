@@ -1,0 +1,16 @@
+# Changelog
+
+All notable changes to AgentCote are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/) (see [docs/VERSIONING.md](docs/VERSIONING.md)).
+
+## [Unreleased]
+
+## [1.0.0]
+
+### Added
+- **Self-hosted PocketBase server (`server/`):** Pinned PocketBase `v0.43.1` build from source with forward-only JS migrations, strict node-least-privilege collection rules, mandatory owner MFA (password + email OTP; optional loopback-only `COTE_LOCAL_NO_MFA=1`), one-time owner bootstrap with starter workspaces, per-workspace node enrollment with atomic workspace creation and immediate revocation, event ingest with 4 KB payload truncation and server-authoritative timestamps, staleness cron, owner readiness endpoint (`GET /api/cote/status`), and public-edge admin guard.
+- **`cote` CLI (`cli/`):** Monitor-only Go binary with 2 s network timeouts isolated to `cli/internal/coteclient`; `init`, `login`, `enroll`, `setup-harness`, `rules`, `add`, `scan`, `projects`, `context`, `status`, `emit`, `doctor`, and `help` commands; macOS Keychain and mode-`0600` file credential storage.
+- **Harness integrations (`adapters/`, `skills/`):** Embedded Claude Code monitor-only plugin (hooks + `project-ops` skill) and `project-ops` skill for Codex and Antigravity.
+- **Mobile-first dashboard (`dashboard/`):** Vanilla JS SPA with zero `innerHTML` data sinks, workspace focus filter, live realtime board, enrollment approval, project detail, node management, workspace management, and server readiness status.
+- **Deployment & distribution:** `docker-compose.yml`, `docker-compose.tailscale.yml`, Fly.io staging/production config (`server/fly.toml`, `docs/deploy-fly.md`), backup restore rehearsal (`scripts/restore-rehearsal.sh`), checksum-verifying installers (`install.sh`, `install.ps1`), and GoReleaser multi-OS/Linux package config (`.goreleaser.yaml`).

@@ -1,6 +1,6 @@
 # AgentCote — Test Plan
 
-*Applies to all phases. P0 tests are named in [plans/2026-12-13-p0.md](plans/2026-12-13-p0.md); later phases add theirs here.*
+*Applies to all phases. P0 integration, CLI, and dashboard tests live in `server/itest/`, `cli/internal/`, and `dashboard/`; later phases add theirs here.*
 
 ## 1. Principles
 

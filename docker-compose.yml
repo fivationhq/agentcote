@@ -6,14 +6,13 @@ services:
     ports:
       # Loopback-only binding for local use.
       # For public/LAN exposure, put behind HTTPS reverse proxy, set APP_URL=https://cote.example.com,
-      # remove COTE_LOCAL_NO_MFA, and configure SMTP_* for mandatory email OTP MFA.
+      # and configure SMTP_* for mandatory email OTP MFA.
       - "127.0.0.1:8090:8080"
     environment:
       APP_URL: "http://127.0.0.1:8090"
-      # Has no effect inside Docker: the server listens on 0.0.0.0, so it always requires
-      # password + email code. For a no-SMTP trial, run the native binary on 127.0.0.1 instead.
-      # Remove COTE_LOCAL_NO_MFA and set SMTP_* below before exposing beyond localhost.
-      COTE_LOCAL_NO_MFA: "1"
+      # Inside Docker the server binds 0.0.0.0, so password + email code MFA is always required.
+      # For a no-SMTP local trial, run the native binary on 127.0.0.1 with COTE_LOCAL_NO_MFA=1 instead.
+      # Configure SMTP_* below before starting:
       # SMTP_HOST: "smtp.example.com"
       # SMTP_PORT: "587"
       # SMTP_USER: "mailer@example.com"

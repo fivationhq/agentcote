@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest an improvement or new harness integration for AgentCote
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workflow or pain point does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you envision this working.
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: Security & privacy impact (optional)
+      description: Does this change permissions, hook behavior, or data stored on the hub?
