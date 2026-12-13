@@ -16,6 +16,7 @@ import {
   renderNodeGroup,
   formatRecoveryCodesText,
   mergeTimeline,
+  filterTimeline,
 } from './board.js';
 
 test('groups by state and excludes ended/archived', () => {
@@ -576,47 +577,87 @@ test('renderCard renders P2 reply chips, delivery badges, cancel, history, and s
   assert.ok(el.textContent.includes('Steer'));
 });
 
-test('mergeTimeline merges events and owner messages reverse-chronologically', () => {
+test('mergeTimeline merges events and owner messages with session metadata and filterTimeline filters noise', () => {
+  const sessionsById = {
+    s1: {
+      id: 's1',
+      harness_session_id: 'cc-sess-1',
+      expand: { node: { machine: 'demo-mbp', harness: 'claude-code' } },
+    },
+  };
   const events = [
     {
       id: 'e1',
+      session: 's1',
       type: 'status',
       at: '2026-01-01 10:00:00.000Z',
       payload: { text: 'Initial build green' },
     },
     {
       id: 'e2',
+      session: 's1',
       type: 'question',
       at: '2026-01-01 10:10:00.000Z',
-      payload: { text: 'Deploy now?' },
+      payload: { text: 'Deploy now?', options: ['Yes', 'No'] },
+    },
+    {
+      id: 'e3',
+      session: 's1',
+      type: 'heartbeat',
+      at: '2026-01-01 10:12:00.000Z',
+      payload: { tool: 'Bash' },
+    },
+    {
+      id: 'e4',
+      session: 's1',
+      type: 'turn.end',
+      at: '2026-01-01 10:13:00.000Z',
+      payload: {},
     },
   ];
   const messages = [
     {
       id: 'm1',
+      session: 's1',
       kind: 'answer',
       body: 'Yes, deploy to staging',
       choice: 'Yes',
+      origin: 'web',
+      seq: 1,
       status: 'acked',
       expires: '2026-01-02 10:05:00.000Z',
     },
     {
       id: 'm2',
+      session: 's1',
       kind: 'instruct',
       body: 'Run smoke test after deploy',
+      origin: 'web',
+      seq: 2,
       status: 'queued',
       expires: '2026-01-02 10:15:00.000Z',
     },
   ];
 
-  const items = mergeTimeline(events, messages);
-  assert.equal(items.length, 4);
+  const items = mergeTimeline(events, messages, sessionsById);
+  assert.equal(items.length, 6);
   assert.deepEqual(
     items.map((i) => i.id),
-    ['m2', 'e2', 'm1', 'e1']
+    ['m2', 'e4', 'e3', 'e2', 'm1', 'e1']
   );
   assert.equal(items[0].badge, 'owner: instruct');
   assert.equal(items[0].deliveryStatus, 'queued');
-  assert.equal(items[1].badge, 'question');
-  assert.equal(items[1].text, 'Deploy now?');
+  assert.equal(items[0].nodeLabel, 'demo-mbp · claude-code');
+  assert.equal(items[1].fallbackSummary, 'Turn completed (idle)');
+  assert.equal(items[2].fallbackSummary, 'Tool activity: Bash');
+  assert.equal(items[3].badge, 'question');
+  assert.equal(items[3].text, 'Deploy now?');
+  assert.equal(items[4].text, '[Yes] Yes, deploy to staging');
+
+  const updatesOnly = filterTimeline(items, 'updates');
+  assert.deepEqual(
+    updatesOnly.map((i) => i.id),
+    ['m2', 'e2', 'm1', 'e1']
+  );
+  assert.equal(filterTimeline(items, 'all').length, 6);
 });

@@ -14,6 +14,7 @@ import {
   renderNodeGroup,
   formatRecoveryCodesText,
   mergeTimeline,
+  filterTimeline,
 } from './board.js';
 
 const pb = new PocketBase(window.location.origin);
@@ -1687,11 +1688,207 @@ function renderDoctor() {
 
 function renderProject(projectId) {
   const msgBox = el('div');
+  const overviewHost = el('div');
   const host = el('div');
   const sessionsHost = el('div');
   const timelineHost = el('div');
 
   const safeFilterId = String(projectId).replace(/["\\]/g, '');
+  let timelineFilter = 'updates';
+  let lastTimelineItems = [];
+
+  function renderOverview(proj, ws) {
+    const wsName = (ws && ws.name) || '';
+    const wsColor = (ws && ws.color) || '';
+    const badges = [];
+    if (wsName) {
+      badges.push(
+        el('span', { className: 'badge badge--ws' }, [
+          el('span', {
+            className: 'ws-dot',
+            style: wsColor ? { backgroundColor: wsColor } : undefined,
+          }),
+          el('span', { text: wsName }),
+        ])
+      );
+    }
+    badges.push(
+      el('span', {
+        className: `badge ${proj.env === 'prod' ? 'badge--prod' : ''}`,
+        text: proj.env === 'prod' ? 'prod' : 'dev',
+      })
+    );
+    if (proj.archived) {
+      badges.push(el('span', { className: 'badge badge--revoked', text: 'archived' }));
+    }
+
+    const overviewChildren = [
+      el('div', { className: 'project-overview__top' }, [
+        el('div', { className: 'project-overview__title-row' }, [
+          el('h1', { className: 'page-title', text: proj.title || 'Untitled project' }),
+          ...badges,
+        ]),
+        el('a', { className: 'btn btn--sm', href: '#/', text: 'Back to board' }),
+      ]),
+      proj.key ? el('div', { className: 'project-overview__key', text: proj.key }) : null,
+      proj.goal ? el('p', { className: 'project-overview__goal', text: proj.goal }) : null,
+      proj.status ? el('p', { className: 'project-overview__status', text: proj.status }) : null,
+    ];
+
+    overviewHost.replaceChildren(
+      el('section', { className: 'panel panel--wide' }, overviewChildren)
+    );
+  }
+
+  function renderTimelineSection() {
+    const allItems = lastTimelineItems;
+    const updatesItems = filterTimeline(allItems, 'updates');
+    const effectiveFilter =
+      timelineFilter === 'updates' && updatesItems.length === 0 && allItems.length > 0
+        ? 'all'
+        : timelineFilter;
+    const visible = effectiveFilter === 'updates' ? updatesItems : allItems;
+
+    const toolbar = el('div', { className: 'timeline__toolbar' }, [
+      el('h2', { className: 'page-title', text: 'Update & Event History' }),
+      allItems.length > 0
+        ? el('div', { className: 'actions' }, [
+            el('button', {
+              type: 'button',
+              className: `btn btn--sm ${effectiveFilter === 'updates' ? 'btn--primary' : ''}`,
+              text: `Updates & messages (${updatesItems.length})`,
+              onClick: () => {
+                timelineFilter = 'updates';
+                renderTimelineSection();
+              },
+            }),
+            el('button', {
+              type: 'button',
+              className: `btn btn--sm ${effectiveFilter === 'all' ? 'btn--primary' : ''}`,
+              text: `All events (${allItems.length})`,
+              onClick: () => {
+                timelineFilter = 'all';
+                renderTimelineSection();
+              },
+            }),
+          ])
+        : null,
+    ]);
+
+    if (allItems.length === 0) {
+      timelineHost.replaceChildren(
+        el('section', { className: 'panel panel--wide' }, [
+          toolbar,
+          el('p', { className: 'field__hint', text: 'No events or owner messages recorded yet.' }),
+        ])
+      );
+      return;
+    }
+
+    if (visible.length === 0) {
+      timelineHost.replaceChildren(
+        el('section', { className: 'panel panel--wide' }, [
+          toolbar,
+          el('p', {
+            className: 'field__hint',
+            text: 'No status updates or owner messages yet. Switch to "All events" to inspect lifecycle pings.',
+          }),
+        ])
+      );
+      return;
+    }
+
+    const timelineItems = visible.map((item) => {
+      const badges = [el('span', { className: 'badge', text: item.badge })];
+      if (item.deliveryStatus) {
+        badges.push(
+          el('span', {
+            className: `badge ${
+              item.deliveryStatus === 'acked'
+                ? 'badge--active'
+                : item.deliveryStatus === 'ambiguous'
+                  ? 'badge--warn'
+                  : 'badge--queued'
+            }`,
+            text: item.deliveryStatus,
+          })
+        );
+      }
+      if (item.nodeLabel) {
+        badges.push(el('span', { className: 'timeline__meta', text: item.nodeLabel }));
+      }
+      const timeText = item.at ? `${ageLabel(item.at)} ago · ${item.at}` : '—';
+
+      const detailRows = [];
+      const addDetail = (k, v) => {
+        if (v === undefined || v === null || v === '') return;
+        detailRows.push(el('span', { className: 'timeline__details-key', text: k }));
+        detailRows.push(el('span', { className: 'timeline__details-val', text: String(v) }));
+      };
+      addDetail('Source', item.source);
+      addDetail('Type', item.eventType);
+      addDetail('Record ID', item.id);
+      if (item.nodeLabel) addDetail('Node', item.nodeLabel);
+      if (item.harnessSessionId) addDetail('Harness session', item.harnessSessionId);
+      if (item.sessionId) addDetail('Session ID', item.sessionId);
+      if (item.at) addDetail('Server time', item.at);
+      if (item.source === 'message') {
+        if (item.origin) addDetail('Origin', item.origin);
+        if (item.seq !== null) addDetail('Sequence', `#${item.seq}`);
+        if (item.deliveryStatus) addDetail('Delivery', item.deliveryStatus);
+        if (item.choice) addDetail('Choice', item.choice);
+        if (item.expires) addDetail('Expires', item.expires);
+      } else if (item.truncated) {
+        addDetail('Truncated', 'true (clipped to 4 KB)');
+      }
+
+      const detailsBodyChildren = [
+        el('div', { className: 'timeline__details-grid' }, detailRows),
+      ];
+      if (item.source === 'event') {
+        let formattedPayload = '{}';
+        try {
+          formattedPayload = JSON.stringify(item.payload || {}, null, 2);
+        } catch (_) {
+          formattedPayload = String(item.payload || '');
+        }
+        detailsBodyChildren.push(
+          el('pre', { className: 'timeline__payload', text: formattedPayload })
+        );
+      }
+
+      const detailsEl = el('details', { className: 'timeline__details' }, [
+        el('summary', { className: 'timeline__details-summary', text: 'Details' }),
+        el('div', { className: 'timeline__details-body' }, detailsBodyChildren),
+      ]);
+
+      return el(
+        'li',
+        {
+          className: `timeline__item ${item.source === 'message' ? 'timeline__item--message' : ''}`,
+        },
+        [
+          el('div', { className: 'timeline__header' }, [
+            el('div', { className: 'card__badges' }, badges),
+            el('span', { className: 'card__age', text: timeText }),
+          ]),
+          item.text
+            ? el('p', { className: 'timeline__text', text: item.text })
+            : item.fallbackSummary
+              ? el('p', { className: 'timeline__fallback', text: item.fallbackSummary })
+              : null,
+          detailsEl,
+        ]
+      );
+    });
+
+    timelineHost.replaceChildren(
+      el('section', { className: 'panel panel--wide' }, [
+        toolbar,
+        el('ul', { className: 'timeline', style: { marginTop: '12px' } }, timelineItems),
+      ])
+    );
+  }
 
   async function loadSessionsAndTimeline() {
     try {
@@ -1737,7 +1934,15 @@ function renderProject(projectId) {
             el('div', { className: 'node-group__header' }, [
               el('div', { className: 'list-item__info' }, [
                 el('div', { className: 'list-item__title', text: label }),
-                el('div', { className: 'list-item__meta', text: `Last event ${age}` }),
+                el('div', {
+                  className: 'list-item__meta',
+                  text: [
+                    `Last event ${age}`,
+                    s.harness_session_id ? `session ${s.harness_session_id}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                }),
               ]),
               el('div', { className: 'actions' }, [
                 el('span', {
@@ -1823,57 +2028,16 @@ function renderProject(projectId) {
       }
 
       // 2. Update & Event History Timeline
-      const merged = mergeTimeline(
-        (evPage && evPage.items) || [],
-        (msgPage && msgPage.items) || []
-      );
-      if (merged.length === 0) {
-        timelineHost.replaceChildren(
-          el('section', { className: 'panel panel--wide' }, [
-            el('h2', { className: 'page-title', text: 'Update & Event History' }),
-            el('p', { className: 'field__hint', text: 'No events or owner messages recorded yet.' }),
-          ])
-        );
-      } else {
-        const timelineItems = merged.map((item) => {
-          const badges = [el('span', { className: 'badge', text: item.badge })];
-          if (item.deliveryStatus) {
-            badges.push(
-              el('span', {
-                className: `badge ${
-                  item.deliveryStatus === 'acked'
-                    ? 'badge--active'
-                    : item.deliveryStatus === 'ambiguous'
-                      ? 'badge--warn'
-                      : 'badge--queued'
-                }`,
-                text: item.deliveryStatus,
-              })
-            );
-          }
-          const timeText = item.at ? `${ageLabel(item.at)} ago · ${item.at}` : '—';
-          return el(
-            'li',
-            {
-              className: `timeline__item ${item.source === 'message' ? 'timeline__item--message' : ''}`,
-            },
-            [
-              el('div', { className: 'timeline__header' }, [
-                el('div', { className: 'card__badges' }, badges),
-                el('span', { className: 'card__age', text: timeText }),
-              ]),
-              item.text ? el('p', { className: 'timeline__text', text: item.text }) : null,
-            ]
-          );
-        });
-
-        timelineHost.replaceChildren(
-          el('section', { className: 'panel panel--wide' }, [
-            el('h2', { className: 'page-title', text: 'Update & Event History' }),
-            el('ul', { className: 'timeline', style: { marginTop: '12px' } }, timelineItems),
-          ])
-        );
+      const sessionsById = {};
+      for (const s of sessList || []) {
+        if (s && s.id) sessionsById[s.id] = s;
       }
+      lastTimelineItems = mergeTimeline(
+        (evPage && evPage.items) || [],
+        (msgPage && msgPage.items) || [],
+        sessionsById
+      );
+      renderTimelineSection();
     } catch (err) {
       showAlert(msgBox, 'error', `Failed to load project history: ${errorMessage(err)}`);
     }
@@ -1882,7 +2046,9 @@ function renderProject(projectId) {
   async function loadProject() {
     try {
       const proj = await pb.collection('projects').getOne(projectId, { expand: 'workspace' });
-      const wsName = (proj.expand && proj.expand.workspace && proj.expand.workspace.name) || '';
+      const ws = (proj.expand && proj.expand.workspace) || null;
+      const wsName = (ws && ws.name) || '';
+      renderOverview(proj, ws);
 
       const titleInput = el('input', {
         className: 'input',
@@ -1893,11 +2059,13 @@ function renderProject(projectId) {
       });
       const goalInput = el('textarea', {
         className: 'textarea',
+        rows: '3',
         maxlength: '1000',
         value: proj.goal || '',
       });
       const statusInput = el('textarea', {
         className: 'textarea',
+        rows: '5',
         maxlength: '1000',
         value: proj.status || '',
       });
@@ -1992,10 +2160,15 @@ function renderProject(projectId) {
         cancelDeleteBtn
       );
 
-      const unregisterHint = el('p', {
-        className: 'field__hint',
-        text: 'Archive ends active sessions, ignores future hook events, and keeps history (re-open anytime from "Show archived" on the board). To also silence local hooks on your machine, run `cote remove` in the repo. Delete permanently wipes the project and its entire history.',
-      });
+      const unregisterHint = el('p', { className: 'field__hint' }, [
+        el('span', {
+          text: 'Archive ends active sessions, ignores future hook events, and keeps history (re-open anytime from "Show archived" on the board). To also silence local hooks on your machine, run ',
+        }),
+        el('code', { text: 'cote remove' }),
+        el('span', {
+          text: ' in the repo. Delete permanently wipes the project and its entire history.',
+        }),
+      ]);
 
       const form = el(
         'form',
@@ -2014,7 +2187,8 @@ function renderProject(projectId) {
               status_interval_min: rawInterval === '' ? null : Number(rawInterval),
             };
             try {
-              await pb.collection('projects').update(proj.id, payload);
+              const updated = await pb.collection('projects').update(proj.id, payload);
+              renderOverview({ ...proj, ...updated }, ws);
               showAlert(msgBox, 'success', 'Project updated.');
             } catch (err) {
               showAlert(msgBox, 'error', `Save failed: ${errorMessage(err)}`);
@@ -2068,12 +2242,12 @@ function renderProject(projectId) {
     }
   }
 
-  const panel = el('section', { className: 'panel panel--wide' }, [
-    el('h1', { className: 'page-title', text: 'Project settings' }),
+  const settingsPanel = el('section', { className: 'panel panel--wide' }, [
+    el('h2', { className: 'page-title', text: 'Project settings' }),
     msgBox,
     host,
   ]);
-  appEl.replaceChildren(panel, sessionsHost, timelineHost);
+  appEl.replaceChildren(overviewHost, sessionsHost, timelineHost, settingsPanel);
   loadProject();
   loadSessionsAndTimeline();
 }

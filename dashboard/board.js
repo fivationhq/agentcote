@@ -961,25 +961,71 @@ export function formatRecoveryCodesText(codes, origin = '') {
   return lines.filter((line, idx) => !(idx === 1 && line === '')).join('\n');
 }
 
-export function mergeTimeline(events, messages) {
+function timelineFallback(eventType, payload) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  switch (eventType) {
+    case 'heartbeat':
+      return p.tool ? `Tool activity: ${String(p.tool)}` : 'Session heartbeat';
+    case 'turn.end':
+      return 'Turn completed (idle)';
+    case 'session.start':
+      return 'Session started';
+    case 'session.end':
+      return 'Session ended';
+    case 'error':
+      return 'Error event';
+    case 'question':
+      return 'Question raised';
+    case 'permission.request':
+      return 'Permission requested';
+    case 'stop':
+      return 'Wrap-up requested';
+    default:
+      return '';
+  }
+}
+
+function resolveSessionMeta(sessionId, sessionsById) {
+  const sid = sessionId ? String(sessionId) : '';
+  const sess = (sid && sessionsById && sessionsById[sid]) || null;
+  const node = (sess && sess.expand && sess.expand.node) || null;
+  const nodeLabel = [node && node.machine, node && node.harness].filter(Boolean).join(' · ');
+  const harnessSessionId = (sess && sess.harness_session_id) ? String(sess.harness_session_id) : '';
+  return { sessionId: sid, nodeLabel, harnessSessionId };
+}
+
+export function mergeTimeline(events, messages, sessionsById = {}) {
   const items = [];
 
   for (const ev of events || []) {
     if (!ev) continue;
     const ts = parseTimestamp(ev.at);
     const payload = ev.payload && typeof ev.payload === 'object' ? ev.payload : {};
+    const eventType = String(ev.type || 'event');
     const text =
       payload.text !== undefined
         ? String(payload.text)
         : payload.summary !== undefined
           ? String(payload.summary)
           : '';
+    const meta = resolveSessionMeta(ev.session, sessionsById);
     items.push({
       id: String(ev.id || ''),
       source: 'event',
-      badge: String(ev.type || 'event'),
+      eventType,
+      badge: eventType,
       text,
+      fallbackSummary: timelineFallback(eventType, payload),
+      payload,
+      truncated: Boolean(ev.truncated),
       deliveryStatus: '',
+      choice: '',
+      origin: '',
+      seq: null,
+      expires: '',
+      sessionId: meta.sessionId,
+      nodeLabel: meta.nodeLabel,
+      harnessSessionId: meta.harnessSessionId,
       at: ev.at ? String(ev.at) : '',
       timestamp: Number.isNaN(ts) ? 0 : ts,
     });
@@ -1000,13 +1046,28 @@ export function mergeTimeline(events, messages) {
       ts = parseTimestamp(msg.lease_until);
       atStr = String(msg.lease_until);
     }
-    const text = msg.body ? String(msg.body) : msg.choice ? String(msg.choice) : '';
+    const kind = String(msg.kind || 'instruct');
+    const choice = msg.choice ? String(msg.choice) : '';
+    const body = msg.body ? String(msg.body) : '';
+    const text = choice && body ? `[${choice}] ${body}` : body || choice;
+    const meta = resolveSessionMeta(msg.session, sessionsById);
     items.push({
       id: String(msg.id || ''),
       source: 'message',
-      badge: `owner: ${String(msg.kind || 'instruct')}`,
+      eventType: kind,
+      badge: `owner: ${kind}`,
       text,
+      fallbackSummary: timelineFallback(kind, null),
+      payload: null,
+      truncated: false,
       deliveryStatus: String(msg.status || ''),
+      choice,
+      origin: msg.origin ? String(msg.origin) : '',
+      seq: msg.seq !== undefined && msg.seq !== null ? msg.seq : null,
+      expires: msg.expires ? String(msg.expires) : '',
+      sessionId: meta.sessionId,
+      nodeLabel: meta.nodeLabel,
+      harnessSessionId: meta.harnessSessionId,
       at: atStr,
       timestamp: Number.isNaN(ts) ? 0 : ts,
     });
@@ -1014,4 +1075,16 @@ export function mergeTimeline(events, messages) {
 
   items.sort((a, b) => b.timestamp - a.timestamp);
   return items;
+}
+
+export function filterTimeline(items, filterMode = 'updates') {
+  const list = Array.isArray(items) ? items : [];
+  if (filterMode !== 'updates') return list;
+  return list.filter((item) => {
+    if (!item) return false;
+    if (item.source === 'message') return true;
+    if (item.eventType === 'heartbeat') return false;
+    if (item.eventType === 'turn.end' && !item.text) return false;
+    return true;
+  });
 }
