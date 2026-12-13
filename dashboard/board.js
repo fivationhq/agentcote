@@ -235,17 +235,28 @@ export function renderCard(doc, s) {
 }
 
 const KNOWN_HARNESSES = ['antigravity', 'claude-code', 'codex', 'opencode'];
+const INSTALL_UNIX =
+  'curl -fsSL https://github.com/example-org/agent-hub/releases/latest/download/install.sh | sh';
+const INSTALL_WINDOWS =
+  'irm https://github.com/example-org/agent-hub/releases/latest/download/install.ps1 | iex';
+const AGENT_PROMPT =
+  'Set up Agent Hub and register this project using the project-ops skill';
 
-export function enrollCommands(origin, harness = 'claude-code') {
+export function enrollCommands(origin, harness = 'claude-code', os = 'unix') {
   const cleanOrigin = String(origin || 'http://127.0.0.1:8090').replace(/\/+$/, '');
   const h = KNOWN_HARNESSES.includes(harness) ? harness : 'claude-code';
+  const targetOS = os === 'windows' ? 'windows' : 'unix';
   return {
     harness: h,
+    os: targetOS,
+    install: targetOS === 'windows' ? INSTALL_WINDOWS : INSTALL_UNIX,
+    init: `hub init --hub ${cleanOrigin} --harness ${h}`,
     login: `hub login --hub ${cleanOrigin}`,
     rules: 'hub rules init --workspace ask',
     enroll: `hub enroll --harness ${h}`,
     add: `hub add --harness ${h} --title "My Project" --goal "Project goal" --status "Initial setup"`,
-    agentPrompt: 'Set up Agent Hub and register this project using the project-ops skill',
+    prompt: AGENT_PROMPT,
+    agentPrompt: AGENT_PROMPT,
   };
 }
 

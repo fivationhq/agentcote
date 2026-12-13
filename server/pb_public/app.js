@@ -3,6 +3,10 @@ import { columns, ageLabel, renderCard, enrollCommands, renderChecklist } from '
 
 const pb = new PocketBase(window.location.origin);
 const FOCUS_KEY = 'hub.focus';
+const OS_TABS = [
+  { id: 'unix', label: 'macOS / Linux' },
+  { id: 'windows', label: 'Windows' },
+];
 const HARNESS_TABS = [
   { id: 'antigravity', label: 'Antigravity' },
   { id: 'claude-code', label: 'Claude Code' },
@@ -642,6 +646,11 @@ function renderBoard() {
 function renderEnroll() {
   const msgBox = el('div');
   const wsContainer = el('div', { className: 'checkbox-list' });
+  const osTabsEl = el('div', {
+    className: 'tabs',
+    role: 'tablist',
+    'aria-label': 'Select operating system',
+  });
   const guideTabsEl = el('div', {
     className: 'tabs',
     role: 'tablist',
@@ -649,9 +658,25 @@ function renderEnroll() {
   });
   const guideStepsEl = el('div', { className: 'guide-steps' });
 
+  let selectedOS = /Windows/i.test(navigator.userAgent || '') ? 'windows' : 'unix';
   let selectedHarness = 'claude-code';
 
   function drawGuide() {
+    const osBtns = OS_TABS.map((item) => {
+      const active = selectedOS === item.id;
+      return el('button', {
+        type: 'button',
+        className: `tab ${active ? 'tab--active' : ''}`,
+        'aria-pressed': active ? 'true' : 'false',
+        text: item.label,
+        onClick: () => {
+          selectedOS = item.id;
+          drawGuide();
+        },
+      });
+    });
+    osTabsEl.replaceChildren(...osBtns);
+
     const tabBtns = HARNESS_TABS.map((h) => {
       const active = selectedHarness === h.id;
       return el('button', {
@@ -667,31 +692,33 @@ function renderEnroll() {
     });
     guideTabsEl.replaceChildren(...tabBtns);
 
-    const cmds = enrollCommands(window.location.origin, selectedHarness);
+    const cmds = enrollCommands(window.location.origin, selectedHarness, selectedOS);
     guideStepsEl.replaceChildren(
       el('div', { className: 'guide-step' }, [
-        el('div', { className: 'guide-step__title', text: '1. Point the CLI at this hub' }),
-        createCommandBlock(cmds.login),
-      ]),
-      el('div', { className: 'guide-step' }, [
-        el('div', { className: 'guide-step__title', text: '2. Initialize workspace rules' }),
-        createCommandBlock(cmds.rules),
-      ]),
-      el('div', { className: 'guide-step' }, [
         el('div', {
           className: 'guide-step__title',
-          text: '3. Start enrollment on your machine, then approve the code below',
+          text: '1. Install the CLI (skip if already installed)',
         }),
-        createCommandBlock(cmds.enroll),
+        createCommandBlock(cmds.install),
       ]),
       el('div', { className: 'guide-step' }, [
         el('div', {
           className: 'guide-step__title',
-          text: '4. Register a project via CLI (or ask your agent)',
+          text: '2. Run one-command setup on your machine',
+        }),
+        createCommandBlock(cmds.init),
+        el('div', {
+          className: 'field__hint',
+          text: 'Or paste this prompt into Antigravity, Claude Code, or Codex:',
+        }),
+        createCommandBlock(cmds.prompt),
+      ]),
+      el('div', { className: 'guide-step' }, [
+        el('div', {
+          className: 'guide-step__title',
+          text: '3. Approve the 8-char code below, then register any project folder',
         }),
         createCommandBlock(cmds.add),
-        el('div', { className: 'field__hint', text: 'Or paste this prompt into your agent:' }),
-        createCommandBlock(cmds.agentPrompt),
       ])
     );
   }
@@ -700,8 +727,9 @@ function renderEnroll() {
     el('h1', { className: 'page-title', text: 'Machine enrollment guide' }),
     el('p', {
       className: 'page-subtitle',
-      text: 'Pick your coding harness and run these commands on the machine you want to connect.',
+      text: 'Pick your OS and coding harness, run `hub init`, and approve the code below.',
     }),
+    osTabsEl,
     guideTabsEl,
     guideStepsEl,
   ]);

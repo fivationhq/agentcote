@@ -179,19 +179,27 @@ test('renders text not html', () => {
   assert.ok(text.includes('<iframe src=x></iframe>'));
 });
 
-test('enrollCommands returns CLI commands and agent prompt per harness', () => {
+test('enrollCommands returns OS-specific install, hub init, add, and prompt per harness', () => {
   const harnesses = ['antigravity', 'claude-code', 'codex', 'opencode'];
   for (const h of harnesses) {
-    const cmds = enrollCommands('https://hub.example.com/', h);
-    assert.equal(cmds.harness, h);
-    assert.equal(cmds.login, 'hub login --hub https://hub.example.com');
-    assert.equal(cmds.rules, 'hub rules init --workspace ask');
-    assert.equal(cmds.enroll, `hub enroll --harness ${h}`);
-    assert.ok(cmds.add.startsWith(`hub add --harness ${h} `));
+    const unixCmds = enrollCommands('https://hub.example.com/', h);
+    assert.equal(unixCmds.harness, h);
+    assert.equal(unixCmds.os, 'unix');
+    assert.ok(unixCmds.install.includes('install.sh'));
+    assert.equal(unixCmds.init, `hub init --hub https://hub.example.com --harness ${h}`);
+    assert.ok(unixCmds.add.startsWith(`hub add --harness ${h} `));
     assert.equal(
-      cmds.agentPrompt,
+      unixCmds.prompt,
       'Set up Agent Hub and register this project using the project-ops skill'
     );
+
+    const winCmds = enrollCommands('https://hub.example.com/', h, 'windows');
+    assert.equal(winCmds.harness, h);
+    assert.equal(winCmds.os, 'windows');
+    assert.ok(winCmds.install.includes('install.ps1'));
+    assert.equal(winCmds.init, `hub init --hub https://hub.example.com --harness ${h}`);
+    assert.ok(winCmds.add.startsWith(`hub add --harness ${h} `));
+    assert.equal(winCmds.prompt, unixCmds.prompt);
   }
 });
 
