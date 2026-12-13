@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseHTML } from 'linkedom';
-import { columns, ageLabel, renderCard } from './board.js';
+import { columns, ageLabel, renderCard, enrollCommands, renderChecklist } from './board.js';
 
 test('groups by state and excludes ended/archived', () => {
   const sessions = [
@@ -177,4 +177,69 @@ test('renders text not html', () => {
   assert.ok(text.includes('<svg onload=alert(1)>'));
   assert.ok(text.includes('<i>Acme</i>'));
   assert.ok(text.includes('<iframe src=x></iframe>'));
+});
+
+test('enrollCommands returns CLI commands and agent prompt per harness', () => {
+  const harnesses = ['antigravity', 'claude-code', 'codex', 'opencode'];
+  for (const h of harnesses) {
+    const cmds = enrollCommands('https://hub.example.com/', h);
+    assert.equal(cmds.harness, h);
+    assert.equal(cmds.login, 'hub login --hub https://hub.example.com');
+    assert.equal(cmds.rules, 'hub rules init --workspace ask');
+    assert.equal(cmds.enroll, `hub enroll --harness ${h}`);
+    assert.ok(cmds.add.startsWith(`hub add --harness ${h} `));
+    assert.equal(
+      cmds.agentPrompt,
+      'Set up Agent Hub and register this project using the project-ops skill'
+    );
+  }
+});
+
+test('renderChecklist renders done, missing, optional, and text not html', () => {
+  const { document: doc } = parseHTML('<!doctype html><html><body></body></html>');
+  const list = renderChecklist(doc, [
+    {
+      id: 'owner',
+      label: 'Owner account',
+      ok: true,
+      required: true,
+      detail: 'Owner account configured',
+      action: null,
+    },
+    {
+      id: 'nodes',
+      label: 'Enrolled nodes',
+      ok: false,
+      required: true,
+      detail: 'Enroll a machine with `hub enroll`',
+      action: { label: 'Enroll node', route: '#/enroll' },
+    },
+    {
+      id: 'xss_opt',
+      label: '<img src=x onerror=alert(1)>',
+      ok: false,
+      required: false,
+      detail: '<script>alert(1)</script>',
+      action: { label: '<b>Unsafe</b>', route: 'javascript:alert(1)' },
+    },
+  ]);
+
+  assert.equal(list.querySelector('img'), null);
+  assert.equal(list.querySelector('script'), null);
+  assert.equal(list.querySelector('b'), null);
+
+  const items = list.querySelectorAll('li');
+  assert.equal(items.length, 3);
+  assert.ok(items[0].textContent.includes('✓'));
+  assert.ok(items[0].textContent.includes('Owner account'));
+  assert.ok(items[1].textContent.includes('○'));
+  const enrollLink = items[1].querySelector('a');
+  assert.ok(enrollLink);
+  assert.equal(enrollLink.getAttribute('href'), '#/enroll');
+  assert.equal(enrollLink.textContent, 'Enroll node');
+
+  assert.ok(items[2].textContent.includes('Optional'));
+  assert.ok(items[2].textContent.includes('<img src=x onerror=alert(1)>'));
+  assert.ok(items[2].textContent.includes('<script>alert(1)</script>'));
+  assert.equal(items[2].querySelector('a'), null, 'non-hash action route must not render a link');
 });

@@ -1,8 +1,14 @@
 import PocketBase from './vendor/pocketbase.es.mjs';
-import { columns, ageLabel, renderCard } from './board.js';
+import { columns, ageLabel, renderCard, enrollCommands, renderChecklist } from './board.js';
 
 const pb = new PocketBase(window.location.origin);
 const FOCUS_KEY = 'hub.focus';
+const HARNESS_TABS = [
+  { id: 'antigravity', label: 'Antigravity' },
+  { id: 'claude-code', label: 'Claude Code' },
+  { id: 'codex', label: 'Codex' },
+  { id: 'opencode', label: 'OpenCode' },
+];
 const COLUMN_DEFS = [
   { key: 'needs_you', label: 'Needs you' },
   { key: 'working', label: 'Working' },
@@ -58,6 +64,50 @@ function showAlert(container, kind, text) {
   container.appendChild(el('div', { className: `alert alert--${kind}`, text }));
 }
 
+function countRemainingRequired(checks) {
+  let remaining = 0;
+  for (const c of checks || []) {
+    if (c && c.required !== false && !c.ok) {
+      remaining += 1;
+    }
+  }
+  return remaining;
+}
+
+function createCommandBlock(commandText) {
+  const codeEl = el('code', { className: 'cmd-block__code', text: commandText });
+  const copyBtn = el('button', {
+    type: 'button',
+    className: 'btn cmd-block__copy',
+    text: 'Copy',
+    onClick: async () => {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(commandText);
+        } else {
+          const ta = el('textarea', { value: commandText });
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        }
+        copyBtn.textContent = 'Copied';
+        setTimeout(() => {
+          copyBtn.textContent = 'Copy';
+        }, 1500);
+      } catch (_) {
+        copyBtn.textContent = 'Failed';
+        setTimeout(() => {
+          copyBtn.textContent = 'Copy';
+        }, 1500);
+      }
+    },
+  });
+  return el('div', { className: 'cmd-block' }, [codeEl, copyBtn]);
+}
+
 function errorMessage(err, fallback = 'Request failed') {
   if (!err) return fallback;
   if (err.response && typeof err.response === 'object') {
@@ -103,6 +153,9 @@ function parseRoute() {
   }
   if (path === '/workspaces') {
     return { name: 'workspaces', path };
+  }
+  if (path === '/doctor') {
+    return { name: 'doctor', path };
   }
   return { name: 'board', path: '/' };
 }
@@ -400,6 +453,7 @@ function renderLogin() {
 }
 
 function renderBoard() {
+  const bannerBox = el('div');
   const msgBox = el('div');
   const tabsEl = el('div', { className: 'tabs', role: 'tablist', 'aria-label': 'Workspace focus' });
   const boardEl = el('div', { className: 'board' });
@@ -482,16 +536,35 @@ function renderBoard() {
     boardEl.replaceChildren(...colEls);
   }
 
+  function drawSetupBanner(status) {
+    bannerBox.replaceChildren();
+    if (!status || status.ready) return;
+    const remaining = countRemainingRequired(status.checks);
+    const label =
+      remaining === 1
+        ? 'Setup incomplete — 1 required step remaining'
+        : `Setup incomplete — ${remaining} required steps remaining`;
+    const banner = el('div', { className: 'setup-banner' }, [
+      el('span', { className: 'setup-banner__text', text: label }),
+      el('div', { className: 'actions' }, [
+        el('a', { className: 'btn', href: '#/doctor', text: 'Status checklist' }),
+        el('a', { className: 'btn btn--primary', href: '#/enroll', text: 'Enroll machine' }),
+      ]),
+    ]);
+    bannerBox.appendChild(banner);
+  }
+
   async function loadBoardData() {
     if (disposed) return;
     try {
-      const [wsList, sessList, openReqs] = await Promise.all([
+      const [wsList, sessList, openReqs, status] = await Promise.all([
         pb.collection('workspaces').getFullList({ sort: 'name' }),
         pb.collection('sessions').getFullList({
           expand: 'project,project.workspace,node',
           sort: '-last_event_at',
         }),
         pb.collection('requests').getFullList({ filter: 'status = "open"' }),
+        pb.send('/api/hub/status', { method: 'GET' }).catch(() => null),
       ]);
       if (disposed) return;
 
@@ -516,6 +589,7 @@ function renderBoard() {
         };
       });
 
+      drawSetupBanner(status);
       showAlert(msgBox, '', '');
       drawTabs();
       drawColumns();
@@ -551,7 +625,7 @@ function renderBoard() {
     refreshBtn,
   ]);
 
-  appEl.replaceChildren(header, msgBox, tabsEl, boardEl);
+  appEl.replaceChildren(header, bannerBox, msgBox, tabsEl, boardEl);
   loadBoardData();
 
   pb.collection('sessions').subscribe('*', scheduleRefresh).catch(() => {});
@@ -568,6 +642,70 @@ function renderBoard() {
 function renderEnroll() {
   const msgBox = el('div');
   const wsContainer = el('div', { className: 'checkbox-list' });
+  const guideTabsEl = el('div', {
+    className: 'tabs',
+    role: 'tablist',
+    'aria-label': 'Select coding harness',
+  });
+  const guideStepsEl = el('div', { className: 'guide-steps' });
+
+  let selectedHarness = 'claude-code';
+
+  function drawGuide() {
+    const tabBtns = HARNESS_TABS.map((h) => {
+      const active = selectedHarness === h.id;
+      return el('button', {
+        type: 'button',
+        className: `tab ${active ? 'tab--active' : ''}`,
+        'aria-pressed': active ? 'true' : 'false',
+        text: h.label,
+        onClick: () => {
+          selectedHarness = h.id;
+          drawGuide();
+        },
+      });
+    });
+    guideTabsEl.replaceChildren(...tabBtns);
+
+    const cmds = enrollCommands(window.location.origin, selectedHarness);
+    guideStepsEl.replaceChildren(
+      el('div', { className: 'guide-step' }, [
+        el('div', { className: 'guide-step__title', text: '1. Point the CLI at this hub' }),
+        createCommandBlock(cmds.login),
+      ]),
+      el('div', { className: 'guide-step' }, [
+        el('div', { className: 'guide-step__title', text: '2. Initialize workspace rules' }),
+        createCommandBlock(cmds.rules),
+      ]),
+      el('div', { className: 'guide-step' }, [
+        el('div', {
+          className: 'guide-step__title',
+          text: '3. Start enrollment on your machine, then approve the code below',
+        }),
+        createCommandBlock(cmds.enroll),
+      ]),
+      el('div', { className: 'guide-step' }, [
+        el('div', {
+          className: 'guide-step__title',
+          text: '4. Register a project via CLI (or ask your agent)',
+        }),
+        createCommandBlock(cmds.add),
+        el('div', { className: 'field__hint', text: 'Or paste this prompt into your agent:' }),
+        createCommandBlock(cmds.agentPrompt),
+      ])
+    );
+  }
+
+  const guidePanel = el('section', { className: 'panel panel--wide' }, [
+    el('h1', { className: 'page-title', text: 'Machine enrollment guide' }),
+    el('p', {
+      className: 'page-subtitle',
+      text: 'Pick your coding harness and run these commands on the machine you want to connect.',
+    }),
+    guideTabsEl,
+    guideStepsEl,
+  ]);
+
   const codeInput = el('input', {
     className: 'input input--code',
     type: 'text',
@@ -665,8 +803,8 @@ function renderEnroll() {
     ]
   );
 
-  const panel = el('section', { className: 'panel' }, [
-    el('h1', { className: 'page-title', text: 'Approve machine enrollment' }),
+  const approvePanel = el('section', { className: 'panel panel--wide' }, [
+    el('h2', { className: 'page-title', text: 'Approve enrollment code' }),
     el('p', {
       className: 'page-subtitle',
       text: 'Enter the code from `hub enroll` and pick which workspaces this machine may report to.',
@@ -675,8 +813,109 @@ function renderEnroll() {
     form,
   ]);
 
-  appEl.replaceChildren(panel);
+  drawGuide();
+  appEl.replaceChildren(guidePanel, approvePanel);
   loadWorkspaces();
+}
+
+function renderDoctor() {
+  const msgBox = el('div');
+  const badgeHost = el('div');
+  const statsHost = el('div');
+  const checklistHost = el('div');
+
+  const refreshBtn = el('button', {
+    type: 'button',
+    className: 'btn',
+    text: 'Refresh',
+    onClick: () => loadStatus(),
+  });
+
+  async function loadStatus() {
+    refreshBtn.disabled = true;
+    try {
+      const status = await pb.send('/api/hub/status', { method: 'GET' });
+      showAlert(msgBox, '', '');
+
+      const remaining = countRemainingRequired(status.checks);
+      const badge = el('span', {
+        className: `badge ${status.ready ? 'badge--active' : 'badge--warn'}`,
+        text: status.ready
+          ? 'Setup complete'
+          : remaining === 1
+            ? '1 required step remaining'
+            : `${remaining} required steps remaining`,
+      });
+      badgeHost.replaceChildren(badge);
+
+      const counts = status.counts || {};
+      const harnesses =
+        Array.isArray(status.harnesses_enrolled) && status.harnesses_enrolled.length > 0
+          ? status.harnesses_enrolled.join(', ')
+          : 'None';
+
+      const statGrid = el('div', { className: 'stat-grid' }, [
+        el('div', { className: 'stat-card' }, [
+          el('span', { className: 'stat-card__value', text: String(counts.workspaces ?? 0) }),
+          el('span', { className: 'stat-card__label', text: 'Workspaces' }),
+        ]),
+        el('div', { className: 'stat-card' }, [
+          el('span', { className: 'stat-card__value', text: String(counts.active_nodes ?? 0) }),
+          el('span', { className: 'stat-card__label', text: 'Active Nodes' }),
+        ]),
+        el('div', { className: 'stat-card' }, [
+          el('span', { className: 'stat-card__value', text: String(counts.projects ?? 0) }),
+          el('span', { className: 'stat-card__label', text: 'Projects' }),
+        ]),
+        el('div', { className: 'stat-card' }, [
+          el('span', { className: 'stat-card__value', text: String(counts.active_sessions ?? 0) }),
+          el('span', { className: 'stat-card__label', text: 'Active Sessions' }),
+        ]),
+        el('div', { className: 'stat-card' }, [
+          el('span', { className: 'stat-card__value stat-card__value--small', text: harnesses }),
+          el('span', { className: 'stat-card__label', text: 'Enrolled Harnesses' }),
+        ]),
+      ]);
+      statsHost.replaceChildren(statGrid);
+
+      checklistHost.replaceChildren(renderChecklist(document, status.checks || []));
+    } catch (err) {
+      if (err && err.status === 401) {
+        pb.authStore.clear();
+        window.location.hash = '#/login';
+        return;
+      }
+      showAlert(msgBox, 'error', `Failed to load hub status: ${errorMessage(err)}`);
+    } finally {
+      refreshBtn.disabled = false;
+    }
+  }
+
+  const panel = el('section', { className: 'panel panel--wide' }, [
+    el('div', { className: 'page-header' }, [
+      el('div', {}, [
+        el('h1', { className: 'page-title', text: 'Hub Status & Setup Doctor' }),
+        el('p', {
+          className: 'page-subtitle',
+          text: 'Verify hub readiness, enrolled machines, and active projects.',
+        }),
+      ]),
+      el('div', { className: 'actions' }, [badgeHost, refreshBtn]),
+    ]),
+    msgBox,
+    statsHost,
+    checklistHost,
+    el('div', { className: 'guide-step' }, [
+      el('div', {
+        className: 'guide-step__title',
+        text: 'Run local CLI diagnostics on your workstation',
+      }),
+      createCommandBlock('hub doctor'),
+    ]),
+  ]);
+
+  appEl.replaceChildren(panel);
+  loadStatus();
 }
 
 function renderProject(projectId) {
@@ -1076,6 +1315,8 @@ function renderRoute() {
     renderNodes();
   } else if (route.name === 'workspaces') {
     renderWorkspaces();
+  } else if (route.name === 'doctor') {
+    renderDoctor();
   } else {
     activeCleanup = renderBoard();
   }

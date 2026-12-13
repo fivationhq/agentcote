@@ -233,3 +233,86 @@ export function renderCard(doc, s) {
 
   return card;
 }
+
+const KNOWN_HARNESSES = ['antigravity', 'claude-code', 'codex', 'opencode'];
+
+export function enrollCommands(origin, harness = 'claude-code') {
+  const cleanOrigin = String(origin || 'http://127.0.0.1:8090').replace(/\/+$/, '');
+  const h = KNOWN_HARNESSES.includes(harness) ? harness : 'claude-code';
+  return {
+    harness: h,
+    login: `hub login --hub ${cleanOrigin}`,
+    rules: 'hub rules init --workspace ask',
+    enroll: `hub enroll --harness ${h}`,
+    add: `hub add --harness ${h} --title "My Project" --goal "Project goal" --status "Initial setup"`,
+    agentPrompt: 'Set up Agent Hub and register this project using the project-ops skill',
+  };
+}
+
+export function renderChecklist(doc, checks) {
+  const ul = doc.createElement('ul');
+  ul.className = 'checklist';
+
+  for (const item of checks || []) {
+    if (!item || typeof item !== 'object') continue;
+    const isOk = Boolean(item.ok);
+    const isRequired = item.required !== false;
+
+    const li = doc.createElement('li');
+    li.className = `checklist__item ${
+      isOk ? 'checklist__item--done' : isRequired ? 'checklist__item--missing' : 'checklist__item--optional'
+    }`;
+
+    const icon = doc.createElement('span');
+    icon.className = `checklist__icon ${isOk ? 'checklist__icon--done' : 'checklist__icon--missing'}`;
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = isOk ? '✓' : '○';
+    li.appendChild(icon);
+
+    const body = doc.createElement('div');
+    body.className = 'checklist__body';
+
+    const titleRow = doc.createElement('div');
+    titleRow.className = 'checklist__title-row';
+
+    const labelEl = doc.createElement('span');
+    labelEl.className = 'checklist__label';
+    labelEl.textContent = String(item.label || item.id || '');
+    titleRow.appendChild(labelEl);
+
+    if (!isRequired) {
+      const optBadge = doc.createElement('span');
+      optBadge.className = 'badge badge--optional';
+      optBadge.textContent = 'Optional';
+      titleRow.appendChild(optBadge);
+    }
+
+    body.appendChild(titleRow);
+
+    if (item.detail) {
+      const detailEl = doc.createElement('div');
+      detailEl.className = 'checklist__detail';
+      detailEl.textContent = String(item.detail);
+      body.appendChild(detailEl);
+    }
+
+    li.appendChild(body);
+
+    if (
+      item.action &&
+      typeof item.action === 'object' &&
+      typeof item.action.route === 'string' &&
+      item.action.route.startsWith('#/')
+    ) {
+      const actionLink = doc.createElement('a');
+      actionLink.className = 'btn checklist__action';
+      actionLink.setAttribute('href', item.action.route);
+      actionLink.textContent = String(item.action.label || 'Fix');
+      li.appendChild(actionLink);
+    }
+
+    ul.appendChild(li);
+  }
+
+  return ul;
+}
