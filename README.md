@@ -198,6 +198,10 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. In sho
 
 A *cote* is a shelter for pigeons. The logo is a Persian dovecote, a *kabootar-khaneh*: the round towers of central Iran where thousands of pigeons come home to roost. AgentCote is that tower for your agent sessions.
 
+The name and logo belong to Fivation AB and aren't covered by the Apache-2.0 license; see [docs/assets/README.md](docs/assets/README.md).
+
 ## License
 
 AgentCote is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).
+
+AgentCote is built, maintained, and sponsored by [Fivation AB](https://fivation.com).

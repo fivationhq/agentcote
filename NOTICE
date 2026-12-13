@@ -1,7 +1,10 @@
 AgentCote
-Copyright 2026 The AgentCote Authors
+Copyright 2026 Fivation AB and the AgentCote contributors
 
-This product includes software developed by the AgentCote contributors
-(https://github.com/fivationhq/agentcote), licensed under the Apache License 2.0.
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+Source: https://github.com/fivationhq/agentcote
 
-It builds on PocketBase (MIT License, https://pocketbase.io).
+The AgentCote name and logo belong to Fivation AB and are not licensed
+under the Apache License. See docs/assets/README.md.
+
+AgentCote builds on PocketBase (MIT License, https://pocketbase.io).

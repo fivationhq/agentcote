@@ -89,8 +89,8 @@ nfpms:
       - rpm
       - apk
     bindir: /usr/bin
-    vendor: AgentCote
-    maintainer: "The AgentCote Authors <https://github.com/fivationhq/agentcote>"
+    vendor: Fivation AB
+    maintainer: "Fivation AB <https://github.com/fivationhq/agentcote>"
     homepage: "https://github.com/fivationhq/agentcote"
     description: "CLI for AgentCote, a self-hosted monitor-only coding-agent hub"
     license: "Apache-2.0"

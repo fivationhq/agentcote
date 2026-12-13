@@ -42,9 +42,11 @@ CI runs the same commands on every push and pull request.
 
 ## License
 
-AgentCote is licensed under [Apache-2.0](LICENSE). By contributing, you agree that your contributions are licensed under Apache-2.0 too ("inbound = outbound"). No CLA is required.
+AgentCote is licensed under [Apache-2.0](LICENSE). You keep the copyright in your contributions; you license them under Apache-2.0 ("inbound = outbound"). No copyright assignment or CLA is required.
 
-The core will stay Apache-2.0. If optional paid services (such as hosting) are ever offered, they will be built as separate add-ons and will not change the license of this code.
+The AgentCote name and logo aren't covered by Apache-2.0; see [docs/assets/README.md](docs/assets/README.md).
+
+The core will stay Apache-2.0. If optional paid services are ever offered, they will be built as separate add-ons and will not change the license of this code.
 
 ## Adding a harness
 
