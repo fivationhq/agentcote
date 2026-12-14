@@ -99,7 +99,7 @@ func RunListen(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if !hl.Active {
 		remote := projectkey.Remote(cwd)
 		if ruleList, rErr := rules.LoadDefault(); rErr == nil {
-			matchedWS, matchedStatus, ruleMode = rules.ResolveMatch(ruleList, cwd, remote)
+			matchedWS, matchedStatus, ruleMode = rules.ResolveMatch(ruleList, projectkey.ResolveDir(cwd), remote)
 		}
 	}
 	effMode := rules.EffectiveMode(ruleMode, modeCap)
@@ -160,7 +160,7 @@ func RunListen(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 				return listenError(*stopHookFlag, stderr, "load rules: %v", err)
 			}
 			var ok bool
-			workspace, ok = rules.Resolve(ruleList, cwd, remote)
+			workspace, ok = rules.Resolve(ruleList, projectkey.ResolveDir(cwd), remote)
 			if !ok {
 				return listenError(*stopHookFlag, stderr, "no workspace matched current directory")
 			}

@@ -59,7 +59,7 @@ func RunContext(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: load rules: %v\n", err)
 		return 1
 	}
-	workspace, ok := rules.Resolve(ruleList, cwd, remote)
+	workspace, ok := rules.Resolve(ruleList, projectkey.ResolveDir(cwd), remote)
 	if !ok {
 		fmt.Fprintln(stderr, "error: no workspace matched current directory")
 		return 1

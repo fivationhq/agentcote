@@ -41,6 +41,7 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 	goal := fs.String("goal", "", "project goal")
 	status := fs.String("status", "", "initial project status")
 	workspaceFlag := fs.String("workspace", "", "target workspace name (overrides rules.yaml)")
+	noSaveRule := fs.Bool("no-save-rule", false, "do not automatically add a matching rule to rules.yaml when unmatched")
 	harness := fs.String("harness", "", "harness name (auto-detected if only one is enrolled)")
 	profileFlag := fs.String("profile", "", "profile name")
 	setUsage(fs,
@@ -109,7 +110,7 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 		fmt.Fprintf(stderr, "error: load rules: %v\n", err)
 		return 1
 	}
-	resolvedWS, ruleStatus, ruleMode := rules.ResolveMatch(ruleList, cwd, remote)
+	resolvedWS, ruleStatus, ruleMode := rules.ResolveMatch(ruleList, projectkey.ResolveDir(cwd), remote)
 
 	workspace := strings.TrimSpace(*workspaceFlag)
 	ok := workspace != ""
@@ -215,6 +216,17 @@ func runAddWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr io.
 	debuglog.Logf("add", "ok project=%s workspace=%s harness=%s mode=%s", key, node.WorkspaceName, h, effMode)
 
 	fmt.Fprintf(stdout, "✓ Project %q → workspace %s\n", t, node.WorkspaceName)
+	if ruleStatus == rules.StatusAsk && !*noSaveRule {
+		matchPattern := remote
+		if matchPattern == "" {
+			matchPattern = projectkey.ResolveDir(cwd)
+		}
+		if matchPattern != "" {
+			if code := runRulesAdd([]string{"--match", matchPattern, "--workspace", node.WorkspaceName}, io.Discard, io.Discard); code == 0 {
+				fmt.Fprintf(stdout, "✓ Saved workspace rule: %s → %s\n", matchPattern, node.WorkspaceName)
+			}
+		}
+	}
 	if ruleStatus == rules.StatusIgnore || isEmitDisabled() {
 		fmt.Fprintln(stdout, "Note: local hooks are still ignored for this directory (remove the ignore rule in rules.yaml or .cote-disable to resume automatic updates).")
 	}

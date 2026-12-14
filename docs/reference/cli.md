@@ -117,8 +117,18 @@ Manages local CLI debugging mode. When enabled (`cote debug on`), `emit`, `inbox
 ## `cote add`
 
 ```bash
-cote add --title <title> [--goal <one sentence>] [--status <1–2 lines>] [--workspace <name>] [--harness <name>] [--profile <name>]
+cote add --title <title> [--goal <one sentence>] [--status <1–2 lines>] [--workspace <name>] [--no-save-rule] [--harness <name>] [--profile <name>]
 ```
+
+When `cote add` succeeds in a directory that previously matched `ask` in `rules.yaml`, it automatically prepends a rule matching the repository's git remote (or directory path) to that workspace so hooks start reporting immediately (pass `--no-save-rule` to skip).
+
+## `cote link`
+
+```bash
+cote link <subdir>
+```
+
+Writes a local `.cote.yaml` anchor file (`root: <subdir>`) in a parent/multi-repo workspace folder so `cote` hooks and commands run from the parent folder automatically resolve the nested repository's git remote, project key, and `rules.yaml` workspace. `.cote.yaml` only accepts relative subdirectories contained within the current directory (never `workspace` or `mode`).
 
 Registers the current folder. `--goal` and `--status` are optional. The project key is the normalized git remote, or the path if there is none. The workspace comes from `--workspace` if given, otherwise from your rules. If the rule says `ask`, you are prompted in a terminal; in a script (no terminal) the command fails and asks you to add a rule or pass `--workspace`.
 

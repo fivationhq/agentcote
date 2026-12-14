@@ -84,7 +84,7 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: load rules: %v\n", err)
 		return 1
 	}
-	workspace, ruleStatus, ruleMode := rules.ResolveMatch(ruleList, cwd, remote)
+	workspace, ruleStatus, ruleMode := rules.ResolveMatch(ruleList, projectkey.ResolveDir(cwd), remote)
 	if ruleStatus != rules.StatusMatched {
 		debuglog.Logf("status", "no workspace matched cwd=%s status=%s", cwd, ruleStatus)
 		fmt.Fprintln(stderr, "error: no workspace matched current directory")

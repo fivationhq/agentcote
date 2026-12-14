@@ -3,18 +3,83 @@ package projectkey
 import (
 	"bytes"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
+// AnchorFile is the optional workspace-root anchor file written by `cote link`.
+// It only specifies a relative `root:` subdirectory inside the anchor directory
+// (never workspace or mode, which remain strictly in user-owned ~/.config/agentcote/).
+const AnchorFile = ".cote.yaml"
+
+type anchorSpec struct {
+	Root string `yaml:"root"`
+}
+
+// AnchorTarget checks cwd (walking upward until a .git directory or filesystem
+// root, at most 6 levels) for a .cote.yaml anchor file with a valid relative
+// `root:` subdirectory strictly contained within the anchor directory.
+func AnchorTarget(cwd string) (targetDir string, relRoot string, anchored bool) {
+	resolved, err := resolvePath(cwd)
+	if err != nil {
+		return cwd, "", false
+	}
+	dir := resolved
+	for depth := 0; depth < 6; depth++ {
+		candidate := filepath.Join(dir, AnchorFile)
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Size() <= 4096 {
+			data, rerr := os.ReadFile(candidate)
+			if rerr == nil {
+				var spec anchorSpec
+				if yaml.Unmarshal(data, &spec) == nil {
+					rawRoot := strings.TrimSpace(spec.Root)
+					if rawRoot != "" && !filepath.IsAbs(rawRoot) {
+						joined := filepath.Clean(filepath.Join(dir, filepath.FromSlash(rawRoot)))
+						if realTarget, terr := resolvePath(joined); terr == nil {
+							if rel, rrelErr := filepath.Rel(dir, realTarget); rrelErr == nil &&
+								rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+								if tinfo, serr := os.Stat(realTarget); serr == nil && tinfo.IsDir() {
+									return realTarget, filepath.ToSlash(rel), true
+								}
+							}
+						}
+					}
+				}
+			}
+			// Stop at the first .cote.yaml encountered even if invalid.
+			return resolved, "", false
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return resolved, "", false
+}
+
+// ResolveDir returns the effective project directory for cwd, following a valid
+// .cote.yaml anchor if present.
+func ResolveDir(cwd string) string {
+	target, _, _ := AnchorTarget(cwd)
+	return target
+}
+
 // Key resolves a stable project key for cwd:
+//   - Follows a valid .cote.yaml anchor if present.
 //   - Resolves symlinks with filepath.EvalSymlinks.
 //   - If inside a git repo with an origin remote, returns NormalizeRemote(origin).
 //   - If inside a git repo without an origin remote, returns "path:" + toplevel.
 //   - If not inside a git repo, returns "path:" + cleaned resolved cwd.
 func Key(cwd string) (string, error) {
-	resolved, err := resolvePath(cwd)
+	resolved, err := resolvePath(ResolveDir(cwd))
 	if err != nil {
 		return "", err
 	}
@@ -37,7 +102,7 @@ func Key(cwd string) (string, error) {
 
 // Remote returns the normalized origin remote for cwd, or "" if unavailable.
 func Remote(cwd string) string {
-	resolved, err := resolvePath(cwd)
+	resolved, err := resolvePath(ResolveDir(cwd))
 	if err != nil {
 		return ""
 	}

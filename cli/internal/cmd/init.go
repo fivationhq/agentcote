@@ -60,10 +60,12 @@ func RunInit(args []string, stdout, stderr io.Writer) int {
 
 	// 2. Initialize rules.yaml only if it does not already exist.
 	rulesPath := filepath.Join(config.ConfigDir(), "rules.yaml")
+	createdDefaultRules := false
 	if _, err := os.Stat(rulesPath); os.IsNotExist(err) {
 		ws := strings.TrimSpace(*workspace)
 		if ws == "" {
 			ws = "ask"
+			createdDefaultRules = true
 		}
 		if code := RunRules([]string{"init", "--workspace", ws}, stdout, stderr); code != 0 {
 			return code
@@ -133,6 +135,24 @@ func RunInit(args []string, stdout, stderr io.Writer) int {
 		}
 	} else if !needEnroll {
 		fmt.Fprintf(stdout, "Harness %q is already enrolled; skipping enrollment.\n", h)
+	}
+
+	// 4b. If rules.yaml was just created with default "* -> ask" and the user
+	// enrolled exactly one workspace, set that workspace as the catch-all so
+	// sessions work immediately out of the box.
+	if createdDefaultRules {
+		if cfg2, err := config.Load(); err == nil {
+			if p2, err := cfg2.Active(pName); err == nil {
+				wsList := enrolledWorkspaces(p2, h)
+				if len(wsList) == 1 {
+					if code := RunRules([]string{"init", "--workspace", wsList[0], "--force"}, io.Discard, stderr); code == 0 {
+						fmt.Fprintf(stdout, "✓ Default workspace rule set to \"*\" → %s (single enrolled workspace).\n", wsList[0])
+					}
+				} else if len(wsList) > 1 {
+					fmt.Fprintln(stdout, "Tip: multiple workspaces enrolled (default \"* -> ask\"). Running `cote add` in a repo auto-saves its workspace rule.")
+				}
+			}
+		}
 	}
 
 	// 5. Print doctor summary.

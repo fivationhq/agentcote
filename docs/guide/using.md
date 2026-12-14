@@ -75,6 +75,9 @@ cote rules list
 
 Remotes are normalized before matching, so `git@github.com:acme/demo-api.git` and `https://github.com/acme/demo-api` both become `github.com/acme/demo-api`.
 
+- **Zero-config defaults:** If `cote init` enrolls a single workspace, it automatically sets `* -> <workspace>` so sessions work immediately. With multiple workspaces, it keeps `* -> ask` for isolation, and `cote add` automatically saves a rule for each registered repo.
+- **Parent / multi-repo IDE folders:** If you open an IDE on a parent folder whose git repo lives in a subfolder (e.g. `handoff/agent-hub`), run `cote link handoff/agent-hub` in the parent folder. It writes `.cote.yaml` (`root: handoff/agent-hub`) so hooks resolve to the nested repo automatically.
+
 Rules are local to each machine. Keep them out of public repositories if the patterns reveal client names.
 
 ## The dashboard

@@ -215,6 +215,7 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 		return 0
 	}
 
+	effDir := projectkey.ResolveDir(cwd)
 	remote := projectkey.Remote(cwd)
 
 	ruleList, err := rules.LoadDefault()
@@ -222,7 +223,7 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 		logEmitError("load rules: %v", err)
 		return 0
 	}
-	workspace, ruleStatus, ruleMode := rules.ResolveMatch(ruleList, cwd, remote)
+	workspace, ruleStatus, ruleMode := rules.ResolveMatch(ruleList, effDir, remote)
 	if ruleStatus != rules.StatusMatched {
 		debuglog.Logf("emit", "skipped: rules status=%s cwd=%s", ruleStatus, cwd)
 		logEmitError("not enrolled for workspace (rules returned no workspace for %s)", cwd)

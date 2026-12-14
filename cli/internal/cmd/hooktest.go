@@ -142,6 +142,12 @@ func RunHookTest(args []string, stdout, stderr io.Writer) int {
 	}
 	report.OK = allOK
 
+	if errCount, lastErr := recentEmitErrors(24 * time.Hour); errCount > 0 {
+		report.NextSteps = append(report.NextSteps,
+			fmt.Sprintf("Note: %d hook event(s) were dropped in the last 24h (latest: %s). Run `cote link <subdir>` in parent workspaces or `cote rules add`.", errCount, lastErr),
+		)
+	}
+
 	if allOK && *twoWay {
 		report.NextSteps = append(report.NextSteps,
 			"Send a test instruction from the AgentCote dashboard or run `cote steer --session <id> --text \"ping\"` and verify delivery via `cote inbox`.",

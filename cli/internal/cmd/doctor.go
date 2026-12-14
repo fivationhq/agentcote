@@ -419,14 +419,19 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 
 	// 7. project_workspace (informational)
 	if cwd, err := os.Getwd(); err == nil {
+		effDir, relAnchor, anchored := projectkey.AnchorTarget(cwd)
 		key, _ := projectkey.Key(cwd)
 		remote := projectkey.Remote(cwd)
 		report.ProjectKey = key
-		ws, status, ruleMode := rules.ResolveMatch(ruleList, cwd, remote)
+		ws, status, ruleMode := rules.ResolveMatch(ruleList, effDir, remote)
 		effMode := rules.EffectiveMode(ruleMode, report.ModeCap)
 		report.EffectiveMode = effMode
 		if client != nil {
 			client.SetTelemetry(effMode, CLIVersion)
+		}
+		anchorSuffix := ""
+		if anchored {
+			anchorSuffix = fmt.Sprintf(" (via %s -> %s)", projectkey.AnchorFile, relAnchor)
 		}
 		if isEmitDisabled() {
 			report.Workspace = "ignore"
@@ -435,7 +440,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 				Label:    "Current directory workspace",
 				OK:       true,
 				Required: false,
-				Detail:   fmt.Sprintf("%s -> ignored (.cote-disable or COTE_DISABLED=1)", key),
+				Detail:   fmt.Sprintf("%s -> ignored (.cote-disable or COTE_DISABLED=1)%s", key, anchorSuffix),
 			})
 		} else if status == rules.StatusIgnore {
 			report.Workspace = "ignore"
@@ -444,11 +449,11 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 				Label:    "Current directory workspace",
 				OK:       true,
 				Required: false,
-				Detail:   fmt.Sprintf("%s -> ignored (rules.yaml)", key),
+				Detail:   fmt.Sprintf("%s -> ignored (rules.yaml)%s", key, anchorSuffix),
 			})
 		} else if status == rules.StatusMatched {
 			report.Workspace = ws
-			detail := fmt.Sprintf("%s -> %s", key, ws)
+			detail := fmt.Sprintf("%s -> %s%s", key, ws, anchorSuffix)
 			if ruleMode != "" {
 				detail += fmt.Sprintf(" (mode override: %s)", ruleMode)
 			}
@@ -466,10 +471,30 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 				Label:    "Current directory workspace",
 				OK:       false,
 				Required: false,
-				Detail:   fmt.Sprintf("%s -> ask (no rule matched)", key),
-				Fix:      "cote rules add --match \"*\" --workspace Personal",
+				Detail:   fmt.Sprintf("%s -> ask (no rule matched)%s", key, anchorSuffix),
+				Fix:      "Run `cote add` inside a repo, `cote link <subdir>` in a parent workspace folder, or `cote rules add --match \"*\" --workspace Personal`",
 			})
 		}
+	}
+
+	// 8. recent_hook_errors (informational)
+	if errCount, lastErr := recentEmitErrors(24 * time.Hour); errCount > 0 {
+		report.Checks = append(report.Checks, DoctorCheck{
+			ID:       "recent_hook_errors",
+			Label:    "Recent hook errors (24h)",
+			OK:       false,
+			Required: false,
+			Detail:   fmt.Sprintf("%d dropped event(s) (latest: %s)", errCount, lastErr),
+			Fix:      "Run `cote add` inside the repo, `cote link <subdir>` in a parent workspace folder, or `cote rules add`",
+		})
+	} else {
+		report.Checks = append(report.Checks, DoctorCheck{
+			ID:       "recent_hook_errors",
+			Label:    "Recent hook errors (24h)",
+			OK:       true,
+			Required: false,
+			Detail:   "none",
+		})
 	}
 
 	// 7b. optional control signing status
@@ -689,4 +714,36 @@ func runDoctorSmoke(client *coteclient.Client, profile *config.Profile, harnessN
 		chk.Detail = fmt.Sprintf("session %s verified (events + cleanup)", smokeID)
 	}
 	return chk
+}
+
+func recentEmitErrors(maxAge time.Duration) (int, string) {
+	logPath := filepath.Join(config.StateDir(), "emit-errors.log")
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		return 0, ""
+	}
+	cutoff := time.Now().Add(-maxAge)
+	count := 0
+	latest := ""
+	for _, rawLine := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		sp := strings.IndexByte(line, ' ')
+		if sp <= 0 {
+			continue
+		}
+		ts, err := time.Parse(time.RFC3339, line[:sp])
+		if err != nil || ts.Before(cutoff) {
+			continue
+		}
+		count++
+		msg := strings.TrimSpace(line[sp+1:])
+		if len(msg) > 160 {
+			msg = msg[:157] + "..."
+		}
+		latest = msg
+	}
+	return count, latest
 }

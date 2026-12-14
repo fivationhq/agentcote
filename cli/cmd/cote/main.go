@@ -35,6 +35,7 @@ func printRootHelp(w io.Writer) {
 	fmt.Fprintln(w, "  setup-harness  Install monitor-only skill/plugin for a harness")
 	fmt.Fprintln(w, "  doctor         Check local AgentCote readiness and node auth")
 	fmt.Fprintln(w, "  add            Register the current project with AgentCote")
+	fmt.Fprintln(w, "  link           Link a parent workspace folder to a nested repo (.cote.yaml)")
 	fmt.Fprintln(w, "  remove         Unregister/archive the current project and silence local hooks (alias: unregister)")
 	fmt.Fprintln(w, "  projects       List active projects across enrolled workspaces")
 	fmt.Fprintln(w, "  context        Show current project summary and recent updates")
@@ -117,6 +118,8 @@ func dispatch(sub string, subArgs []string, stdin io.Reader, stdout, stderr io.W
 		return cmd.RunDoctor(subArgs, stdout, stderr)
 	case "add":
 		return cmd.RunAdd(subArgs, stdin, stdout, stderr)
+	case "link":
+		return cmd.RunLink(subArgs, stdout, stderr)
 	case "remove", "unregister":
 		return cmd.RunRemove(subArgs, stdout, stderr)
 	case "projects":

@@ -159,7 +159,7 @@ _cote_completions() {
   prev="${COMP_WORDS[COMP_CWORD-1]}"
   cmd="${COMP_WORDS[1]}"
 
-  local commands="init login enroll rules setup-harness doctor add remove unregister projects context scan status mode inbox listen emit update debug ls watch owner-login steer hook-test completion reset help version"
+  local commands="init login enroll rules setup-harness doctor add link remove unregister projects context scan status mode trust inbox listen emit update debug ls watch owner-login steer hook-test completion reset help version"
 
   if [[ ${COMP_CWORD} -eq 1 ]]; then
     COMPREPLY=( $(compgen -W "${commands}" -- "${cur}") )

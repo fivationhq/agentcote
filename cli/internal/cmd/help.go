@@ -27,7 +27,7 @@ func effectiveModeForDir(cwd, profileModeCap string) (effective, ruleMode string
 	if cwd != "" {
 		if ruleList, err := rules.LoadDefault(); err == nil && len(ruleList) > 0 {
 			remote := projectkey.Remote(cwd)
-			_, _, ruleMode = rules.ResolveMatch(ruleList, cwd, remote)
+			_, _, ruleMode = rules.ResolveMatch(ruleList, projectkey.ResolveDir(cwd), remote)
 		}
 	}
 	return rules.EffectiveMode(ruleMode, profileModeCap), ruleMode

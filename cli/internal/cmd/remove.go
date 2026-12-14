@@ -117,7 +117,7 @@ func RunRemove(args []string, stdout, stderr io.Writer) int {
 		targets = append(targets, nodeTarget{harness: h, ref: n})
 	} else {
 		if explicitKey == "" {
-			if ws, ok := rules.Resolve(ruleList, cwd, remote); ok {
+			if ws, ok := rules.Resolve(ruleList, projectkey.ResolveDir(cwd), remote); ok {
 				if n, found := profile.FindNode(h, ws); found {
 					targets = append(targets, nodeTarget{harness: h, ref: n})
 				}

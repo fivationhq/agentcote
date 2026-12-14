@@ -127,3 +127,46 @@ func TestProjectKeySpacesAndSymlink(t *testing.T) {
 		t.Fatalf("realKey %q != linkKey %q", realKey, linkKey)
 	}
 }
+
+func TestAnchorTargetAndSecurity(t *testing.T) {
+	parent := t.TempDir()
+	nested := filepath.Join(parent, "handoff", "agent-hub")
+	if err := os.MkdirAll(nested, 0755); err != nil {
+		t.Fatalf("mkdir nested: %v", err)
+	}
+	initGitRepo(t, nested, "git@github.com:fivationhq/agentcote.git")
+
+	// Valid .cote.yaml pointing to nested repo
+	if err := os.WriteFile(filepath.Join(parent, AnchorFile), []byte("root: handoff/agent-hub\n"), 0644); err != nil {
+		t.Fatalf("write .cote.yaml: %v", err)
+	}
+	target, rel, ok := AnchorTarget(parent)
+	if !ok || rel != "handoff/agent-hub" {
+		t.Fatalf("AnchorTarget = (%q, %q, %v), want rel=handoff/agent-hub ok=true", target, rel, ok)
+	}
+	gotKey, err := Key(parent)
+	if err != nil || gotKey != "github.com/fivationhq/agentcote" {
+		t.Fatalf("Key(parent) = (%q, %v), want github.com/fivationhq/agentcote", gotKey, err)
+	}
+	if gotRemote := Remote(parent); gotRemote != "github.com/fivationhq/agentcote" {
+		t.Fatalf("Remote(parent) = %q, want github.com/fivationhq/agentcote", gotRemote)
+	}
+
+	// Path traversal must be rejected and fall back to cwd
+	badParent := t.TempDir()
+	if err := os.WriteFile(filepath.Join(badParent, AnchorFile), []byte("root: ../outside\n"), 0644); err != nil {
+		t.Fatalf("write traversal .cote.yaml: %v", err)
+	}
+	if _, _, ok := AnchorTarget(badParent); ok {
+		t.Fatal("expected traversal root to be rejected")
+	}
+
+	// Absolute path must be rejected
+	absParent := t.TempDir()
+	if err := os.WriteFile(filepath.Join(absParent, AnchorFile), []byte("root: /etc\n"), 0644); err != nil {
+		t.Fatalf("write abs .cote.yaml: %v", err)
+	}
+	if _, _, ok := AnchorTarget(absParent); ok {
+		t.Fatal("expected absolute root to be rejected")
+	}
+}
