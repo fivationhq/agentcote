@@ -58,7 +58,7 @@ homebrew_casks:
     repository:
       owner: fivationhq
       name: homebrew-tap
-      token: '{{ index .Env "HOMEBREW_TAP_GITHUB_TOKEN" }}'
+      token: '{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}'
     skip_upload: '{{ if isEnvSet "HOMEBREW_TAP_GITHUB_TOKEN" }}false{{ else }}true{{ end }}'
     homepage: "https://github.com/fivationhq/agentcote"
     description: "CLI for AgentCote, a self-hosted coding-agent hub for monitoring and opt-in signed control"
