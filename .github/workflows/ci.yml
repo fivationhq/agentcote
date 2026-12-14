@@ -12,10 +12,15 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Setup Go for Gitleaks
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
       - name: Gitleaks
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          gitleaks detect --log-opts="--all" --no-banner --redact
 
       - name: Private terms check
         env:
@@ -70,6 +75,10 @@ jobs:
       - name: Test dashboard
         run: |
           if [ -d dashboard ]; then
+            for f in index.html style.css app.js board.js crypto.js sw.js; do
+              cmp -s "dashboard/$f" "server/pb_public/$f"
+            done
+            ! grep -rn --exclude-dir=node_modules 'innerHTML' dashboard/ server/pb_public/
             (cd dashboard && npm ci --no-audit --no-fund)
             node --test dashboard/*.test.js
           fi
@@ -90,5 +99,6 @@ jobs:
       - name: Check GoReleaser config
         uses: goreleaser/goreleaser-action@v6
         with:
+          distribution: goreleaser
           version: "~> v2"
           args: check

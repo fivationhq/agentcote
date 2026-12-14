@@ -8,14 +8,14 @@ Include what you found, how to reproduce it, the version (`cote --version` and `
 
 ## Supported versions
 
-Only the latest release gets security fixes while AgentCote is pre-1.0.
+Only the latest `1.x` release line receives security fixes.
 
 ## Especially in scope
 
 | Area | Examples |
 |---|---|
 | Authorization | A node reading or writing another workspace; a node writing to a collection directly; a revoked node still being served |
-| Owner login | Bypassing the email code; password-only login being honoured off loopback |
+| Owner login & control | Bypassing MFA (Authenticator TOTP, recovery codes, or email OTP); password-only login honoured off loopback; Ed25519 control-signing bypass |
 | Enrollment | Guessing or replaying codes; collecting credentials twice |
 | Dashboard | Data rendered as HTML (XSS) |
 | Hooks | Anything that makes a hook block, slow or break a session, or write instructions to a harness |
