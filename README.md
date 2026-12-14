@@ -187,6 +187,8 @@ You need three things: a hub that your machines can reach, the `cote` CLI on eac
 | **Docker + Tailscale** | Several machines, no open ports | Password + Authenticator QR (or email OTP) | [Tailscale](docs/guide/getting-started.md#option-c-docker-behind-tailscale) |
 | **Fly.io** | Public HTTPS with backups | Password + Authenticator QR (or email OTP; no SMTP needed) | [Fly.io](docs/deploy-fly.md) |
 
+Rather not self-host? Join the hosted waitlist at [agentcote.com](https://agentcote.com/?ref=readme).
+
 Fastest trial, from a clone of this repo (needs Go 1.27+):
 
 ```bash
