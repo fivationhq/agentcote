@@ -887,13 +887,47 @@ export function renderCard(doc, s, actions = {}) {
     if (hasEnd) {
       const endBtn = doc.createElement('button');
       endBtn.setAttribute('type', 'button');
-      endBtn.className = 'btn btn--sm btn--danger';
+      endBtn.className = 'btn btn--sm';
       endBtn.textContent = 'End session';
+
+      const confirmBox = doc.createElement('span');
+      confirmBox.className = 'end-confirm';
+      confirmBox.hidden = true;
+
+      const confirmLabel = doc.createElement('span');
+      confirmLabel.className = 'end-confirm__label';
+      confirmLabel.textContent = 'End session?';
+
+      const confirmBtn = doc.createElement('button');
+      confirmBtn.setAttribute('type', 'button');
+      confirmBtn.className = 'btn btn--sm btn--danger';
+      confirmBtn.textContent = 'Confirm end';
+
+      const cancelBtn = doc.createElement('button');
+      cancelBtn.setAttribute('type', 'button');
+      cancelBtn.className = 'btn btn--sm';
+      cancelBtn.textContent = 'Cancel';
+
       endBtn.addEventListener('click', () => {
-        endBtn.disabled = true;
-        actions.onEndSession(String(s.id), endBtn);
+        endBtn.hidden = true;
+        confirmBox.hidden = false;
       });
+      cancelBtn.addEventListener('click', () => {
+        confirmBox.hidden = true;
+        endBtn.hidden = false;
+      });
+      confirmBtn.addEventListener('click', () => {
+        confirmBtn.disabled = true;
+        cancelBtn.disabled = true;
+        actions.onEndSession(String(s.id), confirmBtn);
+      });
+
+      confirmBox.appendChild(confirmLabel);
+      confirmBox.appendChild(confirmBtn);
+      confirmBox.appendChild(cancelBtn);
+
       actionsRow.appendChild(endBtn);
+      actionsRow.appendChild(confirmBox);
     }
 
     card.appendChild(actionsRow);

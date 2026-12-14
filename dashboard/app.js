@@ -159,10 +159,144 @@ window.addEventListener('appinstalled', () => {
   notifyPWAChange();
 });
 
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+let swRegistration = null;
+let swUpdateReady = false;
+let swRefreshing = false;
+let lastSwCheckAt = 0;
+let swBannerEl = null;
+
+function applySwUpdate() {
+  if (swRegistration && swRegistration.waiting) {
+    swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+    return;
+  }
+  window.location.reload();
+}
+
+function showSwUpdateBanner() {
+  if (!document.body) return;
+  if (swBannerEl && swBannerEl.parentNode) {
+    swBannerEl.hidden = false;
+    return;
+  }
+  const reloadBtn = document.createElement('button');
+  reloadBtn.type = 'button';
+  reloadBtn.className = 'btn btn--primary btn--sm';
+  reloadBtn.textContent = 'Reload to update';
+  reloadBtn.addEventListener('click', () => {
+    reloadBtn.disabled = true;
+    reloadBtn.textContent = 'Updating…';
+    applySwUpdate();
   });
+
+  const laterBtn = document.createElement('button');
+  laterBtn.type = 'button';
+  laterBtn.className = 'btn btn--sm';
+  laterBtn.textContent = 'Later';
+  laterBtn.addEventListener('click', () => {
+    if (swBannerEl) swBannerEl.hidden = true;
+  });
+
+  const textSpan = document.createElement('span');
+  textSpan.className = 'update-banner__text';
+  textSpan.textContent = 'A new version of AgentCote is available.';
+
+  const actionsDiv = document.createElement('div');
+  actionsDiv.className = 'update-banner__actions';
+  actionsDiv.appendChild(reloadBtn);
+  actionsDiv.appendChild(laterBtn);
+
+  const banner = document.createElement('div');
+  banner.id = 'pwa-update-banner';
+  banner.className = 'update-banner';
+  banner.setAttribute('role', 'status');
+  banner.appendChild(textSpan);
+  banner.appendChild(actionsDiv);
+
+  const appNode = document.getElementById('app');
+  if (appNode && appNode.parentNode) {
+    appNode.parentNode.insertBefore(banner, appNode);
+  } else {
+    document.body.prepend(banner);
+  }
+  swBannerEl = banner;
+}
+
+function watchInstallingWorker(worker) {
+  if (!worker) return;
+  worker.addEventListener('statechange', () => {
+    if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+      swUpdateReady = true;
+      logDebug('pwa.sw', 'New app version installed and waiting');
+      showSwUpdateBanner();
+      notifyPWAChange();
+    }
+  });
+}
+
+async function checkForAppUpdate(force = false) {
+  if (!('serviceWorker' in navigator) || !swRegistration) {
+    return 'unsupported';
+  }
+  const now = Date.now();
+  if (!force && now - lastSwCheckAt < 60 * 1000) {
+    return swUpdateReady || swRegistration.waiting ? 'update_ready' : 'throttled';
+  }
+  lastSwCheckAt = now;
+  try {
+    await swRegistration.update();
+    if (swRegistration.waiting) {
+      swUpdateReady = true;
+      showSwUpdateBanner();
+      notifyPWAChange();
+      return 'update_ready';
+    }
+    if (swRegistration.installing) {
+      watchInstallingWorker(swRegistration.installing);
+      return 'installing';
+    }
+    return 'up_to_date';
+  } catch (err) {
+    logDebug('pwa.sw', `Update check failed: ${err && err.message ? err.message : String(err)}`, 'error');
+    return 'error';
+  }
+}
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swRefreshing) return;
+    swRefreshing = true;
+    window.location.reload();
+  });
+
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register('./sw.js')
+      .then((reg) => {
+        swRegistration = reg;
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          swUpdateReady = true;
+          showSwUpdateBanner();
+          notifyPWAChange();
+        }
+        reg.addEventListener('updatefound', () => {
+          watchInstallingWorker(reg.installing);
+        });
+      })
+      .catch(() => {});
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      checkForAppUpdate(false);
+    }
+  });
+
+  setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      checkForAppUpdate(false);
+    }
+  }, 15 * 60 * 1000);
 }
 const OS_TABS = [
   { id: 'unix', label: 'macOS / Linux' },
@@ -1443,28 +1577,57 @@ function renderBoard() {
           type: 'button',
           className: 'btn btn--sm',
           text: 'Clear all stale',
-          onClick: async () => {
-            clearStaleBtn.disabled = true;
-            try {
-              const body = activeFocus ? { workspace_id: activeFocus } : {};
-              const res = await pb.send('/api/cote/sessions/clear-stale', {
-                method: 'POST',
-                body,
-              });
-              showAlert(
-                msgBox,
-                'success',
-                `Cleared ${res && res.ended !== undefined ? res.ended : list.length} stale session(s).`
-              );
-              await loadBoardData();
-            } catch (err) {
-              logDebug('board.clearStale', errorMessage(err), 'error');
-              showAlert(msgBox, 'error', `Clear stale failed: ${errorMessage(err)}`);
-              clearStaleBtn.disabled = false;
-            }
-          },
         });
-        headerRightChildren.push(clearStaleBtn);
+        const confirmClearBtn = el('button', {
+          type: 'button',
+          className: 'btn btn--sm btn--danger',
+          text: `Confirm (${list.length})`,
+        });
+        const cancelClearBtn = el('button', {
+          type: 'button',
+          className: 'btn btn--sm',
+          text: 'Cancel',
+        });
+        const clearConfirmBox = el(
+          'span',
+          { className: 'end-confirm', hidden: true },
+          [
+            el('span', { className: 'end-confirm__label', text: 'Clear stale?' }),
+            confirmClearBtn,
+            cancelClearBtn,
+          ]
+        );
+        clearStaleBtn.addEventListener('click', () => {
+          clearStaleBtn.hidden = true;
+          clearConfirmBox.hidden = false;
+        });
+        cancelClearBtn.addEventListener('click', () => {
+          clearConfirmBox.hidden = true;
+          clearStaleBtn.hidden = false;
+        });
+        confirmClearBtn.addEventListener('click', async () => {
+          confirmClearBtn.disabled = true;
+          cancelClearBtn.disabled = true;
+          try {
+            const body = activeFocus ? { workspace_id: activeFocus } : {};
+            const res = await pb.send('/api/cote/sessions/clear-stale', {
+              method: 'POST',
+              body,
+            });
+            showAlert(
+              msgBox,
+              'success',
+              `Cleared ${res && res.ended !== undefined ? res.ended : list.length} stale session(s).`
+            );
+            await loadBoardData();
+          } catch (err) {
+            logDebug('board.clearStale', errorMessage(err), 'error');
+            showAlert(msgBox, 'error', `Clear stale failed: ${errorMessage(err)}`);
+            confirmClearBtn.disabled = false;
+            cancelClearBtn.disabled = false;
+          }
+        });
+        headerRightChildren.push(clearStaleBtn, clearConfirmBox);
       }
       headerRightChildren.push(
         el('span', { className: 'column__count', text: String(list.length) })
@@ -3126,13 +3289,43 @@ function renderProject(projectId) {
                   className: `badge ${isEnded ? 'badge--revoked' : 'badge--active'}`,
                   text: s.state,
                 }),
-                !isEnded
-                  ? el('button', {
-                      type: 'button',
-                      className: 'btn btn--sm btn--danger',
-                      text: 'End session',
-                      onClick: async (ev) => {
-                        ev.currentTarget.disabled = true;
+                ...(!isEnded
+                  ? (() => {
+                      const endBtn = el('button', {
+                        type: 'button',
+                        className: 'btn btn--sm',
+                        text: 'End session',
+                      });
+                      const confirmBtn = el('button', {
+                        type: 'button',
+                        className: 'btn btn--sm btn--danger',
+                        text: 'Confirm end',
+                      });
+                      const cancelBtn = el('button', {
+                        type: 'button',
+                        className: 'btn btn--sm',
+                        text: 'Cancel',
+                      });
+                      const confirmBox = el(
+                        'span',
+                        { className: 'end-confirm', hidden: true },
+                        [
+                          el('span', { className: 'end-confirm__label', text: 'End session?' }),
+                          confirmBtn,
+                          cancelBtn,
+                        ]
+                      );
+                      endBtn.addEventListener('click', () => {
+                        endBtn.hidden = true;
+                        confirmBox.hidden = false;
+                      });
+                      cancelBtn.addEventListener('click', () => {
+                        confirmBox.hidden = true;
+                        endBtn.hidden = false;
+                      });
+                      confirmBtn.addEventListener('click', async () => {
+                        confirmBtn.disabled = true;
+                        cancelBtn.disabled = true;
                         try {
                           await pb.send('/api/cote/session/end', {
                             method: 'POST',
@@ -3142,11 +3335,13 @@ function renderProject(projectId) {
                           await loadSessionsAndTimeline();
                         } catch (err) {
                           showAlert(sessMsgBox, 'error', `End session failed: ${errorMessage(err)}`);
-                          ev.currentTarget.disabled = false;
+                          confirmBtn.disabled = false;
+                          cancelBtn.disabled = false;
                         }
-                      },
-                    })
-                  : null,
+                      });
+                      return [endBtn, confirmBox];
+                    })()
+                  : []),
               ]),
             ]),
           ];
@@ -5064,6 +5259,54 @@ function renderAccount() {
         })
       );
     }
+    const updateStatusHost = el('div', { style: { marginTop: '10px' } });
+    const checkUpdateBtn = el('button', {
+      type: 'button',
+      className: 'btn',
+      text: swUpdateReady ? 'Reload to update' : 'Check for app update',
+      onClick: async () => {
+        if (swUpdateReady) {
+          applySwUpdate();
+          return;
+        }
+        checkUpdateBtn.disabled = true;
+        showAlert(updateStatusHost, 'info', 'Checking for app updates…');
+        try {
+          const [swState, verRes] = await Promise.all([
+            checkForAppUpdate(true),
+            fetch('/api/cote/version').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+          ]);
+          const srvVer = verRes && verRes.server_version ? ` (server v${verRes.server_version})` : '';
+          if (swState === 'update_ready' || swState === 'installing') {
+            showAlert(
+              updateStatusHost,
+              'success',
+              `New app version downloaded${srvVer}. Tap "Reload to update" to apply it.`
+            );
+            checkUpdateBtn.textContent = 'Reload to update';
+            swUpdateReady = true;
+          } else if (swState === 'unsupported') {
+            showAlert(
+              updateStatusHost,
+              'info',
+              `Service worker updates are not active in this browser${srvVer}. Reload the page to fetch the latest version.`
+            );
+          } else if (swState === 'error') {
+            showAlert(updateStatusHost, 'error', 'Could not check for app updates right now.');
+          } else {
+            showAlert(updateStatusHost, 'success', `App is up to date${srvVer}.`);
+          }
+        } finally {
+          checkUpdateBtn.disabled = false;
+        }
+      },
+    });
+
+    children.push(
+      el('div', { className: 'actions', style: { marginTop: '12px' } }, [checkUpdateBtn]),
+      updateStatusHost
+    );
+
     pwaHost.replaceChildren(el('section', { className: 'panel panel--wide' }, children));
   }
 

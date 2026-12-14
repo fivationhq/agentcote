@@ -1944,3 +1944,48 @@ a:hover {
   color: var(--text);
   padding: 6px 0;
 }
+
+/* PWA update banner */
+.update-banner {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 10px 16px;
+  background: var(--primary-soft, #eff6ff);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.update-banner__text {
+  font-weight: 600;
+}
+
+.update-banner__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Inline two-step confirmation for destructive session actions */
+.end-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.end-confirm__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}

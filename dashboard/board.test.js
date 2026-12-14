@@ -949,6 +949,26 @@ test('renderCard renders pin, node mode, CLI version, tags, safe links, quick-st
     (b) => b.textContent === 'End session'
   );
   assert.ok(endBtn);
+  // First click only opens inline confirmation, does not end session yet
   endBtn.click();
+  assert.equal(events.length, 2);
+  assert.equal(endBtn.hidden, true);
+
+  // Cancel restores the button without ending
+  const cancelBtn = Array.from(card.querySelectorAll('button')).find(
+    (b) => b.textContent === 'Cancel'
+  );
+  assert.ok(cancelBtn);
+  cancelBtn.click();
+  assert.equal(events.length, 2);
+  assert.equal(endBtn.hidden, false);
+
+  // Second click + Confirm end actually ends the session
+  endBtn.click();
+  const confirmBtn = Array.from(card.querySelectorAll('button')).find(
+    (b) => b.textContent === 'Confirm end'
+  );
+  assert.ok(confirmBtn);
+  confirmBtn.click();
   assert.deepEqual(events[2], ['end', 's-stale']);
 });
