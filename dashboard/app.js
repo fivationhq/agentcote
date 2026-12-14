@@ -1864,7 +1864,25 @@ function renderBoard() {
     const grid = el(
       'div',
       { className: 'idle-projects__grid' },
-      list.map((p) => renderIdleProjectCard(document, p, { onTogglePin: handleTogglePin }))
+      list.map((p) =>
+        renderIdleProjectCard(document, p, {
+          onTogglePin: handleTogglePin,
+          onDeleteProject: async (proj, btn) => {
+            try {
+              await pb.send('/api/cote/project/delete', {
+                method: 'POST',
+                body: { project_id: proj.id },
+              });
+              showAlert(msgBox, 'success', `Deleted project "${proj.title || proj.key || proj.id}".`);
+              await loadBoardData();
+            } catch (err) {
+              logDebug('board.deleteProject', errorMessage(err), 'error');
+              showAlert(msgBox, 'error', `Delete project failed: ${errorMessage(err)}`);
+              if (btn) btn.disabled = false;
+            }
+          },
+        })
+      )
     );
     idleProjectsEl.replaceChildren(header, grid);
   }

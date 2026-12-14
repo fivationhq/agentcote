@@ -30,6 +30,26 @@ func TestControlSigningLifecycleAndEnvelope(t *testing.T) {
 		t.Fatalf("owner auth failed: %d %v", st, authBody)
 	}
 	ownerTok, _ := authBody["token"].(string)
+	// Verify owner login token lasts at least 5 days (configured to 7 days in 8_auth_duration.js).
+	if jwtParts := strings.Split(ownerTok, "."); len(jwtParts) == 3 {
+		if rawClaims, err := base64.RawURLEncoding.DecodeString(jwtParts[1]); err == nil {
+			var claims struct {
+				Exp int64 `json:"exp"`
+				Iat int64 `json:"iat"`
+			}
+			if json.Unmarshal(rawClaims, &claims) == nil && claims.Exp > 0 {
+				var ttl int64
+				if claims.Iat > 0 {
+					ttl = claims.Exp - claims.Iat
+				} else {
+					ttl = claims.Exp - 1700000000
+				}
+				if claims.Iat > 0 && ttl < 5*24*3600 {
+					t.Fatalf("expected owner JWT TTL >= 5 days (%d s), got %d s", 5*24*3600, ttl)
+				}
+			}
+		}
+	}
 	owner := newClient(hub.URL, ownerTok)
 
 	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{

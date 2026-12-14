@@ -1122,3 +1122,33 @@ test('formatSessionRemaining decodes JWT exp and flags <24h as expiringSoon', ()
   const bad = formatSessionRemaining('not-a-jwt', nowMs);
   assert.equal(bad.valid, false);
 });
+
+test('renderIdleProjectCard exposes Open, Settings, and two-step Delete confirmation', () => {
+  const { document: doc } = parseHTML('<!doctype html><html><body></body></html>');
+  const deleted = [];
+  const card = renderIdleProjectCard(
+    doc,
+    { id: 'proj-idle-1', title: '<Title>', goal: '<Goal>', status: '<Status>' },
+    { onDeleteProject: (p) => deleted.push(p.id) }
+  );
+  assert.ok(card.querySelector('a[href="#/p/proj-idle-1"]'));
+  assert.ok(card.querySelector('a[href="#/p/proj-idle-1?tab=settings"]'));
+
+  const delBtn = Array.from(card.querySelectorAll('button')).find((b) => b.textContent === 'Delete');
+  assert.ok(delBtn);
+  delBtn.click();
+  assert.equal(deleted.length, 0);
+
+  const cancelBtn = Array.from(card.querySelectorAll('button')).find((b) => b.textContent === 'Cancel');
+  assert.ok(cancelBtn);
+  cancelBtn.click();
+  assert.equal(deleted.length, 0);
+
+  delBtn.click();
+  const confirmBtn = Array.from(card.querySelectorAll('button')).find(
+    (b) => b.textContent === 'Confirm delete'
+  );
+  assert.ok(confirmBtn);
+  confirmBtn.click();
+  assert.deepEqual(deleted, ['proj-idle-1']);
+});

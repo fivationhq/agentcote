@@ -1326,6 +1326,70 @@ export function renderIdleProjectCard(doc, project, actions = {}) {
     card.appendChild(linksRow);
   }
 
+  if (p.id) {
+    const actionsRow = doc.createElement('div');
+    actionsRow.className = 'card__actions';
+
+    const openLink = doc.createElement('a');
+    openLink.className = 'btn btn--sm card__action-link';
+    openLink.setAttribute('href', `#/p/${encodeURIComponent(String(p.id))}`);
+    openLink.textContent = 'Open';
+    actionsRow.appendChild(openLink);
+
+    const settingsLink = doc.createElement('a');
+    settingsLink.className = 'btn btn--sm card__action-link';
+    settingsLink.setAttribute('href', `#/p/${encodeURIComponent(String(p.id))}?tab=settings`);
+    settingsLink.textContent = 'Settings';
+    actionsRow.appendChild(settingsLink);
+
+    if (typeof actions.onDeleteProject === 'function') {
+      const delBtn = doc.createElement('button');
+      delBtn.setAttribute('type', 'button');
+      delBtn.className = 'btn btn--sm';
+      delBtn.textContent = 'Delete';
+
+      const confirmBox = doc.createElement('span');
+      confirmBox.className = 'end-confirm';
+      confirmBox.hidden = true;
+
+      const lbl = doc.createElement('span');
+      lbl.className = 'end-confirm__label';
+      lbl.textContent = 'Delete project?';
+
+      const confirmBtn = doc.createElement('button');
+      confirmBtn.setAttribute('type', 'button');
+      confirmBtn.className = 'btn btn--sm btn--danger';
+      confirmBtn.textContent = 'Confirm delete';
+
+      const cancelBtn = doc.createElement('button');
+      cancelBtn.setAttribute('type', 'button');
+      cancelBtn.className = 'btn btn--sm';
+      cancelBtn.textContent = 'Cancel';
+
+      delBtn.addEventListener('click', () => {
+        delBtn.hidden = true;
+        confirmBox.hidden = false;
+      });
+      cancelBtn.addEventListener('click', () => {
+        confirmBox.hidden = true;
+        delBtn.hidden = false;
+      });
+      confirmBtn.addEventListener('click', () => {
+        confirmBtn.disabled = true;
+        cancelBtn.disabled = true;
+        actions.onDeleteProject(p, confirmBtn);
+      });
+
+      confirmBox.appendChild(lbl);
+      confirmBox.appendChild(confirmBtn);
+      confirmBox.appendChild(cancelBtn);
+      actionsRow.appendChild(delBtn);
+      actionsRow.appendChild(confirmBox);
+    }
+
+    card.appendChild(actionsRow);
+  }
+
   return card;
 }
 

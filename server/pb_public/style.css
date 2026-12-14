@@ -2018,3 +2018,9 @@ a:hover {
   flex: 0 0 auto;
   white-space: nowrap;
 }
+
+@media print {
+  .topbar {
+    position: static;
+  }
+}
