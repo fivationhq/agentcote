@@ -35,6 +35,7 @@ archives:
           - zip
     files:
       - LICENSE
+      - NOTICE
       - README.md
 
 checksum:
@@ -62,3 +63,9 @@ homebrew_casks:
     homepage: "https://github.com/fivationhq/agentcote"
     description: "CLI for AgentCote, a self-hosted coding-agent hub for monitoring and opt-in signed control"
     license: "Apache-2.0"
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/cote"]
+          end
