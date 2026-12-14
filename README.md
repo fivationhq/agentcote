@@ -83,7 +83,7 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 | **Away from your desk** | A phone-friendly dashboard: see which session is waiting on a question without opening a laptop |
 | **Working across several machines** | Every machine reports to the same hub; `cote context` shows where a project stood when you pick it up elsewhere |
 | **Keeping clients or roles separate** | Workspaces (e.g. `Acme`, `Globex`, `Personal`) with automatic assignment by folder or git remote, and a focus filter |
-| **Mixing harnesses and local models** | Claude Code, Codex and Antigravity all report to the same board. Claude Code reports automatically through hooks; Codex and Antigravity through a skill for now. More harnesses plug in through a small, documented contract |
+| **Mixing harnesses and local models** | Claude Code, Codex and Antigravity all report to the same board. Claude Code and Antigravity report automatically through native hooks; Codex through the `project-ops` skill. More harnesses plug in through a small, documented contract |
 | **Running agents unattended** | Sessions that go silent are flagged *Stale*, so a crashed or stuck run doesn't go unnoticed |
 | **Unblocking sessions while away** (P2) | Answer a waiting question or queue "then do X" for a session's next turn, without walking back to that machine |
 
@@ -125,7 +125,7 @@ AgentCote solves this with the least machinery that works: hooks you already hav
                                                      └─ dashboard grouped by workspace
 ```
 
-1. **Hooks** call `cote emit` on session events: start, turn end, questions, permission prompts. That's Claude Code today; harnesses without hooks report through the `project-ops` skill.
+1. **Hooks** call `cote emit` on session events: start, turn end, questions, permission prompts. That's Claude Code and Antigravity today; harnesses without hooks (like Codex CLI) report through the `project-ops` skill.
 2. **The `cote` CLI** adds the project and machine identity, and posts to the hub with a 2-second timeout.
 3. **The hub** checks that the machine belongs to the workspace, records the event in server time, and updates the session state.
 4. **The dashboard** shows it live via SSE, and a scheduled job marks silent sessions as stale.
@@ -186,7 +186,7 @@ The installers verify each download against the release's `SHA256SUMS` and refus
 | Harness | Command | What it installs |
 |---|---|---|
 | **Claude Code** | `cote setup-harness --harness claude-code` | Registers the embedded plugin `agentcote@agentcote-local` (monitor-only hooks + `project-ops` skill). Run `/reload-plugins` in open sessions (or restart Claude Code) to load hooks |
-| **Antigravity** | `cote setup-harness --harness antigravity` | Installs `~/.agents/skills/project-ops/SKILL.md` |
+| **Antigravity** | `cote setup-harness --harness antigravity` | Installs native hooks (`~/.gemini/config/hooks.json`) + `~/.agents/skills/project-ops/SKILL.md` |
 | **Codex** | `cote setup-harness --harness codex` | Installs `~/.agents/skills/project-ops/SKILL.md` |
 | **All harnesses** | `cote setup-harness --harness all` | Installs Claude Code plugin + shared `project-ops` skill |
 
@@ -206,7 +206,9 @@ That's it. Sessions in that project now appear on the board immediately, and act
 
 | Command | What it does |
 |---|---|
-| `cote add --title … --goal … --status …` | Register the current folder as a project in its matching workspace |
+| `cote add --title … --goal … --status …` | Register the current folder as a project in its matching workspace (auto-saves its rule) |
+| `cote link <subdir>` | Link a parent/multi-repo IDE folder to a nested repo (writes `.cote.yaml`) |
+| `cote trust [--require-signed]` | Pin the hub's Ed25519 control-signing public key locally |
 | `cote status "<up to 5 lines>"` | Post a status update for the current session |
 | `cote context` | Show this project's goal, status and recent updates (useful when switching machines) |
 | `cote projects` | List the projects your enrolled machines can see |
@@ -245,6 +247,7 @@ Design & releases: [design](docs/design.md), [user stories](docs/user-stories.md
 | `adapters/` | Skills for Codex and Antigravity (the Claude Code plugin is built into the CLI, in `cli/internal/claudecode/plugin/`) |
 | `skills/` | The shared `project-ops` skill |
 | `docs/` | Guides, reference and design documents |
+| `sandbox/` | Optional multi-agent dev sandbox Dockerfile & instructions (`cote` + Claude Code + Codex + host Ollama/Antigravity) |
 
 ## Contributing
 

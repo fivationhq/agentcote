@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-14
+
 ### Added
 - **Out-of-the-box workspace linking & rule ergonomics (`cote link`, `cote add`, `cote init`, `cote doctor`):** Added `.cote.yaml` workspace anchoring (`cote link <subdir>`) so IDEs opened on parent/multi-repo folders resolve nested git repos automatically (with strict path-traversal protection); `cote add` now auto-saves unmatched workspace rules (opt-out `--no-save-rule`); `cote init` sets `* -> <workspace>` automatically for single-workspace users; and `cote doctor` / `cote hook-test` now surface dropped hook events from the last 24 hours.
 - **Adaptive desktop Left Sidebar & mobile Bottom Tab Bar (`dashboard/`):** Reorganized the dashboard into 4 primary sections (`Board`, `Fleet`, `System`, `Account`) with a collapsible left sidebar on desktop (`>= 900px`, icon-rail toggle + live `Needs you` badge), a compact header + 4-tab bottom bar on mobile (`< 900px`), section pill sub-navs, 4-tab `#/p/<id>` (`Overview | Sessions | History | Settings`), 4-tab `#/account` (`Session & Mobile | Security | Alerts & Data | App & PWA`), a 5-step scenario-aware **Quick Tour & Setup Guide**, and PC keyboard shortcuts (`/` search, `g b/f/s/h/a`, `?` shortcuts).
@@ -25,9 +27,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Authenticator App QR MFA + 8 one-time recovery codes:** Zero-SMTP RFC 6238 TOTP MFA (`server/totp.go`, `server/pb_migrations/3_totp.js`, server-rendered SVG QR via `rsc.io/qr`, `last_used_step` replay protection, 5-attempt per-`mfaId` lockout, and 8 SHA-256-hashed single-use recovery codes with Copy/Download `.txt` on setup). Email OTP via SMTP remains supported as an optional alternative.
 - **`cote reset` CLI command:** Safely removes local CLI config (`config.json`), workspace rules (`rules.yaml`, optional `--keep-rules`), enrolled node credentials (macOS Keychain / `secrets.json`), session state cache, and optionally installed harness skills/plugins (`--skills`), with `--dry-run`, `--profile`, and non-interactive `--yes` safeguards while never touching `private-terms.txt`.
 
-## [1.0.0]
-
-### Added
 - **Self-hosted PocketBase server (`server/`):** Pinned PocketBase `v0.43.1` build from source with forward-only JS migrations, strict node-least-privilege collection rules, mandatory owner MFA (password + email OTP; optional loopback-only `COTE_LOCAL_NO_MFA=1`), one-time owner bootstrap with starter workspaces, per-workspace node enrollment with atomic workspace creation and immediate revocation, event ingest with 4 KB payload truncation and server-authoritative timestamps, staleness cron, owner readiness endpoint (`GET /api/cote/status`), and public-edge admin guard.
 - **`cote` CLI (`cli/`):** Monitor-only Go binary with 2 s network timeouts isolated to `cli/internal/coteclient`; `init`, `login`, `enroll`, `setup-harness`, `rules`, `add`, `scan`, `projects`, `context`, `status`, `emit`, `doctor`, and `help` commands; macOS Keychain and mode-`0600` file credential storage.
 - **Harness integrations (`adapters/`, `skills/`):** Embedded Claude Code monitor-only plugin (hooks + `project-ops` skill) and `project-ops` skill for Codex and Antigravity.
