@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   # Pushes that only touch root *.md files or docs/ skip the build and test jobs.
   # Skipped jobs count as passing for required checks. guardrails always runs.
