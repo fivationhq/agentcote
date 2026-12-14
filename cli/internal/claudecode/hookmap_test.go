@@ -142,3 +142,15 @@ func TestReminderFixedText(t *testing.T) {
 		t.Fatalf("stdout = %q, want exact %q", stdout, expectedReminderJSON)
 	}
 }
+
+func TestStatusIntervalMinOneMinute(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("COTE_STATUS_INTERVAL_MIN", "1")
+	if got := statusInterval(); got != time.Minute {
+		t.Fatalf("COTE_STATUS_INTERVAL_MIN=1 -> %v, want 1m", got)
+	}
+	t.Setenv("COTE_STATUS_INTERVAL_MIN", "0")
+	if got := statusInterval(); got != time.Minute {
+		t.Fatalf("COTE_STATUS_INTERVAL_MIN=0 -> %v, want 1m clamp", got)
+	}
+}

@@ -25,7 +25,7 @@ migrate((app) => {
     fields: [
       { name: "name", type: "text", required: true },
       { name: "color", type: "text" },
-      { name: "status_interval_min", type: "number", min: 5, max: 60, onlyInt: true },
+      { name: "status_interval_min", type: "number", min: 1, max: 60, onlyInt: true },
     ],
     indexes: [
       "CREATE UNIQUE INDEX idx_workspaces_name ON workspaces (name)",
@@ -97,7 +97,7 @@ migrate((app) => {
         values: ["dev", "prod"],
       },
       { name: "archived", type: "bool" },
-      { name: "status_interval_min", type: "number", min: 5, max: 60, onlyInt: true },
+      { name: "status_interval_min", type: "number", min: 1, max: 60, onlyInt: true },
     ],
     indexes: [
       "CREATE UNIQUE INDEX idx_projects_workspace_key ON projects (workspace, key)",
@@ -138,7 +138,7 @@ migrate((app) => {
         values: ["working", "idle", "needs_you", "stale", "ended"],
       },
       { name: "last_event_at", type: "date" },
-      { name: "status_interval_min", type: "number", min: 5, max: 60, onlyInt: true },
+      { name: "status_interval_min", type: "number", min: 1, max: 60, onlyInt: true },
     ],
     indexes: [
       "CREATE UNIQUE INDEX idx_sessions_node_harness_session ON sessions (node, harness_session_id)",

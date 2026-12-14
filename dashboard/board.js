@@ -1880,13 +1880,25 @@ export function detectInstallMode({
 
 export const FAQ_ITEMS = [
   {
+    id: 'realtime-vs-delays',
+    category: 'Timing & Updates',
+    question: 'What updates immediately vs. what has a delay or waiting time?',
+    answer:
+      'Near-instant (~1 second): the dashboard board uses PocketBase realtime SSE, Claude Code lifecycle hooks push state changes (Working, Needs you, Idle, questions, permissions, session start/end) immediately, and waking an idle Claude Code session in control mode uses cote listen --rewake over SSE (with a 30-second fallback poll and zero LLM cost while idle). Configurable interval (1–60 min, default 5 min): narrative cote status summary reminders inside active sessions. Lowering a project to 1 min gives faster written summaries but adds extra agent tool turns and token usage; 5 min is recommended for routine runs. Other schedules: Antigravity and Codex pull queued steering messages when the agent runs cote inbox at milestones/turn boundaries; the server checks for stale sessions every 5 min (flagging silent Working sessions after 60 min); the PWA checks for app updates on tab return and every 15 min (or manually in Account -> App & PWA); owner login sessions last 7 days and can be extended anytime in Account -> Session & Mobile.',
+    commands: ['cote listen --rewake', 'cote inbox', 'cote status "<summary>"'],
+    links: [
+      { label: 'Workspace Intervals', route: '#/workspaces' },
+      { label: 'Account & App Updates', route: '#/account?tab=app' },
+    ],
+  },
+  {
     id: 'control-signing',
     category: 'Security & Signing',
     question: 'How do Ed25519 Signed Control Messages work?',
     answer:
-      'Enable Control Signing in Account to generate an Ed25519 keypair in your browser and store a passphrase-encrypted zero-knowledge backup on the hub. Every steering message is signed client-side and shows a Signed badge. On your workstation, run cote trust --require-signed to pin the public key and refuse unsigned or tampered messages locally even if the hub were compromised. On a new phone or browser, enter your backup passphrase once in Account to unlock signing.',
+      'Enable Control Signing in Account -> Security to generate an Ed25519 keypair in your browser and store a passphrase-encrypted zero-knowledge backup on the hub. Every steering message is signed client-side and shows a Signed badge across the board, pending queue, and history. On your workstation, run cote trust --require-signed to pin the public key and refuse unsigned or tampered messages locally even if the hub were compromised. On a new phone or browser, enter your backup passphrase once in Account -> Security to unlock signing.',
     commands: ['cote trust --require-signed', 'cote mode set control --require-signed', 'cote mode'],
-    links: [{ label: 'Configure Control Signing', route: '#/account' }],
+    links: [{ label: 'Configure Control Signing', route: '#/account?tab=security' }],
   },
   {
     id: 'queued-steering',
@@ -1905,9 +1917,9 @@ export const FAQ_ITEMS = [
     category: 'Mobile & Sign-in',
     question: 'How do I sign in on my phone with QR code or the 8-character code?',
     answer:
-      'On your signed-in computer, open Account -> "Sign in on mobile (QR code)" and generate a 90-second login QR. Scan it with your phone camera to sign in immediately with no password or MFA prompt. If you use the installed iPhone/iPad Home Screen PWA (which has separate storage from Safari), open the installed app, tap "Sign in from PC (QR / code)" on the login screen, and enter the 8-character XXXX-XXXX code.',
+      'On your signed-in computer, open Account -> Session & Mobile and generate a 90-second login QR. Scan it with your phone camera to sign in immediately with no password or MFA prompt. If you use the installed iPhone/iPad Home Screen PWA (which has separate storage from Safari), open the installed app, tap "Sign in from PC (QR / code)" on the login screen, and enter the 8-character XXXX-XXXX code. Owner sessions stay valid for 7 days, show a live countdown on the board, and can be extended anytime with "Extend session".',
     commands: [],
-    links: [{ label: 'Open Account (QR Login)', route: '#/account' }],
+    links: [{ label: 'Open Account (Session & QR)', route: '#/account?tab=session' }],
   },
   {
     id: 'missing-updates',
@@ -1924,18 +1936,18 @@ export const FAQ_ITEMS = [
   {
     id: 'pwa-install',
     category: 'Mobile & Sign-in',
-    question: 'How do I install AgentCote as a Home Screen app (PWA)?',
+    question: 'How do I install AgentCote as a Home Screen app (PWA) and keep it updated?',
     answer:
-      'On iPhone or iPad (Safari), tap the Share button and choose "Add to Home Screen". On Android (Chrome), tap the browser menu (⋮) and choose "Install app" or "Add to Home screen". On desktop Chrome or Edge, click the install icon in the address bar or use the button on the Account page.',
+      'On iPhone or iPad (Safari), tap the Share button and choose "Add to Home Screen". On Android (Chrome), tap the browser menu (⋮) and choose "Install app" or "Add to Home screen". On desktop Chrome or Edge, click the install icon in the address bar or use Account -> App & PWA. The PWA automatically checks for updates when you return to the app and every 15 minutes, showing a reload banner when a new version is ready — or tap "Check for app update" in Account -> App & PWA anytime.',
     commands: [],
-    links: [{ label: 'Account & App Install', route: '#/account' }],
+    links: [{ label: 'Account & App Install', route: '#/account?tab=app' }],
   },
   {
     id: 'cloud-headless-tokens',
     category: 'Cloud & Headless',
     question: 'How do I connect Antigravity Cloud, Remote Agents, or headless Linux/GPU servers?',
     answer:
-      'Interactive enrollment and macOS Keychain are unavailable in ephemeral cloud containers. Create a single-workspace revocable node token on the Enroll page. For Antigravity Remote Agents, add the token as a Network Secret header (X-Cote-Node-Token) with COTE_AUTH_MODE=proxy so secrets stay outside the container.',
+      'Interactive enrollment and macOS Keychain are unavailable in ephemeral cloud containers. Create a single-workspace revocable node token on Fleet -> Enroll. For Antigravity Remote Agents, add the token as a Network Secret header (X-Cote-Node-Token) with COTE_AUTH_MODE=proxy so secrets stay outside the container.',
     commands: ['export COTE_HUB_URL=https://your-hub', 'export COTE_NODE_TOKEN=<token>'],
     links: [
       { label: 'Create Cloud Node Token', route: '#/enroll' },
@@ -1945,9 +1957,9 @@ export const FAQ_ITEMS = [
   {
     id: 'archive-unregister-monitor',
     category: 'Projects & Safety',
-    question: 'How do I archive/unregister a project or switch back to read-only monitor mode?',
+    question: 'How do I end sessions, delete registered projects, archive, or switch back to monitor mode?',
     answer:
-      'Archiving a project on its detail page ends active sessions, ignores future hook events, and preserves history. To also stop local hooks in that repo, run cote remove inside the repo folder. To disable remote steering on a machine while keeping status updates, switch back to monitor mode.',
+      'Destructive board actions (End session, Clear all stale, and Delete on idle registered project cards) all use inline two-step confirmation so you cannot trigger them by accident on mobile. Archiving a project in its Settings tab ends active sessions, ignores future hook events, and preserves history. To also stop local hooks in that repo, run cote remove inside the repo folder. To disable remote steering while keeping status updates, switch back to monitor mode.',
     commands: ['cote remove', 'cote mode set monitor'],
     links: [{ label: 'Go to Board', route: '#/' }],
   },
@@ -1972,9 +1984,9 @@ export const FAQ_ITEMS = [
   {
     id: 'debugging-mode',
     category: 'Troubleshooting',
-    question: 'How do I use Debugging Mode to troubleshoot issues?',
+    question: 'How do I use Debugging Mode and the adaptive navigation?',
     answer:
-      'Enable Debugging Mode on the Status & Doctor page (#/doctor) to display a DEBUG pill in the topbar, inspect live server queue counts, recent sessions/messages, and client SSE/error logs, and copy a redacted diagnostic report. On your workstation, enable CLI debug logging and test hooks directly.',
+      'Use the left sidebar on desktop (collapsible to a compact icon rail) or the bottom tab bar on mobile to switch between Board, Fleet (Nodes/Enroll/Workspaces), System (Status & Debug / Help & FAQ), and Account (Session & Mobile / Security / Alerts & Data / App & PWA). Enable Debugging Mode on System -> Status & Debug (#/doctor) to display a DEBUG pill, inspect live server queue counts and redacted client logs, and copy a diagnostic report.',
     commands: ['cote debug on', 'cote debug tail', 'cote hook-test', 'cote doctor --smoke --json'],
     links: [{ label: 'Open Status & Debugging Mode', route: '#/doctor' }],
   },
@@ -2043,4 +2055,50 @@ export function formatDebugReport({
     raw = String(payload);
   }
   return redactDebugText(raw);
+}
+
+export const NAV_SECTIONS = {
+  board: { id: 'board', label: 'Board', defaultRoute: '#/' },
+  fleet: {
+    id: 'fleet',
+    label: 'Fleet',
+    defaultRoute: '#/nodes',
+    tabs: [
+      { path: '/nodes', href: '#/nodes', label: 'Nodes' },
+      { path: '/enroll', href: '#/enroll', label: 'Enroll' },
+      { path: '/workspaces', href: '#/workspaces', label: 'Workspaces' },
+    ],
+  },
+  system: {
+    id: 'system',
+    label: 'System',
+    defaultRoute: '#/doctor',
+    tabs: [
+      { path: '/doctor', href: '#/doctor', label: 'Status & Debug' },
+      { path: '/help', href: '#/help', label: 'Help & FAQ' },
+    ],
+  },
+  account: { id: 'account', label: 'Account', defaultRoute: '#/account' },
+};
+
+export function resolveNavSection(routePath) {
+  let raw = String(routePath || '/').trim();
+  if (raw.startsWith('#')) raw = raw.slice(1);
+  const qIdx = raw.indexOf('?');
+  if (qIdx >= 0) raw = raw.slice(0, qIdx);
+  if (!raw || raw === '/') return 'board';
+  if (!raw.startsWith('/')) raw = '/' + raw;
+  if (raw === '/login' || raw.startsWith('/setup/')) return '';
+  if (raw === '/nodes' || raw === '/enroll' || raw === '/workspaces') return 'fleet';
+  if (raw === '/doctor' || raw === '/help') return 'system';
+  if (raw === '/account') return 'account';
+  if (raw.startsWith('/p/')) return 'board';
+  return 'board';
+}
+
+const VALID_ACCOUNT_TABS = new Set(['session', 'security', 'alerts', 'app']);
+
+export function resolveAccountTab(tabParam) {
+  const norm = String(tabParam || '').trim().toLowerCase();
+  return VALID_ACCOUNT_TABS.has(norm) ? norm : 'session';
 }

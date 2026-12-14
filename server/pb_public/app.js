@@ -26,6 +26,9 @@ import {
   redactDebugText,
   formatDebugReport,
   formatSessionRemaining,
+  NAV_SECTIONS,
+  resolveNavSection,
+  resolveAccountTab,
 } from './board.js';
 import {
   isEd25519Supported,
@@ -193,6 +196,14 @@ function isNotifyEnabled() {
 function updateAppBadge(needsYouCount) {
   const count = Math.max(0, Number(needsYouCount) || 0);
   document.title = count > 0 ? `(${count}) AgentCote` : 'AgentCote';
+  const badgeText = count > 99 ? '99+' : String(count);
+  for (const id of ['nav-needs-badge-desktop', 'nav-needs-badge-mobile']) {
+    const badgeEl = document.getElementById(id);
+    if (badgeEl) {
+      badgeEl.textContent = badgeText;
+      badgeEl.hidden = count <= 0;
+    }
+  }
   try {
     if (count > 0 && typeof navigator.setAppBadge === 'function') {
       navigator.setAppBadge(count).catch(() => {});
@@ -395,17 +406,50 @@ const COLUMN_DEFS = [
   { key: 'stale', label: 'Stale' },
 ];
 
+const SIDEBAR_COLLAPSED_KEY = 'agentcote.sidebar.collapsed';
 const appEl = document.getElementById('app');
+const sidebarEl = document.getElementById('sidebar');
+const sidebarToggleBtn = document.getElementById('sidebar-toggle');
 const topbarEl = document.getElementById('topbar');
-const signoutBtn = document.getElementById('signout-btn');
-const debugPillEl = document.getElementById('debug-pill');
-const themeToggleBtn = document.getElementById('theme-toggle-btn');
+const bottomNavEl = document.getElementById('bottom-nav');
+const signoutBtns = Array.from(document.querySelectorAll('[data-signout]'));
+const debugPillEls = Array.from(document.querySelectorAll('[data-debug-pill]'));
+const themeToggleBtns = Array.from(document.querySelectorAll('[data-theme-toggle]'));
 
 let activeCleanup = null;
 
+function applySidebarCollapsed(collapsed) {
+  const isCollapsed = Boolean(collapsed);
+  document.body.classList.toggle('sidebar-collapsed', isCollapsed);
+  try {
+    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, isCollapsed ? '1' : '0');
+  } catch (_) {
+    // ignore storage errors
+  }
+  if (sidebarToggleBtn) {
+    sidebarToggleBtn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+    const label = isCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    sidebarToggleBtn.setAttribute('aria-label', label);
+    sidebarToggleBtn.setAttribute('title', label);
+  }
+}
+
+if (sidebarToggleBtn) {
+  sidebarToggleBtn.addEventListener('click', () => {
+    applySidebarCollapsed(!document.body.classList.contains('sidebar-collapsed'));
+  });
+}
+
+try {
+  applySidebarCollapsed(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1');
+} catch (_) {
+  applySidebarCollapsed(false);
+}
+
 function syncDebugPill() {
-  if (debugPillEl) {
-    debugPillEl.hidden = !isDebugEnabled();
+  const enabled = isDebugEnabled();
+  for (const pill of debugPillEls) {
+    pill.hidden = !enabled;
   }
 }
 
@@ -424,16 +468,16 @@ function applyTheme(theme) {
   if (metaTheme) {
     metaTheme.setAttribute('content', effectiveDark ? '#0F141A' : '#1F2A37');
   }
-  if (themeToggleBtn) {
-    const label = mode === 'dark' ? 'Dark' : mode === 'light' ? 'Light' : 'Auto';
-    themeToggleBtn.textContent = label;
-    themeToggleBtn.setAttribute('title', `Theme: ${label} (click to switch)`);
-    themeToggleBtn.setAttribute('aria-label', `Theme: ${label}. Click to switch.`);
+  const label = mode === 'dark' ? 'Dark' : mode === 'light' ? 'Light' : 'Auto';
+  for (const btn of themeToggleBtns) {
+    btn.textContent = label;
+    btn.setAttribute('title', `Theme: ${label} (click to switch)`);
+    btn.setAttribute('aria-label', `Theme: ${label}. Click to switch.`);
   }
 }
 
-if (themeToggleBtn) {
-  themeToggleBtn.addEventListener('click', () => {
+for (const btn of themeToggleBtns) {
+  btn.addEventListener('click', () => {
     const cur = getSavedTheme();
     const next = cur === 'system' ? 'light' : cur === 'light' ? 'dark' : 'system';
     applyTheme(next);
@@ -557,16 +601,64 @@ function errorMessage(err, fallback = 'Request failed') {
 
 function setNavState(routePath) {
   const isPublic = routePath === '/login' || routePath.startsWith('/setup/');
-  topbarEl.hidden = isPublic || !pb.authStore.isValid;
-  const links = topbarEl.querySelectorAll('.nav-link[data-route]');
-  for (const link of links) {
-    const target = link.getAttribute('data-route');
-    if (target === routePath) {
-      link.classList.add('nav-link--active');
-    } else {
-      link.classList.remove('nav-link--active');
+  const showNav = !isPublic && pb.authStore.isValid;
+  if (sidebarEl) sidebarEl.hidden = !showNav;
+  if (topbarEl) topbarEl.hidden = !showNav;
+  if (bottomNavEl) bottomNavEl.hidden = !showNav;
+  document.body.classList.toggle('nav-active', showNav);
+
+  const activeSection = showNav ? resolveNavSection(routePath) : '';
+
+  if (sidebarEl) {
+    for (const item of sidebarEl.querySelectorAll('.sidebar__item[data-section]')) {
+      const isActive = item.getAttribute('data-section') === activeSection;
+      item.classList.toggle('sidebar__item--active', isActive);
+      if (isActive) {
+        item.setAttribute('aria-current', 'page');
+      } else {
+        item.removeAttribute('aria-current');
+      }
+    }
+    for (const sub of sidebarEl.querySelectorAll('.sidebar__subitem[data-route]')) {
+      const isExact = sub.getAttribute('data-route') === routePath;
+      sub.classList.toggle('sidebar__subitem--active', isExact);
+      if (isExact) {
+        sub.setAttribute('aria-current', 'page');
+      } else {
+        sub.removeAttribute('aria-current');
+      }
     }
   }
+
+  if (bottomNavEl) {
+    for (const item of bottomNavEl.querySelectorAll('.bottom-nav__item[data-section]')) {
+      const isActive = item.getAttribute('data-section') === activeSection;
+      item.classList.toggle('bottom-nav__item--active', isActive);
+      if (isActive) {
+        item.setAttribute('aria-current', 'page');
+      } else {
+        item.removeAttribute('aria-current');
+      }
+    }
+  }
+}
+
+function renderSectionSubnav(sectionId, activePath) {
+  const sec = NAV_SECTIONS[sectionId];
+  if (!sec || !Array.isArray(sec.tabs) || sec.tabs.length === 0) return null;
+  return el(
+    'nav',
+    { className: 'tabs section-subnav', 'aria-label': `${sec.label} sections` },
+    sec.tabs.map((t) => {
+      const isActive = t.path === activePath;
+      return el('a', {
+        className: isActive ? 'tab tab--active' : 'tab',
+        href: t.href,
+        'aria-current': isActive ? 'page' : false,
+        text: t.label,
+      });
+    })
+  );
 }
 
 function parseRoute() {
@@ -1446,12 +1538,12 @@ function renderBoard() {
   const sseStatusEl = el('span', { className: 'sse-status', 'aria-live': 'polite' }, [sseDot, sseText]);
   const signingPillEl = el('a', {
     className: 'badge board-status-pill',
-    href: '#/account',
+    href: '#/account?tab=security',
     text: 'Unsigned',
   });
   const sessionPillEl = el('a', {
     className: 'badge board-status-pill',
-    href: '#/account',
+    href: '#/account?tab=session',
     text: '',
     hidden: true,
   });
@@ -1479,7 +1571,7 @@ function renderBoard() {
               text: 'Control signing is enabled on this hub, but locked on this device. Unlock it with your backup passphrase so your steering messages are signed.',
             }),
             el('div', { className: 'actions' }, [
-              el('a', { className: 'btn btn--primary btn--sm', href: '#/account', text: 'Unlock signing' }),
+              el('a', { className: 'btn btn--primary btn--sm', href: '#/account?tab=security', text: 'Unlock signing' }),
             ]),
           ])
         );
@@ -2763,7 +2855,12 @@ function renderEnroll(prefillCode = '', requestedWorkspacesParam = '') {
   ]);
 
   drawGuide();
-  appEl.replaceChildren(connectPanel, registerPanel, cloudPanel);
+  appEl.replaceChildren(
+    renderSectionSubnav('fleet', '/enroll'),
+    connectPanel,
+    registerPanel,
+    cloudPanel
+  );
   loadWorkspaces();
 }
 
@@ -3093,7 +3190,7 @@ function renderDoctor() {
     ]),
   ]);
 
-  appEl.replaceChildren(panel, debugHost);
+  appEl.replaceChildren(renderSectionSubnav('system', '/doctor'), panel, debugHost);
   loadStatus();
   if (isDebugEnabled()) {
     loadDebugData();
@@ -3185,7 +3282,7 @@ function renderHelp() {
     listHost,
   ]);
 
-  appEl.replaceChildren(panel);
+  appEl.replaceChildren(renderSectionSubnav('system', '/help'), panel);
   drawFaq();
 }
 
@@ -3836,7 +3933,7 @@ function renderProject(projectId, initialTab = '') {
       const intervalInput = el('input', {
         className: 'input',
         type: 'number',
-        min: '5',
+        min: '1',
         max: '60',
         placeholder: 'Default (workspace or 5)',
         value: proj.status_interval_min ? String(proj.status_interval_min) : '',
@@ -4056,7 +4153,7 @@ function renderProject(projectId, initialTab = '') {
             envSelect,
           ]),
           el('label', { className: 'field' }, [
-            el('span', { className: 'field__label', text: 'Status interval (minutes, 5–60)' }),
+            el('span', { className: 'field__label', text: 'Status interval (minutes, 1–60)' }),
             intervalInput,
           ]),
           el('label', { className: 'field' }, [
@@ -4220,7 +4317,7 @@ function renderNodes() {
     msgBox,
     listEl,
   ]);
-  appEl.replaceChildren(panel);
+  appEl.replaceChildren(renderSectionSubnav('fleet', '/nodes'), panel);
   loadNodes();
 }
 
@@ -4243,7 +4340,7 @@ function renderWorkspaces() {
   const newInterval = el('input', {
     className: 'input input--interval',
     type: 'number',
-    min: '5',
+    min: '1',
     max: '60',
     value: '5',
     'aria-label': 'Status interval in minutes',
@@ -4307,7 +4404,7 @@ function renderWorkspaces() {
         const intervalInput = el('input', {
           className: 'input input--interval',
           type: 'number',
-          min: '5',
+          min: '1',
           max: '60',
           value: String(ws.status_interval_min || 5),
           'aria-label': 'Status interval in minutes',
@@ -4446,17 +4543,17 @@ function renderWorkspaces() {
     el('h1', { className: 'page-title', text: 'Workspaces' }),
     el('p', {
       className: 'page-subtitle',
-      text: 'Create or rename workspaces and set their default status reminder interval (5–60 min).',
+      text: 'Create or rename workspaces and set their default status reminder interval (1–60 min; default 5 min).',
     }),
     msgBox,
     el('div', { className: 'list-item', style: { marginBottom: '16px' } }, [createForm]),
     listEl,
   ]);
-  appEl.replaceChildren(panel);
+  appEl.replaceChildren(renderSectionSubnav('fleet', '/workspaces'), panel);
   loadWorkspaces();
 }
 
-function renderAccount() {
+function renderAccount(initialTab = '') {
   const pageMsg = el('div');
   const summaryHost = el('div');
   const qrLoginHost = el('div');
@@ -6033,18 +6130,80 @@ function renderAccount() {
     drawRecoveryCard();
   }
 
-  appEl.replaceChildren(
-    pageMsg,
-    summaryHost,
-    qrLoginHost,
+  const accountTabs = [
+    { id: 'session', label: 'Session & Mobile' },
+    { id: 'security', label: 'Security' },
+    { id: 'alerts', label: 'Alerts & Data' },
+    { id: 'app', label: 'App & PWA' },
+  ];
+  let activeAccountTab = resolveAccountTab(initialTab);
+  const paneSession = el('div', { className: 'account-pane' }, [summaryHost, qrLoginHost]);
+  const paneSecurity = el('div', { className: 'account-pane' }, [
     signingHost,
-    prefsHost,
-    webhooksHost,
     passwordHost,
     totpHost,
     recoveryHost,
-    opsHost,
-    pwaHost
+  ]);
+  const paneAlerts = el('div', { className: 'account-pane' }, [prefsHost, webhooksHost, opsHost]);
+  const paneApp = el('div', { className: 'account-pane' }, [pwaHost]);
+  const tabPanes = {
+    session: paneSession,
+    security: paneSecurity,
+    alerts: paneAlerts,
+    app: paneApp,
+  };
+  const tabBtns = new Map();
+
+  function selectAccountTab(tabId, updateUrl = true) {
+    activeAccountTab = resolveAccountTab(tabId);
+    for (const [id, pane] of Object.entries(tabPanes)) {
+      pane.hidden = id !== activeAccountTab;
+    }
+    for (const [id, btn] of tabBtns.entries()) {
+      const isSelected = id === activeAccountTab;
+      btn.className = isSelected ? 'tab tab--active' : 'tab';
+      btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+    }
+    if (updateUrl && window.history && window.history.replaceState) {
+      const nextHash = activeAccountTab === 'session' ? '#/account' : `#/account?tab=${activeAccountTab}`;
+      window.history.replaceState(null, '', nextHash);
+    }
+  }
+
+  const accountTabBar = el(
+    'div',
+    { className: 'tabs project-tabs', role: 'tablist', 'aria-label': 'Account sections' },
+    accountTabs.map((t) => {
+      const btn = el('button', {
+        type: 'button',
+        role: 'tab',
+        className: 'tab',
+        text: t.label,
+        onClick: () => selectAccountTab(t.id, true),
+      });
+      tabBtns.set(t.id, btn);
+      return btn;
+    })
+  );
+
+  selectAccountTab(activeAccountTab, false);
+
+  appEl.replaceChildren(
+    el('div', { className: 'page-header' }, [
+      el('div', {}, [
+        el('h1', { className: 'page-title', text: 'Account' }),
+        el('p', {
+          className: 'page-subtitle',
+          text: 'Manage your session, mobile QR login, control signing, alerts, and app updates.',
+        }),
+      ]),
+    ]),
+    accountTabBar,
+    pageMsg,
+    paneSession,
+    paneSecurity,
+    paneAlerts,
+    paneApp
   );
   initAccountPage();
 
@@ -6097,16 +6256,18 @@ function renderRoute() {
   } else if (route.name === 'help') {
     renderHelp();
   } else if (route.name === 'account') {
-    activeCleanup = renderAccount();
+    activeCleanup = renderAccount(route.query && route.query.tab ? route.query.tab : '');
   } else {
     activeCleanup = renderBoard();
   }
 }
 
-signoutBtn.addEventListener('click', () => {
-  pb.authStore.clear();
-  window.location.hash = '#/login';
-});
+for (const btn of signoutBtns) {
+  btn.addEventListener('click', () => {
+    pb.authStore.clear();
+    window.location.hash = '#/login';
+  });
+}
 
 window.addEventListener('hashchange', renderRoute);
 renderRoute();

@@ -54,8 +54,13 @@ func TestControlSigningLifecycleAndEnvelope(t *testing.T) {
 
 	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{
 		"name":                "Acme",
-		"status_interval_min": 5,
+		"status_interval_min": 1,
 	})
+	if badSt, _ := owner.Do(http.MethodPatch, "/api/collections/workspaces/records/"+wsID, map[string]any{
+		"status_interval_min": 61,
+	}); badSt != http.StatusBadRequest {
+		t.Fatalf("expected 400 for status_interval_min=61, got %d", badSt)
+	}
 	nodeClient, nodeID := hub.NewNode(t, wsID)
 
 	// 1. Unauthenticated GET /api/cote/signing-key -> 401

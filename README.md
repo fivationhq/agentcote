@@ -67,17 +67,18 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 ## Features
 
 **Now (P0, monitor-only)**
-- Live board grouped by workspace, showing state, goal, latest status, open questions, search & harness filter, pin/favorite projects, safe project links/tags, one-tap Quick-Steer chips, two-step **End session** / **Clear all stale** cleanup, session expiration countdown + 1-tap extend, and tabbed per-project navigation (**Overview | Sessions | History | Settings**) at `#/p/<id>`
-- **Opt-in P2 control & Ed25519 Signed Control Messages:** machines enroll in read-only `monitor` mode; run `cote mode set control` locally (or override per-repo via `rules.yaml` with `cote rules add --mode monitor|control`). Optionally enable **Ed25519 Signed Control Messages** in `#/account` (with a zero-knowledge passphrase-encrypted backup for mobile/other browsers) and run `cote trust --require-signed` so the CLI verifies every steering message locally against your pinned public key (with explicit **Signed / Unsigned** badges across the board, pending queue, and history; `remote_approval` remains `off`)
-- **Mobile QR login & PWA**: pair a phone in one scan from `#/account` without typing password/MFA on mobile, plus an 8-character single-use code for iOS Home Screen PWAs and automatic/manual PWA update checks (`sw.js`)
-- **Dark Mode, Built-in FAQ (`#/help`), & Debugging Mode**: automatic/manual dark theme, searchable `#/help` FAQ with copyable commands, and redacted Diagnostics/Debugging mode in `#/doctor` + `cote debug`
-- **Alert Webhooks**: outbound Slack, Discord, ntfy, and generic JSON alerts on `needs_you`, `error`, and `stale` transitions (with one-click Test in `#/account`), plus browser notifications & PWA app badge
+- **Adaptive desktop & mobile navigation:** Collapsible **Left Sidebar** on desktop (`Board`, `Fleet`, `System`, `Account` with live `Needs you` badge) and **Bottom Tab Bar** on mobile, plus 4-tab project detail (`Overview | Sessions | History | Settings` at `#/p/<id>`) and 4-tab **Account** (`Session & Mobile | Security | Alerts & Data | App & PWA`)
+- Live board grouped by workspace, showing state, goal, latest status, open questions, search & harness filter, pin/favorite projects, safe project links/tags, one-tap Quick-Steer chips, inline two-step confirmation for **End session**, **Clear all stale**, and **Delete** on idle registered project cards, and **7-day owner logins** with a live expiration countdown + 1-tap **Extend session**
+- **Opt-in P2 control & Ed25519 Signed Control Messages:** machines enroll in read-only `monitor` mode; run `cote mode set control` locally (or override per-repo via `rules.yaml` with `cote rules add --mode monitor|control`). Optionally enable **Ed25519 Signed Control Messages** in `Account -> Security` (with a zero-knowledge passphrase-encrypted backup for mobile/other browsers) and run `cote trust --require-signed` so the CLI verifies every steering message locally against your pinned public key (with explicit **Signed / Unsigned** badges across the board, pending queue, and history; `remote_approval` remains `off`)
+- **Mobile QR login & PWA**: pair a phone in one scan from `Account -> Session & Mobile` without typing password/MFA on mobile, plus an 8-character single-use code for iOS Home Screen PWAs and automatic/manual PWA update checks (`sw.js`, reload banner + **Check for app update** in `Account -> App & PWA`)
+- **Dark Mode, Built-in FAQ (`#/help`), & Debugging Mode**: automatic/manual dark theme, searchable `#/help` FAQ with copyable commands, and redacted Diagnostics/Debugging mode in `System -> Status & Debug` (`#/doctor`) + `cote debug`
+- **Alert Webhooks**: outbound Slack, Discord, ntfy, and generic JSON alerts on `needs_you`, `error`, and `stale` transitions (with one-click Test in `Account -> Alerts & Data`), plus browser notifications & PWA app badge
 - One-command machine setup (`cote init`), live self-cleaning diagnostics (`cote doctor --smoke`), two-way hook smoke tests (`cote hook-test --two-way`), checksum-verified self-updater (`cote update`), and shell completions (`cote completion zsh|bash|fish`)
 - One-command project registration: `cote add --title … --goal … --status …`, or `cote scan` to find and register repos in bulk
-- Periodic status reminders inside Claude Code sessions (the skill asks Codex and Antigravity to report on their own); each status is five lines at most
+- Configurable narrative status reminders (`1–60 min`, default `5 min`) per workspace, per project, or via `COTE_STATUS_INTERVAL_MIN`; each status is five lines at most
 - Staleness detection, server-side, unaffected by clock skew between machines
 - Workspace rules that assign projects by path or git remote
-- Owner login with a second factor (Authenticator QR code + 8 one-time recovery codes with zero SMTP required, or optional email OTP), per-machine credentials you can revoke instantly, and an admin UI blocked from the public internet
+- Owner login with a second factor (Authenticator QR code + 8 one-time recovery codes with zero SMTP required, or optional email OTP), 7-day sessions, per-machine credentials you can revoke instantly, and an admin UI blocked from the public internet
 - Backups to S3-compatible storage, with a scripted restore rehearsal
 - Runs locally, in Docker (optionally behind Tailscale), or on Fly.io
 
@@ -103,7 +104,20 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 1. **Hooks** call `cote emit` on session events: start, turn end, questions, permission prompts. That's Claude Code today; harnesses without hooks report through the `project-ops` skill.
 2. **The `cote` CLI** adds the project and machine identity, and posts to the hub with a 2-second timeout.
 3. **The hub** checks that the machine belongs to the workspace, records the event in server time, and updates the session state.
-4. **The dashboard** shows it live, and a scheduled job marks silent sessions as stale.
+4. **The dashboard** shows it live via SSE, and a scheduled job marks silent sessions as stale.
+
+### What's immediate vs. scheduled
+
+| Signal / action | Timing | Notes |
+|---|---|---|
+| **Dashboard live board** | Near-instant (~1 s) | PocketBase realtime SSE (no polling) |
+| **Session state changes** (`Working`, `Needs you`, `Idle`, questions, permissions) | Near-instant (~1 s) | Pushed immediately on Claude Code / Antigravity hook events |
+| **Waking an idle Claude Code session (`control` mode)** | Near-instant (~1 s) | `cote listen --rewake` over SSE (30 s fallback poll, zero LLM cost while idle) |
+| **Antigravity / Codex queued steering pickup** | Next milestone / turn | Pulled when the agent runs `cote inbox` |
+| **Narrative `cote status` summary reminder** | Configurable **1–60 min** (default **5 min**) | Set per workspace, per project, or via `COTE_STATUS_INTERVAL_MIN`. `1 min` gives faster written summaries but adds extra agent turns/tokens; `5 min` is recommended for routine runs |
+| **Server staleness sweep** | Every **5 min** | Marks silent `Working` sessions `Stale` after 60 min (`COTE_STALE_MIN`) |
+| **PWA app update check** | On tab return & every **15 min** | Plus manual **Check for app update** in `Account -> App & PWA` |
+| **Owner login session** | **7 days** | Live countdown on Board + 1-tap **Extend session** in `Account -> Session & Mobile` |
 
 ## Quick start
 

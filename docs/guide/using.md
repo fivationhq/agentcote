@@ -4,7 +4,7 @@
 
 | Term | What it is | Created by |
 |---|---|---|
-| **Owner** | You. The only human account, protected by password + email code | The one-time setup link |
+| **Owner** | You. The only human account, protected by password + Authenticator QR (or recovery codes / optional email OTP), with 7-day sessions | The one-time setup link |
 | **Workspace** | A separate area, such as a client, a team or `Personal`. Projects and machines belong to workspaces | You, in setup or on the dashboard |
 | **Node** | One harness on one machine, for one workspace (for example "Claude Code on the laptop, in Acme"). Nodes report; they can't read other workspaces | Enrollment (`cote init` / `cote enroll`), approved by you |
 | **Project** | A folder or repository, identified by its git remote (or its path if it has none) | `cote add` or `cote scan --register` |
@@ -27,7 +27,7 @@ All times are the server's own clock, so a machine with a wrong clock can't make
 
 ## Status updates
 
-Inside a session, the integration reminds the agent every 30 minutes to post a short status. The agent then runs:
+Inside an active session, the integration reminds the agent on a configurable interval (default **5 minutes**, configurable **1–60 minutes** per workspace, per project, or via `COTE_STATUS_INTERVAL_MIN`) to post a short narrative status:
 
 ```bash
 cote status "Tests for /orders pass. Next: pagination. Blocked on staging DB credentials."
@@ -35,7 +35,22 @@ cote status "Tests for /orders pass. Next: pagination. Blocked on staging DB cre
 
 Keep it to 5 lines at most: what's done, what's in progress, what's blocking. You can post one yourself at any time.
 
-Change the reminder interval on a machine with `COTE_STATUS_INTERVAL_MIN` (5–60). In P0, the per-project `status_interval_min` field is stored on the hub for dashboard display and future server-driven overrides; the local Claude Code reminder reads `COTE_STATUS_INTERVAL_MIN` (default 5 min).
+> **Choosing 1 min vs. 5 min:** Server and CPU load at `1 min` is negligible, but every reminder triggers an extra agent tool turn and adds a summary to the conversation context. Keep the default at **5 min** for routine runs and lower a specific critical project to **1–2 min** only when actively watching it.
+
+## Real-time vs. waiting times
+
+Not everything waits on the status interval — most state changes and wake-ups are already near-instant:
+
+| Signal / action | Timing | How it works |
+|---|---|---|
+| **Dashboard live updates** | Near-instant (~1 s) | PocketBase realtime SSE stream |
+| **State transitions** (`Working`, `Needs you`, `Idle`, questions, permissions) | Near-instant (~1 s) | Pushed immediately by harness lifecycle hooks |
+| **Waking an idle Claude Code session (`control` mode)** | Near-instant (~1 s) | `cote listen --rewake` SSE listener with a **30 s** fallback poll (zero LLM tokens while idle) |
+| **Antigravity / Codex queued steering pickup** | Next turn / milestone | Delivered when the agent runs `cote inbox` |
+| **Narrative `cote status` summary reminder** | **1–60 min** (default **5 min**) | Local `PostToolUse` / `PreInvocation` timer synced from your workspace or project interval |
+| **Staleness detection** | Checked every **5 min** | Marks silent `Working` sessions `Stale` after 60 min (`COTE_STALE_MIN`) |
+| **PWA app update check** | On tab return & every **15 min** | Shows a reload banner automatically, or check manually in `Account -> App & PWA` |
+| **Owner login lifetime** | **7 days** | Live countdown on Board; click **Extend session** in `Account -> Session & Mobile` anytime |
 
 ## Workspace rules
 
@@ -64,20 +79,21 @@ Rules are local to each machine. Keep them out of public repositories if the pat
 
 ## The dashboard
 
-Open your hub's URL in any browser. It's designed for phones first.
+Open your hub's URL in any browser. On desktop (`>= 900px`) it uses a collapsible **Left Sidebar** (with an icon-rail toggle for wide Kanban boards); on phones and tablets (`< 900px`) it uses a compact header plus a 4-tab **Bottom Navigation Bar**.
 
-| Page | What you do there |
+| Section / Page | What you do there |
 |---|---|
-| Board (`#/`) | See active sessions grouped by state (**Needs you**, **Working**, **Idle**, **Stale**) plus registered projects below. Search and filter by harness, pin/favorite projects (`★`), use one-tap Quick-Steer chips, clear all stale sessions, and watch the live SSE status indicator |
-| Enroll (`#/enroll`) | Approve a machine's enrollment code, choose existing workspaces, or create new workspaces on the spot |
-| Nodes (`#/nodes`) | Inspect enrolled machines, harnesses, `mode_cap` / `cli_version` pills, inline rename, prune revoked nodes, and revoke compromised or retired nodes |
-| Workspaces (`#/workspaces`) | Create, rename, and delete workspaces (two-step confirmation), pick colors, and adjust default status intervals |
-| Status (`#/doctor`) | Check hub readiness, toggle **Debugging Mode** (`DEBUG` pill), inspect the redacted client event ring buffer + `/api/cote/debug` snapshot, and copy a redacted diagnostic report |
-| Account (`#/account`) | Pair a mobile device via **Mobile QR Login** (or 8-char code), toggle **Dark Mode**, configure & test **Alert Webhooks** (Slack/Discord/ntfy/generic), view MFA & recovery codes, change password, sign out all other devices, export redacted JSON data, and inspect the Recent Audit Log |
-| Help (`#/help`) | Searchable built-in FAQ with expandable answers, copyable CLI commands, and quick route links |
-| Login (`#/login`) | Sign in with password + Authenticator / recovery code, email OTP, or **Sign in from PC (QR / code)** |
+| **Board** (`#/`) | See active sessions grouped by state (**Needs you**, **Working**, **Idle**, **Stale**) plus registered (idle) projects below. Search and filter by harness, pin/favorite projects (`★`), use one-tap Quick-Steer chips, confirm destructive actions in two steps (**End session**, **Clear all stale**, and **Delete** on idle project cards), and view live SSE, signing, and 7-day session countdown pills |
+| **Project Detail** (`#/p/<id>`) | Organized into 4 tabs (**Overview \| Sessions \| History \| Settings**) for steering, active session controls, reverse-chronological event/message history (with **Signed / Unsigned** badges), and project metadata/archive/delete |
+| **Fleet → Nodes** (`#/nodes`) | Inspect enrolled machines, harnesses, `mode_cap` / signing policy / `cli_version` pills, inline rename, prune revoked nodes, and revoke compromised or retired nodes |
+| **Fleet → Enroll** (`#/enroll`) | Approve a machine's enrollment code, choose or create workspaces, or mint single-workspace revocable cloud/headless node tokens |
+| **Fleet → Workspaces** (`#/workspaces`) | Create, rename, and delete workspaces (two-step confirmation), pick colors, and adjust default status intervals (`1–60 min`, default `5 min`) |
+| **System → Status & Debug** (`#/doctor`) | Check hub readiness, toggle **Debugging Mode** (`DEBUG` pill), inspect the redacted client event ring buffer + `/api/cote/debug` snapshot, and copy a redacted diagnostic report |
+| **System → Help & FAQ** (`#/help`) | Searchable built-in FAQ (including real-time vs. waiting times) with expandable answers, copyable CLI commands, and quick route links |
+| **Account** (`#/account`) | Organized into 4 tabs: **Session & Mobile** (7-day session countdown, **Extend session**, Mobile QR Login / 8-char code, sign out other devices), **Security** (Ed25519 Signed Control Messages, password, Authenticator TOTP, recovery codes), **Alerts & Data** (browser notifications, Slack/Discord/ntfy webhooks, redacted JSON export, audit log), and **App & PWA** (Home Screen install + **Check for app update**) |
+| **Login** (`#/login`) | Sign in with password + Authenticator / recovery code, optional email OTP, or **Sign in from PC (QR / code)** |
 
-From the board you can also click any project (`#/p/<id>`) or **History** on any session card to edit its title, goal, status, environment (`dev`/`prod`), archive or permanently delete it, send instructions or end active sessions, and inspect the reverse-chronological **Update & Event History** timeline (server-stamped events and owner messages with delivery status). A revoked node is refused immediately on its next call.
+A revoked node is refused immediately on its next call.
 
 ## Unregistering, archiving, or deleting a project
 
@@ -129,6 +145,7 @@ cote mode set control
 ```
 
 - **Next-turn delivery:** In Claude Code, the `Stop` hook runs `cote inbox --harness claude-code --from-stop-hook` to lease and inject queued owner messages (in `monitor` mode it exits immediately with zero HTTP calls and empty stdout).
-- **Idle wake (`cote listen`):** Run `cote listen --rewake` to subscribe to wake-only SSE notifications and exit `2` when an owner message arrives.
+- **Idle wake (`cote listen`):** Run `cote listen --rewake` (installed automatically in the Claude Code plugin `Stop` hook) to subscribe to wake-only SSE notifications (with a 30 s fallback poll) and wake an idle session within ~1 second when an owner message arrives.
+- **Ed25519 Signed Control Messages (recommended):** Enable Control Signing in `Account -> Security` (`#/account?tab=security`) to generate a client-side Ed25519 keypair with a zero-knowledge passphrase-encrypted backup, then run `cote trust --require-signed` on each workstation so `cote` refuses any unsigned or tampered control message locally.
 - **Safety boundary:** `remote_approval` stays `off` — instructions and answers can only use tools already allowed locally, and expired leases become `ambiguous` rather than silently redelivering.
 - **Verify end-to-end:** Run `cote doctor --smoke` for a self-cleaning round-trip smoke test (including control `lease` verification when in `control` mode). Switch back to read-only anytime with `cote mode set monitor`.

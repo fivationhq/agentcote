@@ -5,7 +5,7 @@
 | Variable | Default | Purpose |
 |---|---|---|
 | `APP_URL` | `http://127.0.0.1:8090` | The hub's public address. Used in setup and enrollment links, and to decide whether password-only login is allowed |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | none | Mail server for owner login codes. **Required** unless the hub is loopback-only with `COTE_LOCAL_NO_MFA=1` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | none | Optional mail server for email OTP login codes (Authenticator TOTP QR + 8 recovery codes work with zero SMTP) |
 | `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_KEY`, `BACKUP_S3_SECRET` | none | S3-compatible storage for automatic daily backups (14-day retention) |
 | `COTE_LOCAL_NO_MFA` | unset | `1` allows password-only owner login. Ignored unless `APP_URL` and `--http` are both loopback; always ignored on Fly.io (`FLY_APP_NAME` set) |
 | `COTE_STALE_MIN` | `60` | Minutes without events before a Working session is marked Stale (checked every 5 minutes) |
@@ -20,7 +20,7 @@ Settings in the PocketBase admin UI (`/_/`) are overwritten from these variables
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `COTE_STATUS_INTERVAL_MIN` | `5` | Minutes between status reminders inside a session (5–60); overrides server-cached workspace/project interval |
+| `COTE_STATUS_INTERVAL_MIN` | `5` | Minutes between narrative status reminders inside a session (`1–60`); overrides server-cached workspace/project interval |
 | `COTE_HUB_URL` | *(none)* | Hub base URL for zero-config headless/cloud mode (paired with `COTE_AUTH_MODE=proxy` or `COTE_NODE_TOKEN`) |
 | `COTE_AUTH_MODE` | *(none)* | Set to `proxy` in Antigravity Remote Agents so Network Secrets inject `X-Cote-Node-Token` without exposing the secret in the container |
 | `COTE_NODE_TOKEN` | *(none)* | Revocable `cote_nt_…` node token for headless cloud containers or Linux/GPU servers |
@@ -55,4 +55,4 @@ Example `config.json`:
 }
 ```
 
-`mode_cap` is always `monitor` in this release. Control (P2) will be switched on here, locally, and never from the hub.
+`mode_cap` defaults to `monitor` and is only changed locally via `cote mode set control` (never remotely from the hub). Run `cote trust --require-signed` to pin your hub's Ed25519 control-signing public key locally.

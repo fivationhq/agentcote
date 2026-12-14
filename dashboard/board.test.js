@@ -27,6 +27,9 @@ import {
   redactDebugText,
   formatDebugReport,
   formatSessionRemaining,
+  NAV_SECTIONS,
+  resolveNavSection,
+  resolveAccountTab,
 } from './board.js';
 import {
   hexToBytes,
@@ -1151,4 +1154,32 @@ test('renderIdleProjectCard exposes Open, Settings, and two-step Delete confirma
   assert.ok(confirmBtn);
   confirmBtn.click();
   assert.deepEqual(deleted, ['proj-idle-1']);
+});
+
+test('resolveNavSection and resolveAccountTab map all routes and tabs cleanly', () => {
+  assert.equal(resolveNavSection('/'), 'board');
+  assert.equal(resolveNavSection(''), 'board');
+  assert.equal(resolveNavSection('/p/proj-123'), 'board');
+  assert.equal(resolveNavSection('#/p/proj-123?tab=history'), 'board');
+  assert.equal(resolveNavSection('/nodes'), 'fleet');
+  assert.equal(resolveNavSection('/enroll'), 'fleet');
+  assert.equal(resolveNavSection('#/enroll?code=ABCD-1234'), 'fleet');
+  assert.equal(resolveNavSection('/workspaces'), 'fleet');
+  assert.equal(resolveNavSection('/doctor'), 'system');
+  assert.equal(resolveNavSection('/help'), 'system');
+  assert.equal(resolveNavSection('/account'), 'account');
+  assert.equal(resolveNavSection('#/account?tab=security'), 'account');
+  assert.equal(resolveNavSection('/login'), '');
+  assert.equal(resolveNavSection('/setup/tok-1'), '');
+  assert.equal(resolveNavSection('/unknown-path'), 'board');
+
+  assert.equal(NAV_SECTIONS.fleet.tabs.length, 3);
+  assert.equal(NAV_SECTIONS.system.tabs.length, 2);
+
+  assert.equal(resolveAccountTab(''), 'session');
+  assert.equal(resolveAccountTab('session'), 'session');
+  assert.equal(resolveAccountTab('SECURITY'), 'security');
+  assert.equal(resolveAccountTab('alerts'), 'alerts');
+  assert.equal(resolveAccountTab('app'), 'app');
+  assert.equal(resolveAccountTab('bogus'), 'session');
 });

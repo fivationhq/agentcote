@@ -18,7 +18,7 @@ const ReminderJSON = `{"hookSpecificOutput":{"hookEventName":"PostToolUse","addi
 
 const (
 	defaultStatusInterval = 5 * time.Minute
-	minStatusIntervalMin  = 5
+	minStatusIntervalMin  = 1
 	maxStatusIntervalMin  = 60
 )
 
