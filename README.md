@@ -7,17 +7,33 @@
 
 # AgentCote
 
+[![Release](https://img.shields.io/github/v/release/fivationhq/agentcote?color=2F8F74)](https://github.com/fivationhq/agentcote/releases/latest)
+[![CI](https://github.com/fivationhq/agentcote/actions/workflows/ci.yml/badge.svg)](https://github.com/fivationhq/agentcote/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-2F8F74.svg)](LICENSE)
 [![Go 1.27+](https://img.shields.io/badge/Go-1.27+-1F2A37.svg)](cli/go.mod)
 [![Self-hosted](https://img.shields.io/badge/Self--hosted-Zero_vendor_logins-2563EB.svg)](#why-agentcote)
 
-**See and steer every coding-agent session you run — including local models — from one place.**
+**One self-hosted dashboard for all your coding agents at once.**
 
-**Running several projects at once, with more than one agent, harness, or local model? AgentCote is for you.**
+- **Several harnesses side by side.** Claude Code, Codex and Antigravity sessions report to the same board.
+- **Any model, any account.** Run local open models (Ollama, vLLM, LM Studio) with no subscription, or mix accounts and subscriptions across agents. The hub never holds your vendor logins.
+- **Every machine in one place.** Laptop, desktop, GPU server and cloud containers all report to one hub you own.
+- **Steer from your phone.** See which session needs you, answer its question or queue its next instruction, optionally with signed control messages.
 
-AgentCote is a small, self-hosted hub. Your agent sessions (**Claude Code**, **Antigravity**, **Codex**, and **local-model setups** using Ollama, vLLM, LM Studio, or custom proxies where vendor remote-control apps don't work) check in to it the way homing pigeons return to their cote. Each one reports its project, whether it's working, idle or waiting for you, and a short status. Sessions are grouped into **workspaces**, for example one per client plus your personal work, and you follow them all from one dashboard — on desktop (Left Sidebar) or phone (installable PWA with Bottom Tab Bar).
+AgentCote is a small hub you run yourself. Each agent session checks in to it, the way a homing pigeon returns to its cote, and reports its project, whether it's working, idle or waiting for you, and a short status. Sessions are grouped into **workspaces**, for example one per client plus your personal work.
 
 ![The AgentCote desktop board: left sidebar and 4-column board grouped into Acme, Globex and Personal workspaces, with a question being answered and Ed25519 signing active](docs/assets/hero.jpg)
+
+### Try it in a minute
+
+No vendor accounts or API keys needed. From a clone of this repo, with Docker running:
+
+```bash
+docker compose -f docker-compose.demo.yml up -d --build agentcote-demo
+docker compose -f docker-compose.demo.yml logs agentcote-demo | grep "SETUP LINK:"
+```
+
+Open the setup link, create your owner account, and explore the board. To watch a simulated agent answer your replies, follow the steps at the top of [docker-compose.demo.yml](docker-compose.demo.yml).
 
 <details>
 <summary>📱 Preview mobile PWA view (Bottom Tab Bar + 1-scan QR login)</summary>
@@ -30,16 +46,16 @@ AgentCote is a small, self-hosted hub. Your agent sessions (**Claude Code**, **A
 
 | Capability | Status |
 |---|---|
-| **Monitor**: live board of every session, its state and latest status | ✅ Available (P0) |
-| **Workspaces**: separate clients, roles and personal work, assigned automatically by folder or git remote | ✅ Available (P0) |
-| **Control**: answer a session's question and queue instructions for its next turn, from the dashboard | ✅ Available (P2), **opt-in per machine** |
+| **Monitor**: live board of every session, its state and latest status | ✅ Available |
+| **Workspaces**: separate clients, roles and personal work, assigned automatically by folder or git remote | ✅ Available |
+| **Control**: answer a session's question and queue instructions for its next turn, from the dashboard | ✅ Available, **opt-in per machine** |
 
 ### Supported harnesses & environments
 
 | Harness / environment | Status | Notes |
 |---|---|---|
-| **Claude Code** (local CLI / desktop / **local models**) | ✅ Full support | Automatic lifecycle hooks + opt-in P2 Stop-hook delivery (`cote mode set control`). Works identically with Ollama, vLLM, LM Studio, or custom proxies where Anthropic remote control is unavailable |
-| **Antigravity** (local & Remote Agents / Cloud) | ✅ Full support | Native `hooks.json` adapter (`SessionStart`, `PreToolUse`, `PreInvocation`, `Stop` P2 control) + zero-exposure Network Secrets proxy auth (`COTE_AUTH_MODE=proxy`) |
+| **Claude Code** (local CLI / desktop / **local models**) | ✅ Full support | Automatic lifecycle hooks + opt-in Stop-hook delivery (`cote mode set control`). Works identically with Ollama, vLLM, LM Studio, or custom proxies where Anthropic remote control is unavailable |
+| **Antigravity** (local & Remote Agents / Cloud) | ✅ Full support | Native `hooks.json` adapter (`SessionStart`, `PreToolUse`, `PreInvocation`, `Stop` for control) + zero-exposure Network Secrets proxy auth (`COTE_AUTH_MODE=proxy`) |
 | **Codex CLI** (local macOS / Linux / Windows / **local models**) | ⚠️ Supported (local CLI, escalated `cote`) | Skill-driven (`project-ops`); works with cloud OpenAI **or** local OpenAI-compatible endpoints (Ollama/vLLM/LM Studio) where vendor remote control doesn't work. Approve unsandboxed/escalated execution for `cote` commands |
 | **Cloud containers & headless Linux/GPU** (VPS, CI, Docker sandboxes) | ✅ Supported (headless token) | Generate a revocable `cote_nt_…` node token on `Fleet → Enroll` and set `COTE_HUB_URL` + `COTE_NODE_TOKEN` (requires outbound HTTPS egress to your hub; isolated no-network Cowork sandboxes remain unsupported) |
 
@@ -84,37 +100,40 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 | **Working across several machines** | Every machine reports to the same hub; `cote context` shows where a project stood when you pick it up elsewhere |
 | **Keeping clients or roles separate** | Workspaces (e.g. `Acme`, `Globex`, `Personal`) with automatic assignment by folder or git remote, and a focus filter |
 | **Mixing harnesses and local models** | Claude Code, Codex and Antigravity all report to the same board. Claude Code and Antigravity report automatically through native hooks; Codex through the `project-ops` skill. More harnesses plug in through a small, documented contract |
+| **Paying for several subscriptions, or none** | Agents on different Claude, OpenAI or Google accounts, or on local open models, all report to the same board. Each agent keeps its own login; the hub never sees it |
 | **Running agents unattended** | Sessions that go silent are flagged *Stale*, so a crashed or stuck run doesn't go unnoticed |
-| **Unblocking sessions while away** (P2) | Answer a waiting question or queue "then do X" for a session's next turn, without walking back to that machine |
+| **Unblocking sessions while away** | Answer a waiting question or queue "then do X" for a session's next turn, without walking back to that machine |
 
 ## Features
 
 **Key features**
-- **Adaptive desktop & mobile navigation + Interactive Tour:** Collapsible **Left Sidebar** on desktop (`Board`, `Fleet`, `System`, `Account` with live `Needs you` badge + PC keyboard shortcuts `?`), **Bottom Tab Bar** on mobile, 4-tab project detail (`Overview | Sessions | History | Settings` at `#/p/<id>`), 4-tab **Account** (`Session & Mobile | Security | Alerts & Data | App & PWA`), and a built-in 5-step **Quick Tour & Setup Guide** (auto-shown on first empty board, re-openable from `System → Help & FAQ`)
-- **Works with local models & custom endpoints:** Full monitoring and opt-in steering for Claude Code and Codex backed by Ollama, vLLM, LM Studio, llama.cpp, or private proxies where official vendor remote control is unavailable
-- Live board grouped by workspace, showing state, goal, latest status, open questions, search & harness filter, pin/favorite projects, safe project links/tags, one-tap Quick-Steer chips, inline two-step confirmation for **End session**, **Clear all stale**, and **Delete** on idle registered project cards, and **7-day owner logins** with a live expiration countdown + 1-tap **Extend session**
-- **Opt-in P2 control & Ed25519 Signed Control Messages:** machines enroll in read-only `monitor` mode; run `cote mode set control` locally (or override per-repo via `rules.yaml` with `cote rules add --mode monitor|control`). Optionally enable **Ed25519 Signed Control Messages** in `Account -> Security` (with a zero-knowledge passphrase-encrypted backup for mobile/other browsers) and run `cote trust --require-signed` so the CLI verifies every steering message locally against your pinned public key (with explicit **Signed / Unsigned** badges across the board, pending queue, and history; `remote_approval` remains `off`)
-- **Mobile QR login & PWA**: pair a phone in one scan from `Account -> Session & Mobile` without typing password/MFA on mobile, plus an 8-character single-use code for iOS Home Screen PWAs and automatic/manual PWA update checks (`sw.js`, reload banner + **Check for app update** in `Account -> App & PWA`)
-- **Dark Mode, Built-in FAQ (`#/help`), & Debugging Mode**: automatic/manual dark theme, searchable `#/help` FAQ with copyable commands, and redacted Diagnostics/Debugging mode in `System -> Status & Debug` (`#/doctor`) + `cote debug`
-- **Alert Webhooks**: outbound Slack, Discord, ntfy, and generic JSON alerts on `needs_you`, `error`, and `stale` transitions (with one-click Test in `Account -> Alerts & Data`), plus browser notifications & PWA app badge
-- One-command machine setup (`cote init`), live self-cleaning diagnostics (`cote doctor --smoke`), two-way hook smoke tests (`cote hook-test --two-way`), checksum-verified self-updater (`cote update`), and shell completions (`cote completion zsh|bash|fish`)
-- One-command project registration: `cote add --title … --goal … --status …`, or `cote scan` to find and register repos in bulk
-- Configurable narrative status reminders (`1–60 min`, default `5 min`) per workspace, per project, or via `COTE_STATUS_INTERVAL_MIN`; each status is five lines at most
-- Staleness detection, server-side, unaffected by clock skew between machines
+- **Live board** grouped by workspace: state, goal, latest status and open questions, with search, a harness filter and pinned projects
+- **Desktop and phone:** collapsible sidebar on desktop, bottom tab bar and installable PWA on phone, keyboard shortcuts, and a built-in setup tour
+- **Local models and custom endpoints:** monitoring and opt-in steering for Claude Code and Codex backed by Ollama, vLLM, LM Studio, llama.cpp or a private proxy
+- **Opt-in control:** machines start monitor-only. `cote mode set control` lets you answer questions and queue instructions from the dashboard
+- **Signed control messages:** turn on Ed25519 signing and run `cote trust --require-signed`, and the CLI verifies every steering message against your pinned key
+- **Phone login by QR code:** pair a phone in one scan, without typing your password or second factor on it
+- **Alerts:** Slack, Discord, ntfy or generic JSON webhooks when a session needs you, errors or goes stale, plus browser notifications
+- **Dark mode, built-in FAQ and redacted diagnostics** (`#/help`, `#/doctor`, `cote debug`)
+- One-command machine setup (`cote init`), self-checks (`cote doctor --smoke`, `cote hook-test --two-way`), a checksum-verified updater (`cote update`) and shell completions
+- One-command project registration (`cote add`), or `cote scan` to register repos in bulk
+- Status reminders every 1 to 60 minutes (default 5), set per workspace or project
+- Server-side staleness detection, unaffected by clock skew between machines
 - Workspace rules that assign projects by path or git remote
-- Owner login with a second factor (Authenticator QR code + 8 one-time recovery codes with zero SMTP required, or optional email OTP), 7-day sessions, per-machine credentials you can revoke instantly, and an admin UI blocked from the public internet
+- Owner login with a second factor (authenticator app with recovery codes, or email codes), 7-day sessions, and per-machine credentials you can revoke instantly
 - Backups to S3-compatible storage, with a scripted restore rehearsal
 - Runs locally, in Docker (optionally behind Tailscale), or on Fly.io
 
 <a id="roadmap"></a>**Roadmap**
 
-| Phase | Adds |
-|---|---|
-| P1 | Slack notifications; release guard for costly or public actions |
-| P2 | Opt-in control: **shipped** (`cote mode set control`, `cote inbox`, `cote listen`, Stop-hook next-turn delivery, dashboard replies & instruction queue) |
-| P3 | More harnesses (OpenCode, local-model setups); local Mac hosting with a zero-trust tunnel |
-| P4 | Web push and WhatsApp; per-action passkey approval; shared knowledge review |
-| P5 | Public release hardening, signed binaries, Homebrew core |
+Planned, in no fixed order:
+
+- A release guard that asks before costly or public actions
+- More harnesses, starting with OpenCode
+- Hosting the hub on a Mac behind a zero-trust tunnel
+- Web push and WhatsApp alerts
+- Per-action approval with a passkey
+- Signed binaries and a Homebrew core formula
 
 ## How it works
 
