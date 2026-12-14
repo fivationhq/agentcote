@@ -46,28 +46,31 @@ func TestMapAntigravityEvents(t *testing.T) {
 		t.Fatalf("expected non-question PreToolUse ignored, got ok=%v out=%q", ok, out)
 	}
 
-	// PreInvocation not due yet -> {}
-	if _, out, ok := Map("PreInvocation", []byte(`{"conversationId":"agy-1","invocationNum":0}`)); ok || out != "{}" {
-		t.Fatalf("expected no reminder when fresh, got ok=%v out=%q", ok, out)
+	// PreInvocation not due yet at invocationNum=0 -> flips session to working ("session.start") with {}
+	ev, out, ok = Map("PreInvocation", []byte(`{"conversationId":"agy-1","invocationNum":0}`))
+	if !ok || ev.Type != "session.start" || out != "{}" {
+		t.Fatalf("expected session.start + {} when fresh, got ev=%+v ok=%v out=%q", ev, ok, out)
 	}
 
-	// Make status overdue (> 5m) -> reminder only when invocationNum == 0
+	// Make status overdue (> 5m) -> reminder + session.start only when invocationNum == 0
 	if err := claudecode.TouchLastStatus("agy-1", time.Now().Add(-6*time.Minute)); err != nil {
 		t.Fatalf("TouchLastStatus: %v", err)
 	}
 	if _, out, ok := Map("PreInvocation", []byte(`{"conversationId":"agy-1","invocationNum":2}`)); ok || out != "{}" {
-		t.Fatalf("expected no reminder on invocationNum > 0, got ok=%v out=%q", ok, out)
+		t.Fatalf("expected no event/reminder on invocationNum > 0, got ok=%v out=%q", ok, out)
 	}
-	if _, out, ok := Map("PreInvocation", []byte(`{"conversationId":"agy-1","invocationNum":0}`)); ok || out != ReminderJSON {
-		t.Fatalf("expected ReminderJSON on overdue invocationNum=0, got ok=%v out=%q", ok, out)
+	ev, out, ok = Map("PreInvocation", []byte(`{"conversationId":"agy-1","invocationNum":0}`))
+	if !ok || ev.Type != "session.start" || out != ReminderJSON {
+		t.Fatalf("expected session.start + ReminderJSON on overdue invocationNum=0, got ev=%+v ok=%v out=%q", ev, ok, out)
 	}
 
-	// Server-cached interval (15 min) suppresses reminder at 6m
+	// Server-cached interval (15 min) suppresses reminder at 6m while still emitting session.start
 	if err := os.WriteFile(filepath.Join(config.StateDir(), "server-interval-min"), []byte("15\n"), 0600); err != nil {
 		t.Fatalf("write server-interval-min: %v", err)
 	}
-	if _, out, ok := Map("PreInvocation", []byte(`{"conversationId":"agy-1","invocationNum":0}`)); ok || out != "{}" {
-		t.Fatalf("expected server-cached 15m interval to suppress 6m reminder, got ok=%v out=%q", ok, out)
+	ev, out, ok = Map("PreInvocation", []byte(`{"conversationId":"agy-1","invocationNum":0}`))
+	if !ok || ev.Type != "session.start" || out != "{}" {
+		t.Fatalf("expected server-cached 15m interval to suppress 6m reminder while emitting session.start, got ev=%+v ok=%v out=%q", ev, ok, out)
 	}
 
 	// Stop normal -> turn.end; Stop ERROR -> error

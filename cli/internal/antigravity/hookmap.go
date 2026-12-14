@@ -95,9 +95,17 @@ func Map(event string, stdin []byte) (ev coteclient.Event, stdout string, ok boo
 		}, "{}", true
 
 	case "PreInvocation":
-		// Gate reminders to invocationNum == 0 so we never spam mid-turn tool loops.
-		if in.InvocationNum == 0 && sid != "" && statusDue(sid, EffectiveStatusInterval()) {
-			return coteclient.Event{}, ReminderJSON, false
+		// Gate both state transition and reminders to invocationNum == 0 so an idle
+		// session flips back to "working" immediately on a new turn without mid-turn spam.
+		if in.InvocationNum == 0 {
+			ev := coteclient.Event{
+				HarnessSessionID: sid,
+				Type:             "session.start",
+			}
+			if sid != "" && statusDue(sid, EffectiveStatusInterval()) {
+				return ev, ReminderJSON, true
+			}
+			return ev, "{}", true
 		}
 		return coteclient.Event{}, "{}", false
 
