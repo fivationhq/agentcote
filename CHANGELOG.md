@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-14
+
+### Fixed
+- **Homebrew install:** the release now publishes the `cote` cask to `fivationhq/homebrew-tap`, so `brew install fivationhq/tap/cote` works. The v1.0.0 release stopped at that step because of an invalid template function in the release config. The `cote` binaries are otherwise unchanged from 1.0.0.
+
 ## [1.0.0] - 2026-12-14
 
 ### Added
