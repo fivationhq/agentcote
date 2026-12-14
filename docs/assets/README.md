@@ -10,4 +10,4 @@ in an article, a talk, or a "works with AgentCote" note.
 
 Don't use them as the name or logo of a fork, a modified build, or a hosted
 service. If you distribute a modified version, give it a different name and logo.
-The `hero.jpg` and `hero-mobile.jpg` screenshots are licensed with the docs under Apache-2.0.
+The screenshots (`*.jpg`) and the demo animation (`demo.gif`) are licensed with the docs under Apache-2.0.

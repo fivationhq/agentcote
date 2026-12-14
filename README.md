@@ -22,7 +22,7 @@
 
 AgentCote is a small hub you run yourself. Each agent session checks in to it, the way a homing pigeon returns to its cote, and reports its project, whether it's working, idle or waiting for you, and a short status. Sessions are grouped into **workspaces**, for example one per client plus your personal work.
 
-![The AgentCote desktop board: left sidebar and 4-column board grouped into Acme, Globex and Personal workspaces, with a question being answered and Ed25519 signing active](docs/assets/hero.jpg)
+![Demo: an agent on a MacBook asks a question, the owner answers it from a phone, and the signed answer reaches the agent, which carries on](docs/assets/demo.gif)
 
 ### Try it in a minute
 
@@ -36,11 +36,21 @@ docker compose -f docker-compose.demo.yml logs agentcote-demo | grep "SETUP LINK
 Open the setup link, create your owner account, and explore the board. To watch a simulated agent answer your replies, follow the steps at the top of [docker-compose.demo.yml](docker-compose.demo.yml).
 
 <details>
-<summary>📱 Preview mobile PWA view (Bottom Tab Bar + 1-scan QR login)</summary>
+<summary>More screenshots: desktop and phone</summary>
+
+![Desktop board: eight sessions across the Acme, Globex and Personal workspaces in Needs you, Working, Idle and Stale columns, with signed control active](docs/assets/hero.jpg)
+
+![Nodes: five machines running Claude Code, Codex and Antigravity, including a monitor-only GPU server running a local model](docs/assets/nodes.jpg)
+
+![Project history: a question from the agent, the owner's signed answer, and the agent's next status](docs/assets/history.jpg)
 
 <p align="center">
-  <img src="docs/assets/hero-mobile.jpg" alt="AgentCote mobile PWA board with compact header, Needs you card, and 4-tab bottom navigation bar" width="320" />
+  <img src="docs/assets/hero-mobile.jpg" alt="Phone: the board with workspace filters and the bottom tab bar" width="250" />
+  <img src="docs/assets/mobile-needs-you.jpg" alt="Phone: a question with answer buttons and a permission request, both waiting for the owner" width="250" />
+  <img src="docs/assets/mobile-steer.jpg" alt="Phone: steering an idle session with quick prompts and a queued instruction" width="250" />
 </p>
+
+All screenshots use made-up demo data.
 
 </details>
 
