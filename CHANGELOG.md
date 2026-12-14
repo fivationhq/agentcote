@@ -6,10 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-14
+
+### Fixed
+- **Homebrew install:** the release now publishes the `cote` cask to `fivationhq/homebrew-tap`, so `brew install fivationhq/tap/cote` works. GoReleaser accepts only `{{ .Env.VAR_NAME }}` in token fields. The `cote` binaries are otherwise unchanged from 1.0.0.
+
 ## [1.0.1] - 2026-12-14
 
 ### Fixed
-- **Homebrew install:** the release now publishes the `cote` cask to `fivationhq/homebrew-tap`, so `brew install fivationhq/tap/cote` works. The v1.0.0 release stopped at that step because of an invalid template function in the release config. The `cote` binaries are otherwise unchanged from 1.0.0.
+- Attempted fix for Homebrew cask publishing. The cask step still failed; see 1.0.2.
 
 ## [1.0.0] - 2026-12-14
 

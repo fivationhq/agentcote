@@ -196,7 +196,7 @@ Open the `SETUP LINK:` the server prints, create your owner account, and name yo
 | Windows PowerShell (`install.ps1`) | `irm https://github.com/fivationhq/agentcote/releases/latest/download/install.ps1 \| iex` |
 | From source (macOS / Linux / Windows) | `mkdir -p ~/.local/bin && (cd cli && go build -o ~/.local/bin/cote ./cmd/cote)` |
 
-The installers verify each download against the release's `SHA256SUMS` and refuse a mismatch. Homebrew and release downloads work from the first tagged release (`v1.0.0`) onwards; building from source works directly from `main`.
+The installers verify each download against the release's `SHA256SUMS` and refuse a mismatch. Homebrew works from `v1.0.2`, and the install scripts from `v1.0.0`. Building from source works directly from `main`.
 
 ### 3. Setting up agent skills & plugins
 
