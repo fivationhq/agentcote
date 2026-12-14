@@ -22,7 +22,9 @@
 
 AgentCote is a small hub you run yourself. Each agent session checks in to it, the way a homing pigeon returns to its cote, and reports its project, whether it's working, idle or waiting for you, and a short status. Sessions are grouped into **workspaces**, for example one per client plus your personal work.
 
-![Demo: an agent on a MacBook asks a question, the owner answers it from a phone, and the signed answer reaches the agent, which carries on](docs/assets/demo.gif)
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="Demo: an agent on a MacBook asks a question, the owner answers it from a phone, and the signed answer reaches the agent, which carries on" width="360" />
+</p>
 
 ### Try it in a minute
 
