@@ -33,7 +33,6 @@ These rules apply to every coding agent (Claude Code, Codex, Antigravity, others
 | `adapters/` | Skills for Codex and Antigravity. The Claude Code plugin lives in `cli/internal/claudecode/plugin/` and is embedded in the binary | Covered by CLI tests |
 | `scripts/` | Privacy check, pre-commit hook, install and restore tests | `bash scripts/test-*.sh` |
 | `docs/` | Guides (`guide/`), reference (`reference/`), agent docs (`agents/`), design records | Check every command and route against the code |
-| `site/` | Static website for GitHub Pages | Open `site/index.html` |
 
 ## How to work here
 

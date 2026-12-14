@@ -1,7 +1,7 @@
 # AgentCote name and logo
 
 The AgentCote name and the logo files in this folder (`docs/assets/`) as well as
-in `site/`, `dashboard/`, and `server/pb_public/` (`logo.svg`,
+in `dashboard/` and `server/pb_public/` (`logo.svg`,
 `logo-on-dark.svg`, `favicon.svg`) are © 2026 Fivation AB, all rights reserved.
 They are **not** covered by the Apache-2.0 license that applies to the code.
 

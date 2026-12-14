@@ -245,7 +245,6 @@ Design & releases: [design](docs/design.md), [user stories](docs/user-stories.md
 | `adapters/` | Skills for Codex and Antigravity (the Claude Code plugin is built into the CLI, in `cli/internal/claudecode/plugin/`) |
 | `skills/` | The shared `project-ops` skill |
 | `docs/` | Guides, reference and design documents |
-| `site/` | The project website (GitHub Pages) |
 
 ## Contributing
 
