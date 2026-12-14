@@ -47,27 +47,25 @@ Required checks fail `cote doctor` (exit code 1); optional checks report warning
 
 | Symptom | Likely cause | What to do |
 |---|---|---|
-| Setup page says `smtp_required` | Email-code login is on (any non-loopback setup, or Docker) and SMTP isn't configured | Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` and restart |
-| Setup page says `smtp_failed` | SMTP is set but the test email couldn't be sent | Check host, port, user and password, and that the sender address is allowed by your provider |
-| Docker: password-only login doesn't work | By design, Docker always requires the email code | Configure SMTP, or use the native binary for a local trial |
+| Setup page says `smtp_required` | You chose Email OTP MFA without configuring SMTP | Switch to **Authenticator App (QR code)** on the setup screen (zero SMTP needed), or set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` and restart |
+| Setup page says `smtp_failed` | SMTP is set but the test email couldn't be sent | Check host, port, user and password, and that the sender address is allowed by your provider (or use Authenticator App QR instead) |
+| Docker: password-only login doesn't work | By design, Docker always requires MFA (Authenticator QR or email OTP) | Scan the Authenticator QR code on the setup page (zero SMTP required), or run the native binary on `127.0.0.1` with `COTE_LOCAL_NO_MFA=1` for a local trial |
 | The setup link says `invalid_token` or `already_initialized` | The link was used, or an owner already exists | Log in normally at `#/login` |
 | Enrollment code rejected | Typo, expired (10 min), or locked after 5 wrong tries | Run `cote enroll` again for a fresh code |
 | `too_many_pending_enrollments` | Too many unapproved codes are waiting | Approve or let them expire, then retry |
 | A session never shows up | The harness integration isn't installed, or the project isn't registered | `cote doctor`, then `cote add` in the project folder |
 | A session shows **Stale** but it's fine | It worked for over 60 minutes without any event | Normal for long silent runs. Raise `COTE_STALE_MIN` on the server if that's common for you |
-| Codex or Antigravity sessions show no state changes | These harnesses report through the skill (`cote status`), not hooks, in P0 | Expected. Full hook support is planned (P3) |
-| Codex fails with `DNS resolution failed`, `Keychain Error 44`, or `rules.yaml` write denied | Codex's default sandbox blocks outbound network, macOS Keychain IPC (`SecurityServer`), and writes outside the repo | In local Codex CLI, request/approve **escalated (unsandboxed)** execution for `cote` commands (or run `cote add` from your regular Terminal). Cloud sessions (Claude, Antigravity, Codex) and Cowork are untested / not yet supported |
-| The agent never posts status | The reminder only fires after tool calls, once per interval | Check `COTE_STATUS_INTERVAL_MIN`; post one yourself with `cote status` |
-| Everything seems slow | It shouldn't be: hooks time out after 2 seconds | Look in the CLI's local error log in the state folder (`~/.local/state/agentcote/` on Linux and macOS) |
+| Antigravity or Claude Code shows no state changes | Hooks not installed or not reloaded | Run `cote setup-harness --harness <name>` and `cote hook-test`; in already-open Claude Code sessions run `/reload-plugins` |
+| Codex fails with `DNS resolution failed`, `Keychain Error 44`, or `rules.yaml` write denied | Codex's default sandbox blocks outbound network, macOS Keychain IPC (`SecurityServer`), and writes outside the repo | In local Codex CLI, request/approve **escalated (unsandboxed)** execution for `cote` commands (or run `cote add` from your regular Terminal). Works with both cloud OpenAI and local OpenAI-compatible models (Ollama/vLLM/LM Studio) |
+| The agent never posts status | The reminder only fires after tool calls, once per interval (`1–60 min`, default `5 min`) | Check workspace/project interval or `COTE_STATUS_INTERVAL_MIN`; post one yourself with `cote status` |
+| Everything seems slow | It shouldn't be: hooks time out after 2 seconds | Look in the CLI's local error log in the state folder (`~/.local/state/agentcote/` on Linux and macOS) or run `cote debug on && cote debug tail` |
 
-## Cloud sessions (untested)
+## Cloud, VPS, and local-model sessions
 
-Cloud-hosted sessions of Claude, Antigravity, and Codex (as well as Cowork) are **untested and not yet supported**. Because cloud sandboxes are ephemeral containers with restricted networking, using `cote` from one would require:
-
-1. A publicly reachable HTTPS hub URL (e.g. Fly.io, not `localhost`) allowed by the sandbox's outbound egress policy.
-2. The Linux `cote` binary installed in the container's startup script (`install.sh`).
-3. File-backed credentials (`COTE_SECRETS_BACKEND=file`) with `~/.config/agentcote/{config.json,rules.yaml,secrets.json}` injected as secrets.
-4. A persistent, pre-enrolled node identity across ephemeral container runs (planned for P3 alongside headless Linux/GPU server nodes).
+- **Local models (Ollama, vLLM, LM Studio, llama.cpp, corporate proxies):** AgentCote works identically when Claude Code or Codex uses a local/self-hosted model endpoint where vendor remote-control apps don't work — no special flags are needed because hooks and `cote` talk directly to your hub with zero vendor logins.
+- **Headless Linux/GPU VPS & cloud containers:** Mint a single-workspace revocable `cote_nt_…` node token on `Fleet → Enroll` (`#/enroll`) and export `COTE_HUB_URL` + `COTE_NODE_TOKEN` (requires outbound HTTPS egress to your hub).
+- **Antigravity Remote Agents / Cloud:** Add your `cote_nt_…` token as a Network Secret header (`X-Cote-Node-Token`) and set `COTE_AUTH_MODE=proxy` so the secret stays outside the container.
+- **Isolated no-network sandboxes (e.g. Cowork):** Unsupported because outbound HTTPS to your hub is blocked.
 
 ## Where things live
 

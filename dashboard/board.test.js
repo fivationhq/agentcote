@@ -30,6 +30,8 @@ import {
   NAV_SECTIONS,
   resolveNavSection,
   resolveAccountTab,
+  TOUR_STEPS,
+  evaluateTourProgress,
 } from './board.js';
 import {
   hexToBytes,
@@ -1182,4 +1184,26 @@ test('resolveNavSection and resolveAccountTab map all routes and tabs cleanly', 
   assert.equal(resolveAccountTab('alerts'), 'alerts');
   assert.equal(resolveAccountTab('app'), 'app');
   assert.equal(resolveAccountTab('bogus'), 'session');
+});
+
+test('TOUR_STEPS, evaluateTourProgress, and local-models FAQ work cleanly', () => {
+  assert.equal(TOUR_STEPS.length, 5);
+  const empty = evaluateTourProgress(null, false);
+  assert.equal(empty.isReadyForBoard, false);
+  assert.equal(empty.completedCount, 0);
+
+  const partial = evaluateTourProgress({ counts: { workspaces: 2, active_nodes: 1, projects: 0 } }, false);
+  assert.equal(partial.hasWorkspaces, true);
+  assert.equal(partial.hasNodes, true);
+  assert.equal(partial.hasProjects, false);
+  assert.equal(partial.completedCount, 2);
+  assert.equal(partial.isReadyForBoard, false);
+
+  const ready = evaluateTourProgress({ counts: { workspaces: 3, active_nodes: 2, projects: 4 } }, true);
+  assert.equal(ready.isReadyForBoard, true);
+  assert.equal(ready.hasSigning, true);
+  assert.equal(ready.completedCount, 3);
+
+  const localHits = filterFaqItems(FAQ_ITEMS, 'ollama');
+  assert.ok(localHits.some((item) => item.id === 'local-models'));
 });

@@ -9,6 +9,14 @@ This guide takes you from nothing to a live board with your first project on it,
 
 If something fails along the way, see [Troubleshooting](troubleshooting.md).
 
+## Choose your scenario
+
+- **Single laptop, one harness:** Run Option A (native binary) or Option B (Docker), install `cote` via Homebrew or source, run `cote init --harness <name>`, and `cote add` inside your project.
+- **Single host, multiple harnesses:** Run `cote init` once per harness (`claude-code`, `antigravity`, `codex`). They share `~/.config/agentcote/rules.yaml` and report to the same board.
+- **Multi-host (laptop + desktop + Linux/GPU VPS + cloud):** Host the hub on [Fly.io](../deploy-fly.md) or [Docker + Tailscale](#option-c-docker-behind-tailscale). Enroll workstations with `cote init`, and mint revocable `cote_nt_…` tokens on `Fleet → Enroll` for headless Linux/GPU VPS or cloud containers.
+- **Local models (Ollama, vLLM, LM Studio, custom proxy):** Works identically out of the box! Because AgentCote integrates through local harness hooks and `cote` with zero vendor logins, you get live mobile monitoring and opt-in remote steering even when Claude Code or Codex uses a local model where vendor remote-control apps don't work.
+- **Docker Sandbox (evaluation or isolated multi-agent runs):** See [Option E: Docker Sandboxes](#option-e-docker-sandboxes).
+
 ## 1. Choose where the hub runs
 
 | Option | Best for | Reachable from | Owner login | Needs |
@@ -54,7 +62,7 @@ To use it from other machines without Tailscale, put it behind an HTTPS reverse 
 The hub joins your tailnet as a machine named `agentcote` and opens no public ports.
 
 ```bash
-# 1. Fill in SMTP_* in docker-compose.yml.
+# 1. (Optional) Configure BACKUP_S3_* or SMTP_* in docker-compose.yml (Authenticator QR works with zero SMTP).
 # 2. Create a Tailscale auth key in the Tailscale admin console.
 TS_AUTHKEY="tskey-auth-…" \
 APP_URL="http://agentcote.<your-tailnet>.ts.net:8080" \
@@ -68,6 +76,14 @@ Traffic between your machines is encrypted by Tailscale (WireGuard), so plain `h
 **Requirements:** a Fly.io account with billing enabled (~\$3–\$5/month for one 256 MB VM + 1 GB volume), the `fly` CLI (`flyctl`) signed in (`fly auth login`), a globally unique app name & region, and an authenticator app (no SMTP needed; S3 backups optional). Always run `fly` commands from the repository root.
 
 Follow the full step-by-step walkthrough in [deploy-fly.md](../deploy-fly.md).
+
+### Option E: Docker Sandboxes
+
+- **Zero-key Interactive Demo (`docker-compose.demo.yml`):** Boots a local hub and a simulator that seeds `Acme`, `Globex`, and `Personal` projects across `claude-code`, `antigravity`, and `codex` and automatically answers steering/replies so you can test the entire UI in 10 seconds with no API keys:
+  ```bash
+  docker compose -f docker-compose.demo.yml up --build
+  ```
+- **Real Multi-Agent Dev Sandbox (`docker-compose.sandbox.yml`):** Runs the hub plus an isolated container with `cote`, Claude Code CLI, and Codex CLI pre-installed (supports cloud API keys **or** local Ollama/LM Studio on the host via `host.docker.internal`). Host Antigravity can connect to the same `http://127.0.0.1:8090` hub. See [sandbox/README.md](../../sandbox/README.md).
 
 ## 2. Create your owner account
 
@@ -91,13 +107,10 @@ The link works once. After an owner exists, it's refused.
 
 | Platform | Command |
 |---|---|
-| macOS / Linux (Homebrew) | `brew install fivationhq/tap/cote` |
-| Debian / Ubuntu (`.deb`) | Download from Releases, then `sudo apt install ./cote_*.deb` |
-| Fedora / RHEL (`.rpm`) | Download from Releases, then `sudo dnf install ./cote_*.rpm` |
-| Alpine (`.apk`) | Download from Releases, then `sudo apk add --allow-untrusted ./cote_*.apk` |
-| macOS / Linux (`install.sh`) | `curl -fsSL https://github.com/fivationhq/agentcote/releases/latest/download/install.sh \| sh` |
+| macOS / Linux (Homebrew — recommended) | `brew install fivationhq/tap/cote` |
+| macOS / Linux (`install.sh` tarball) | `curl -fsSL https://github.com/fivationhq/agentcote/releases/latest/download/install.sh \| sh` |
 | Windows PowerShell (`install.ps1`) | `irm https://github.com/fivationhq/agentcote/releases/latest/download/install.ps1 \| iex` |
-| From source | `mkdir -p ~/.local/bin && (cd cli && go build -o ~/.local/bin/cote ./cmd/cote)` |
+| From source (macOS / Linux / Windows) | `mkdir -p ~/.local/bin && (cd cli && go build -o ~/.local/bin/cote ./cmd/cote)` |
 
 The scripts check the download against the release's `SHA256SUMS` and stop on a mismatch. `install.sh` accepts `--version vX.Y.Z` and `--prefix <dir>`. Check the install with `cote --version`.
 

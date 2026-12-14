@@ -1,0 +1,38 @@
+# Zero-key Interactive Demo Sandbox for AgentCote
+#
+# 1. Start the ephemeral demo hub:
+#      docker compose -f docker-compose.demo.yml up -d --build agentcote-demo
+# 2. Open the one-time SETUP LINK printed in logs:
+#      docker compose -f docker-compose.demo.yml logs agentcote-demo | grep "SETUP LINK:"
+# 3. In the dashboard, go to Fleet -> Enroll -> Cloud / Headless Token, create a token, then run:
+#      COTE_NODE_TOKEN="cote_nt_..." docker compose -f docker-compose.demo.yml --profile sim up demo-sim
+#
+# Click reply chips or send steering messages on the Board to watch demo-sim respond live!
+
+services:
+  agentcote-demo:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    ports:
+      - "127.0.0.1:8090:8080"
+    environment:
+      APP_URL: "http://127.0.0.1:8090"
+    volumes:
+      - pb_demo_data:/pb/pb_data
+    restart: unless-stopped
+
+  demo-sim:
+    image: python:3.12-alpine
+    profiles: ["sim"]
+    depends_on:
+      - agentcote-demo
+    environment:
+      COTE_HUB_URL: "http://agentcote-demo:8080"
+      COTE_NODE_TOKEN: "${COTE_NODE_TOKEN:-}"
+    volumes:
+      - ./scripts/demo-sim.py:/app/demo-sim.py:ro
+    command: ["python3", "/app/demo-sim.py"]
+
+volumes:
+  pb_demo_data:

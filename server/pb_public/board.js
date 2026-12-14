@@ -1922,6 +1922,15 @@ export const FAQ_ITEMS = [
     links: [{ label: 'Open Account (Session & QR)', route: '#/account?tab=session' }],
   },
   {
+    id: 'local-models',
+    category: 'Harnesses & Hooks',
+    question: 'Does AgentCote work with Claude Code and Codex using local models (Ollama, vLLM, LM Studio)?',
+    answer:
+      'Yes — this is one of AgentCote\'s core strengths. Official vendor remote-control apps only work when you use the vendor\'s hosted cloud APIs and vendor account. Because AgentCote integrates through local harness hooks and the cote CLI with zero vendor logins, it works identically whether Claude Code or Codex is backed by a cloud API, Ollama, vLLM, LM Studio, llama.cpp, or a private corporate proxy.',
+    commands: ['cote init --url https://your-hub --harness claude-code', 'cote doctor --smoke'],
+    links: [{ label: 'Enroll & Harness Setup', route: '#/enroll' }],
+  },
+  {
     id: 'missing-updates',
     category: 'Harnesses & Hooks',
     question: 'Why am I not seeing automatic updates from Claude Code, Antigravity, or Codex?',
@@ -2101,4 +2110,30 @@ const VALID_ACCOUNT_TABS = new Set(['session', 'security', 'alerts', 'app']);
 export function resolveAccountTab(tabParam) {
   const norm = String(tabParam || '').trim().toLowerCase();
   return VALID_ACCOUNT_TABS.has(norm) ? norm : 'session';
+}
+
+export const TOUR_STEPS = [
+  { id: 'welcome', label: '1. Overview' },
+  { id: 'connect', label: '2. Connect' },
+  { id: 'register', label: '3. Projects' },
+  { id: 'mobile', label: '4. Mobile' },
+  { id: 'control', label: '5. Control' },
+];
+
+export function evaluateTourProgress(status, signingEnabled = false) {
+  const counts = (status && status.counts && typeof status.counts === 'object') ? status.counts : {};
+  const hasWorkspaces = Number(counts.workspaces || 0) > 0;
+  const hasNodes = Number(counts.active_nodes || 0) > 0;
+  const hasProjects = Number(counts.projects || 0) > 0;
+  const hasSigning = Boolean(signingEnabled);
+  const completedCount = (hasWorkspaces ? 1 : 0) + (hasNodes ? 1 : 0) + (hasProjects ? 1 : 0);
+  return {
+    hasWorkspaces,
+    hasNodes,
+    hasProjects,
+    hasSigning,
+    completedCount,
+    totalRequired: 3,
+    isReadyForBoard: hasWorkspaces && hasNodes && hasProjects,
+  };
 }

@@ -60,37 +60,5 @@ homebrew_casks:
       token: '{{ envOrDefault "HOMEBREW_TAP_GITHUB_TOKEN" "" }}'
     skip_upload: '{{ if isEnvSet "HOMEBREW_TAP_GITHUB_TOKEN" }}false{{ else }}true{{ end }}'
     homepage: "https://github.com/fivationhq/agentcote"
-    description: "CLI for AgentCote, a self-hosted monitor-only coding-agent hub"
-    license: "Apache-2.0"
-
-# Scoop bucket manifest for Windows (forks: replace fivationhq and set
-# SCOOP_BUCKET_GITHUB_TOKEN in GitHub Actions secrets when ready).
-scoops:
-  - name: cote
-    ids:
-      - cote-archive
-    repository:
-      owner: fivationhq
-      name: scoop-bucket
-      token: '{{ envOrDefault "SCOOP_BUCKET_GITHUB_TOKEN" "" }}'
-    skip_upload: '{{ if isEnvSet "SCOOP_BUCKET_GITHUB_TOKEN" }}false{{ else }}true{{ end }}'
-    homepage: "https://github.com/fivationhq/agentcote"
-    description: "CLI for AgentCote, a self-hosted monitor-only coding-agent hub"
-    license: "Apache-2.0"
-
-# Linux native packages (.deb, .rpm, .apk).
-nfpms:
-  - id: cote-pkg
-    package_name: cote
-    ids:
-      - cote
-    formats:
-      - deb
-      - rpm
-      - apk
-    bindir: /usr/bin
-    vendor: Fivation AB
-    maintainer: "Fivation AB <https://github.com/fivationhq/agentcote>"
-    homepage: "https://github.com/fivationhq/agentcote"
-    description: "CLI for AgentCote, a self-hosted monitor-only coding-agent hub"
+    description: "CLI for AgentCote, a self-hosted coding-agent hub for monitoring and opt-in signed control"
     license: "Apache-2.0"

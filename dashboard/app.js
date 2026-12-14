@@ -29,6 +29,8 @@ import {
   NAV_SECTIONS,
   resolveNavSection,
   resolveAccountTab,
+  TOUR_STEPS,
+  evaluateTourProgress,
 } from './board.js';
 import {
   isEd25519Supported,
@@ -407,6 +409,7 @@ const COLUMN_DEFS = [
 ];
 
 const SIDEBAR_COLLAPSED_KEY = 'agentcote.sidebar.collapsed';
+const TOUR_DISMISSED_KEY = 'agentcote.tour.dismissed';
 const appEl = document.getElementById('app');
 const sidebarEl = document.getElementById('sidebar');
 const sidebarToggleBtn = document.getElementById('sidebar-toggle');
@@ -1607,6 +1610,7 @@ function renderBoard() {
   let refreshTimer = null;
   let disposed = false;
   let hasLoadedOnce = false;
+  let tourAutoChecked = false;
   const knownNeedsYouIds = new Set();
 
   function setSseState(state) {
@@ -2124,6 +2128,12 @@ function renderBoard() {
     const banner = el('div', { className: 'setup-banner' }, [
       el('span', { className: 'setup-banner__text', text: label }),
       el('div', { className: 'actions' }, [
+        el('button', {
+          type: 'button',
+          className: 'btn',
+          text: 'Quick tour',
+          onClick: () => openTourModal(status),
+        }),
         el('a', { className: 'btn', href: '#/doctor', text: 'Status checklist' }),
         el('a', { className: 'btn btn--primary', href: '#/enroll', text: 'Enroll machine' }),
       ]),
@@ -2219,6 +2229,22 @@ function renderBoard() {
       drawColumns();
       drawIdleProjects();
       drawArchivedProjects();
+
+      if (!tourAutoChecked) {
+        tourAutoChecked = true;
+        const routeNow = parseRoute();
+        const wantTourParam = routeNow.query && routeNow.query.tour === '1';
+        const prog = evaluateTourProgress(status, Boolean(hubSigningInfo && hubSigningInfo.enabled));
+        let dismissed = false;
+        try {
+          dismissed = localStorage.getItem(TOUR_DISMISSED_KEY) === '1';
+        } catch (_) {
+          dismissed = false;
+        }
+        if (wantTourParam || (!dismissed && !prog.isReadyForBoard)) {
+          openTourModal(status);
+        }
+      }
     } catch (err) {
       if (disposed) return;
       logDebug('board.load', errorMessage(err), 'error');
@@ -3276,7 +3302,21 @@ function renderHelp() {
           text: 'Quick answers for steering, mobile QR login, harness hooks, cloud nodes, and debugging.',
         }),
       ]),
-      el('a', { className: 'btn btn--sm', href: '#/doctor', text: 'Status & Doctor' }),
+      el('div', { className: 'actions' }, [
+        el('button', {
+          type: 'button',
+          className: 'btn btn--primary btn--sm',
+          text: 'Start interactive tour',
+          onClick: () => openTourModal(null),
+        }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--sm',
+          text: 'Shortcuts (?)',
+          onClick: () => openShortcutsModal(),
+        }),
+        el('a', { className: 'btn btn--sm', href: '#/doctor', text: 'Status & Doctor' }),
+      ]),
     ]),
     searchInput,
     listHost,
@@ -6268,6 +6308,401 @@ for (const btn of signoutBtns) {
     window.location.hash = '#/login';
   });
 }
+
+let activeModalEl = null;
+
+function closeActiveModal() {
+  if (activeModalEl && activeModalEl.parentNode) {
+    activeModalEl.parentNode.removeChild(activeModalEl);
+  }
+  activeModalEl = null;
+}
+
+function openModal(titleText, subtitleText, bodyNode, footerNodes = []) {
+  closeActiveModal();
+  const closeBtn = el('button', {
+    type: 'button',
+    className: 'btn btn--sm',
+    'aria-label': 'Close dialog',
+    text: '×',
+    onClick: closeActiveModal,
+  });
+  const dialog = el(
+    'div',
+    {
+      className: 'modal-dialog',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-label': titleText,
+      onClick: (ev) => ev.stopPropagation(),
+    },
+    [
+      el('div', { className: 'modal-dialog__header' }, [
+        el('div', {}, [
+          el('h2', { className: 'modal-dialog__title', text: titleText }),
+          subtitleText ? el('p', { className: 'page-subtitle', text: subtitleText }) : null,
+        ]),
+        closeBtn,
+      ]),
+      el('div', { className: 'modal-dialog__body' }, [bodyNode]),
+      footerNodes.length > 0 ? el('div', { className: 'modal-dialog__footer' }, footerNodes) : null,
+    ]
+  );
+  const backdrop = el(
+    'div',
+    {
+      className: 'modal-backdrop',
+      onClick: closeActiveModal,
+    },
+    [dialog]
+  );
+  document.body.appendChild(backdrop);
+  activeModalEl = backdrop;
+  closeBtn.focus();
+}
+
+function openShortcutsModal() {
+  const rows = [
+    { keys: ['/'], desc: 'Focus Board search bar' },
+    { keys: ['g', 'b'], desc: 'Go to Board' },
+    { keys: ['g', 'f'], desc: 'Go to Fleet (Nodes)' },
+    { keys: ['g', 's'], desc: 'Go to System (Status & Debug)' },
+    { keys: ['g', 'h'], desc: 'Go to Help & FAQ' },
+    { keys: ['g', 'a'], desc: 'Go to Account' },
+    { keys: ['?'], desc: 'Toggle this shortcuts dialog' },
+    { keys: ['Esc'], desc: 'Close open dialog' },
+  ];
+  const list = el(
+    'ul',
+    { className: 'shortcuts-list' },
+    rows.map((r) =>
+      el('li', { className: 'shortcuts-list__row' }, [
+        el('span', { text: r.desc }),
+        el(
+          'span',
+          { className: 'shortcuts-list__keys' },
+          r.keys.map((k) => el('kbd', { className: 'kbd', text: k }))
+        ),
+      ])
+    )
+  );
+  openModal('Keyboard shortcuts', 'Quick navigation on desktop.', list, [
+    el('button', {
+      type: 'button',
+      className: 'btn btn--sm',
+      text: 'Start interactive tour',
+      onClick: () => openTourModal(null),
+    }),
+    el('button', {
+      type: 'button',
+      className: 'btn btn--primary btn--sm',
+      text: 'Done',
+      onClick: closeActiveModal,
+    }),
+  ]);
+}
+
+async function openTourModal(initialStatus = null) {
+  let status = initialStatus;
+  if (!status && pb.authStore.isValid) {
+    status = await pb.send('/api/cote/status', { method: 'GET' }).catch(() => null);
+  }
+  const prog = evaluateTourProgress(status, Boolean(hubSigningInfo && hubSigningInfo.enabled));
+  let stepIdx = 0;
+  let scenario = 'single';
+  const hubOrigin = window.location.origin;
+
+  const pillsHost = el('div', { className: 'tour-steps' });
+  const contentHost = el('div', { className: 'tour-content' });
+  const stepCounterEl = el('span', { className: 'field__hint' });
+  const backBtn = el('button', { type: 'button', className: 'btn btn--sm', text: 'Back' });
+  const skipBtn = el('button', {
+    type: 'button',
+    className: 'btn btn--sm',
+    text: 'Dismiss tour',
+    onClick: () => {
+      try {
+        localStorage.setItem(TOUR_DISMISSED_KEY, '1');
+      } catch (_) {
+        // ignore
+      }
+      closeActiveModal();
+    },
+  });
+  const nextBtn = el('button', { type: 'button', className: 'btn btn--primary btn--sm', text: 'Next' });
+
+  function stepDone(id) {
+    if (id === 'connect') return prog.hasNodes;
+    if (id === 'register') return prog.hasProjects;
+    if (id === 'control') return prog.hasSigning;
+    return false;
+  }
+
+  function renderStep() {
+    const step = TOUR_STEPS[stepIdx];
+    stepCounterEl.textContent = `Step ${stepIdx + 1} of ${TOUR_STEPS.length}`;
+    backBtn.disabled = stepIdx === 0;
+    nextBtn.textContent = stepIdx === TOUR_STEPS.length - 1 ? 'Finish' : 'Next';
+
+    pillsHost.replaceChildren(
+      ...TOUR_STEPS.map((s, idx) => {
+        const done = stepDone(s.id);
+        const cls = [
+          'tour-step-pill',
+          idx === stepIdx ? 'tour-step-pill--active' : '',
+          done ? 'tour-step-pill--done' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        return el('button', {
+          type: 'button',
+          className: cls,
+          text: done ? `✓ ${s.label}` : s.label,
+          onClick: () => {
+            stepIdx = idx;
+            renderStep();
+          },
+        });
+      })
+    );
+
+    if (step.id === 'welcome') {
+      contentHost.replaceChildren(
+        el('h3', { className: 'panel__title', text: 'Welcome to AgentCote' }),
+        el('p', {
+          className: 'faq-item__answer',
+          text: 'AgentCote gives you one live board for Claude Code, Antigravity, and Codex across your laptop, desktop, GPU servers, and cloud sandboxes — including local models (Ollama, vLLM, LM Studio) where vendor remote-control apps do not work.',
+        }),
+        el('ul', { className: 'tour-bullets' }, [
+          el('li', { text: 'Board: live SSE updates (~1s) for Working, Needs you, Idle, and Stale sessions.' }),
+          el('li', { text: 'Fleet: enroll machines, manage harnesses, and configure workspaces (1–60 min status interval; default 5 min).' }),
+          el('li', { text: 'System: hub readiness, Debugging Mode, and searchable Help & FAQ.' }),
+          el('li', { text: 'Account: 7-day sessions, 1-scan Mobile QR login, Ed25519 control signing, webhooks, and PWA updates.' }),
+        ])
+      );
+    } else if (step.id === 'connect') {
+      const scenarios = [
+        {
+          id: 'single',
+          label: 'Single Host',
+          note: 'Install via Homebrew (macOS/Linux) or build from source, then enroll your harness once:',
+          cmds: [
+            'brew install fivationhq/tap/cote',
+            `cote init --url ${hubOrigin} --harness claude-code`,
+          ],
+        },
+        {
+          id: 'multi',
+          label: 'Multiple Harnesses',
+          note: 'Run cote init once per harness on the same machine — they share rules.yaml and report to the same board:',
+          cmds: [
+            `cote init --url ${hubOrigin} --harness claude-code`,
+            `cote init --url ${hubOrigin} --harness antigravity`,
+            `cote init --url ${hubOrigin} --harness codex`,
+          ],
+        },
+        {
+          id: 'local',
+          label: 'Local Models',
+          note: 'Works identically with Claude Code or Codex backed by Ollama, vLLM, LM Studio, or custom proxies — zero vendor account required:',
+          cmds: [
+            `cote init --url ${hubOrigin} --harness claude-code`,
+            'cote doctor --smoke',
+          ],
+        },
+        {
+          id: 'vps',
+          label: 'VPS / Cloud Token',
+          note: 'For headless Linux/GPU servers or ephemeral cloud containers without Keychain, mint a revocable node token on Fleet → Enroll:',
+          cmds: [
+            `export COTE_HUB_URL=${hubOrigin}`,
+            'export COTE_NODE_TOKEN=<paste-token-from-enroll>',
+          ],
+        },
+      ];
+      const activeScen = scenarios.find((s) => s.id === scenario) || scenarios[0];
+      contentHost.replaceChildren(
+        el('h3', {
+          className: 'panel__title',
+          text: prog.hasNodes
+            ? 'Machine connected ✓ (add more anytime)'
+            : 'Connect your first machine & harness',
+        }),
+        el(
+          'div',
+          { className: 'tabs tour-scenario-tabs' },
+          scenarios.map((sc) =>
+            el('button', {
+              type: 'button',
+              className: sc.id === activeScen.id ? 'tab tab--active' : 'tab',
+              text: sc.label,
+              onClick: () => {
+                scenario = sc.id;
+                renderStep();
+              },
+            })
+          )
+        ),
+        el('p', { className: 'faq-item__answer', text: activeScen.note }),
+        ...activeScen.cmds.map((c) => createCommandBlock(c)),
+        el('div', { className: 'actions', style: { marginTop: '10px' } }, [
+          el('a', {
+            className: 'btn btn--primary btn--sm',
+            href: '#/enroll',
+            text: 'Open Fleet → Enroll',
+            onClick: closeActiveModal,
+          }),
+        ])
+      );
+    } else if (step.id === 'register') {
+      contentHost.replaceChildren(
+        el('h3', {
+          className: 'panel__title',
+          text: prog.hasProjects
+            ? 'Projects registered ✓'
+            : 'Register your first project',
+        }),
+        el('p', {
+          className: 'faq-item__answer',
+          text: 'Inside any repository, register it once with cote add (or scan a folder of repos in bulk). In Claude Code, run /reload-plugins in already-open sessions so hooks activate.',
+        }),
+        createCommandBlock('cote add --title "Demo API" --goal "Ship v1 endpoints" --status "Starting"'),
+        createCommandBlock('cote scan --register ~/code'),
+        createCommandBlock('cote rules add --match "github.com/acme/*" --workspace Acme')
+      );
+    } else if (step.id === 'mobile') {
+      contentHost.replaceChildren(
+        el('h3', { className: 'panel__title', text: 'Pair your phone (1-scan QR + PWA)' }),
+        el('p', {
+          className: 'faq-item__answer',
+          text: 'Open Account → Session & Mobile to generate a 90-second QR code (or 8-character code for iPhone/iPad Home Screen PWAs). No password or MFA typing on mobile, and owner sessions stay signed in for 7 days.',
+        }),
+        el('div', { className: 'actions', style: { marginTop: '10px' } }, [
+          el('a', {
+            className: 'btn btn--primary btn--sm',
+            href: '#/account?tab=session',
+            text: 'Open Mobile QR Login',
+            onClick: closeActiveModal,
+          }),
+          el('a', {
+            className: 'btn btn--sm',
+            href: '#/account?tab=app',
+            text: 'Install & App Updates',
+            onClick: closeActiveModal,
+          }),
+        ])
+      );
+    } else {
+      contentHost.replaceChildren(
+        el('h3', {
+          className: 'panel__title',
+          text: prog.hasSigning
+            ? 'Opt-in control & Ed25519 signing enabled ✓'
+            : 'Opt-in control & Ed25519 signed steering',
+        }),
+        el('p', {
+          className: 'faq-item__answer',
+          text: 'Machines enroll in read-only monitor mode by default. To answer questions or send next-turn instructions from the dashboard (waking idle Claude Code sessions in ~1 second), enable control mode locally and optionally require client-side Ed25519 signatures:',
+        }),
+        createCommandBlock('cote mode set control'),
+        createCommandBlock('cote trust --require-signed'),
+        el('div', { className: 'actions', style: { marginTop: '10px' } }, [
+          el('a', {
+            className: 'btn btn--primary btn--sm',
+            href: '#/account?tab=security',
+            text: 'Configure Ed25519 Signing',
+            onClick: closeActiveModal,
+          }),
+        ])
+      );
+    }
+  }
+
+  backBtn.addEventListener('click', () => {
+    if (stepIdx > 0) {
+      stepIdx -= 1;
+      renderStep();
+    }
+  });
+  nextBtn.addEventListener('click', () => {
+    if (stepIdx < TOUR_STEPS.length - 1) {
+      stepIdx += 1;
+      renderStep();
+    } else {
+      try {
+        localStorage.setItem(TOUR_DISMISSED_KEY, '1');
+      } catch (_) {
+        // ignore
+      }
+      closeActiveModal();
+    }
+  });
+
+  renderStep();
+  const body = el('div', { className: 'tour-body' }, [pillsHost, contentHost]);
+  openModal('Quick Tour & Setup Guide', 'Re-open anytime from System → Help & FAQ.', body, [
+    stepCounterEl,
+    el('div', { className: 'actions' }, [skipBtn, backBtn, nextBtn]),
+  ]);
+}
+
+let pendingGoPrefixAt = 0;
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && activeModalEl) {
+    ev.preventDefault();
+    closeActiveModal();
+    return;
+  }
+  if (!pb.authStore.isValid) return;
+  if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  const target = ev.target;
+  const tag = target && target.tagName ? target.tagName.toLowerCase() : '';
+  if (
+    tag === 'input' ||
+    tag === 'textarea' ||
+    tag === 'select' ||
+    (target && target.isContentEditable)
+  ) {
+    return;
+  }
+
+  const now = Date.now();
+  if (pendingGoPrefixAt && now - pendingGoPrefixAt <= 800) {
+    pendingGoPrefixAt = 0;
+    const key = String(ev.key || '').toLowerCase();
+    const map = {
+      b: '#/',
+      f: '#/nodes',
+      s: '#/doctor',
+      h: '#/help',
+      a: '#/account',
+    };
+    if (map[key]) {
+      ev.preventDefault();
+      closeActiveModal();
+      window.location.hash = map[key];
+      return;
+    }
+  }
+
+  if (ev.key === '/') {
+    const searchEl = document.querySelector('.board-filters input[type="search"]');
+    if (searchEl) {
+      ev.preventDefault();
+      searchEl.focus();
+    }
+  } else if (ev.key === '?') {
+    ev.preventDefault();
+    if (activeModalEl) {
+      closeActiveModal();
+    } else {
+      openShortcutsModal();
+    }
+  } else if (ev.key === 'g' || ev.key === 'G') {
+    pendingGoPrefixAt = now;
+  }
+});
 
 window.addEventListener('hashchange', renderRoute);
 renderRoute();

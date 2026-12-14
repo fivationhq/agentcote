@@ -1,0 +1,40 @@
+# Real Multi-Agent Dev Sandbox (AgentCote Hub + cote + Claude Code CLI + Codex CLI)
+# Supports cloud API keys OR local models on your host (Ollama / LM Studio via host.docker.internal).
+# See sandbox/README.md for full instructions (including bridging host Antigravity to the same hub).
+
+services:
+  agentcote:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    ports:
+      - "127.0.0.1:8090:8080"
+    environment:
+      APP_URL: "http://127.0.0.1:8090"
+    volumes:
+      - pb_sandbox_data:/pb/pb_data
+    restart: unless-stopped
+
+  agent-sandbox:
+    build:
+      context: .
+      dockerfile: sandbox/Dockerfile
+    depends_on:
+      - agentcote
+    stdin_open: true
+    tty: true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      COTE_HUB_URL: "http://agentcote:8080"
+      COTE_NODE_TOKEN: "${COTE_NODE_TOKEN:-}"
+      COTE_MODE: "${COTE_MODE:-monitor}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      ANTHROPIC_BASE_URL: "${ANTHROPIC_BASE_URL:-}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      OPENAI_BASE_URL: "${OPENAI_BASE_URL:-}"
+    volumes:
+      - ./sandbox/workspace:/workspace
+
+volumes:
+  pb_sandbox_data:
