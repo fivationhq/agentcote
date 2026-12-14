@@ -216,4 +216,15 @@ func TestTrustModeAndStrictInboxVerification(t *testing.T) {
 	if code := RunMode(nil, &out, &errBuf); code != 0 || !strings.Contains(out.String(), "control signing: optional") {
 		t.Fatalf("expected optional signing status in RunMode output, got (%d): %s", code, out.String())
 	}
+
+	// 5. `cote login` on an existing control profile MUST preserve ModeControl!
+	out.Reset()
+	errBuf.Reset()
+	if code := RunLogin([]string{"--url", srv.URL, "--profile", "test"}, &out, &errBuf); code != 0 {
+		t.Fatalf("RunLogin failed (%d): %s", code, errBuf.String())
+	}
+	reloaded, _ := config.Load()
+	if reloaded.Profiles["test"].ModeCap != config.ModeControl {
+		t.Fatalf("RunLogin overwrote existing control mode to %q", reloaded.Profiles["test"].ModeCap)
+	}
 }

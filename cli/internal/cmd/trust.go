@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"agentcote/cli/internal/config"
@@ -65,6 +66,7 @@ func RunTrust(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 1
 		}
 		_ = secrets.Delete(signingSeedKeyPrefix + pName)
+		syncProfileTelemetry(profile)
 		if *jsonOut {
 			_ = json.NewEncoder(stdout).Encode(map[string]any{
 				"ok":                     true,
@@ -142,6 +144,7 @@ func RunTrust(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: save config: %v\n", err)
 		return 1
 	}
+	syncProfileTelemetry(profile)
 
 	unlocked := false
 	if *unlockPass {
@@ -218,4 +221,39 @@ func tryAutoPinSigningKey(cfg *config.Config, pName string, profile *config.Prof
 	if err := cfg.Save(); err == nil && stdout != nil {
 		fmt.Fprintf(stdout, "✓ Pinned owner control signing key: %s (enforce with `cote mode set control --require-signed`)\n", signing.FormatKeyID(kid))
 	}
+}
+
+// syncProfileTelemetry pushes the profile's updated X-Cote-Mode and X-Cote-Signed
+// headers to the hub for all enrolled nodes (best-effort, 2s timeout, never fails).
+func syncProfileTelemetry(profile *config.Profile) {
+	if profile == nil || strings.TrimSpace(profile.HubURL) == "" || len(profile.Nodes) == 0 {
+		return
+	}
+	client := coteclient.New(profile.HubURL, 2*time.Second).
+		WithTelemetry(profile.ModeCap, CLIVersion).
+		WithSigningPolicy(profile.SigningPolicy())
+
+	var wg sync.WaitGroup
+	for k, node := range profile.Nodes {
+		parts := strings.SplitN(k, "/", 2)
+		if len(parts) == 0 || parts[0] == "" {
+			continue
+		}
+		h := parts[0]
+		n := node
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			pw, err := secrets.Load(h + "/" + n.NodeID)
+			if err != nil || strings.TrimSpace(pw) == "" {
+				return
+			}
+			tok, err := client.AuthNodeFor(n.NodeID, n.Identity, pw)
+			if err != nil || tok == "" {
+				return
+			}
+			_, _, _ = client.Me(tok)
+		}()
+	}
+	wg.Wait()
 }

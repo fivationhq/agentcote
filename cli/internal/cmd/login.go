@@ -43,7 +43,9 @@ func RunLogin(args []string, stdout, stderr io.Writer) int {
 
 	p := cfg.Profiles[*profile]
 	p.HubURL = u
-	p.ModeCap = config.ModeMonitor
+	if p.ModeCap == "" {
+		p.ModeCap = config.ModeMonitor
+	}
 	if p.Nodes == nil {
 		p.Nodes = map[string]config.NodeRef{}
 	}
