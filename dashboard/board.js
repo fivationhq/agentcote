@@ -242,6 +242,58 @@ export function columns(sessions, { workspace, query, harness } = {}) {
   return result;
 }
 
+export function parseJwtExp(token) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+    const jsonStr =
+      typeof atob === 'function'
+        ? atob(b64 + pad)
+        : Buffer.from(b64 + pad, 'base64').toString('utf8');
+    const payload = JSON.parse(jsonStr);
+    if (payload && typeof payload.exp === 'number' && payload.exp > 0) {
+      return payload.exp * 1000;
+    }
+  } catch (_) {
+    // ignore malformed jwt
+  }
+  return null;
+}
+
+export function formatSessionRemaining(token, nowMs = Date.now()) {
+  const expMs = parseJwtExp(token);
+  if (!expMs) {
+    return { valid: false, expMs: null, remainingMs: 0, label: 'Unknown', expiringSoon: false };
+  }
+  const remainingMs = expMs - nowMs;
+  if (remainingMs <= 0) {
+    return { valid: false, expMs, remainingMs: 0, label: 'Expired', expiringSoon: true };
+  }
+  const totalMins = Math.floor(remainingMs / 60000);
+  const days = Math.floor(totalMins / (60 * 24));
+  const hours = Math.floor((totalMins % (60 * 24)) / 60);
+  const mins = totalMins % 60;
+  let label;
+  if (days > 0) {
+    label = `${days}d ${hours}h left`;
+  } else if (hours > 0) {
+    label = `${hours}h ${mins}m left`;
+  } else if (mins > 0) {
+    label = `${mins}m left`;
+  } else {
+    label = '<1m left';
+  }
+  return {
+    valid: true,
+    expMs,
+    remainingMs,
+    label,
+    expiringSoon: remainingMs < 24 * 3600 * 1000,
+  };
+}
+
 export function ageLabel(iso, now = Date.now()) {
   const ts = parseTimestamp(iso);
   if (Number.isNaN(ts)) {
@@ -303,6 +355,17 @@ export function renderPendingQueue(doc, messages, actions = {}) {
     }`;
     statusBadge.textContent = m.status === 'leased' ? 'leased (in flight)' : String(m.status);
     badges.appendChild(statusBadge);
+
+    const isSignedMsg = m.sig_version === 'v1' && Boolean(m.signature || m.sig_key_id);
+    const sigBadge = doc.createElement('span');
+    sigBadge.className = `badge ${
+      isSignedMsg ? 'badge--active' : actions.hubSigningEnabled ? 'badge--warn' : ''
+    }`;
+    sigBadge.textContent = isSignedMsg ? 'Signed' : 'Unsigned';
+    if (isSignedMsg && m.sig_key_id) {
+      sigBadge.setAttribute('title', `Ed25519 key ${String(m.sig_key_id)}`);
+    }
+    badges.appendChild(sigBadge);
 
     header.appendChild(badges);
 
@@ -735,10 +798,21 @@ export function renderCard(doc, s, actions = {}) {
   }
 
   // Footer metadata
+  const signingPolicy =
+    s.signingPolicy ||
+    (s.expand && s.expand.node && s.expand.node.signing_policy) ||
+    '';
   const metaParts = [];
   if (machine) metaParts.push(String(machine));
   if (harness) metaParts.push(String(harness));
   if (cliVersion) metaParts.push(String(cliVersion));
+  if (signingPolicy === 'required') {
+    metaParts.push('signed required');
+  } else if (signingPolicy === 'pinned') {
+    metaParts.push('key pinned');
+  } else if (nodeMode === 'control' && signingPolicy === 'off') {
+    metaParts.push('unsigned ok');
+  }
   if (s.extraSessions && s.extraSessions > 0) {
     metaParts.push(`+${s.extraSessions} ${s.extraSessions === 1 ? 'session' : 'sessions'}`);
   }
@@ -763,7 +837,7 @@ export function renderCard(doc, s, actions = {}) {
     if (projectId) {
       const historyLink = doc.createElement('a');
       historyLink.className = 'btn btn--sm card__action-link';
-      historyLink.setAttribute('href', `#/p/${encodeURIComponent(String(projectId))}`);
+      historyLink.setAttribute('href', `#/p/${encodeURIComponent(String(projectId))}?tab=history`);
       historyLink.textContent = 'History';
       actionsRow.appendChild(historyLink);
     }
@@ -773,6 +847,14 @@ export function renderCard(doc, s, actions = {}) {
       steerForm = doc.createElement('form');
       steerForm.className = 'card__steer-form';
       steerForm.hidden = true;
+
+      if (signingPolicy === 'required' && actions.canSignControl === false) {
+        const signWarn = doc.createElement('p');
+        signWarn.className = 'field__hint';
+        signWarn.textContent =
+          'This machine requires Ed25519-signed control messages. Enable or unlock signing in Account before sending.';
+        steerForm.appendChild(signWarn);
+      }
 
       const steerInput = doc.createElement('input');
       steerInput.className = 'input input--sm';
@@ -1463,6 +1545,23 @@ export function renderNodeGroup(doc, group, { onRevokeNode, onRevokeAll, onRenam
       left.appendChild(verBadge);
     }
 
+    if (n.signing_policy === 'required') {
+      const spBadge = doc.createElement('span');
+      spBadge.className = 'badge badge--active';
+      spBadge.textContent = 'signed required';
+      left.appendChild(spBadge);
+    } else if (n.signing_policy === 'pinned') {
+      const spBadge = doc.createElement('span');
+      spBadge.className = 'badge';
+      spBadge.textContent = 'key pinned';
+      left.appendChild(spBadge);
+    } else if (n.mode_cap === 'control' && n.signing_policy === 'off') {
+      const spBadge = doc.createElement('span');
+      spBadge.className = 'badge badge--warn';
+      spBadge.textContent = 'unsigned ok';
+      left.appendChild(spBadge);
+    }
+
     const statusBadge = doc.createElement('span');
     statusBadge.className = `badge ${n.revoked ? 'badge--revoked' : 'badge--active'}`;
     statusBadge.textContent = n.revoked ? 'Revoked' : 'Active';
@@ -1667,6 +1766,9 @@ export function mergeTimeline(events, messages, sessionsById = {}) {
       payload: null,
       truncated: false,
       deliveryStatus: String(msg.status || ''),
+      signed: msg.sig_version === 'v1' && Boolean(msg.signature || msg.sig_key_id),
+      sigVersion: msg.sig_version ? String(msg.sig_version) : '',
+      sigKeyId: msg.sig_key_id ? String(msg.sig_key_id) : '',
       choice,
       origin: msg.origin ? String(msg.origin) : '',
       seq: msg.seq !== undefined && msg.seq !== null ? msg.seq : null,
@@ -1685,6 +1787,9 @@ export function mergeTimeline(events, messages, sessionsById = {}) {
 
 export function filterTimeline(items, filterMode = 'updates') {
   const list = Array.isArray(items) ? items : [];
+  if (filterMode === 'control') {
+    return list.filter((item) => Boolean(item && item.source === 'message'));
+  }
   if (filterMode !== 'updates') return list;
   return list.filter((item) => {
     if (!item) return false;
@@ -1710,6 +1815,15 @@ export function detectInstallMode({
 }
 
 export const FAQ_ITEMS = [
+  {
+    id: 'control-signing',
+    category: 'Security & Signing',
+    question: 'How do Ed25519 Signed Control Messages work?',
+    answer:
+      'Enable Control Signing in Account to generate an Ed25519 keypair in your browser and store a passphrase-encrypted zero-knowledge backup on the hub. Every steering message is signed client-side and shows a Signed badge. On your workstation, run cote trust --require-signed to pin the public key and refuse unsigned or tampered messages locally even if the hub were compromised. On a new phone or browser, enter your backup passphrase once in Account to unlock signing.',
+    commands: ['cote trust --require-signed', 'cote mode set control --require-signed', 'cote mode'],
+    links: [{ label: 'Configure Control Signing', route: '#/account' }],
+  },
   {
     id: 'queued-steering',
     category: 'Steering & Control',

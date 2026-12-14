@@ -128,6 +128,38 @@ routerAdd("GET", "/api/cote/status", (e) => {
     },
   ];
 
+  let signingEnabled = false;
+  let signingKeyID = "";
+  try {
+    const skRecs = $app.findRecordsByFilter("signing_keys", "id != ''", "-rotated_at", 1, 0) || [];
+    if (skRecs.length > 0) {
+      signingEnabled = true;
+      signingKeyID = skRecs[0].getString("key_id");
+    }
+  } catch (_) {
+    // ignore
+  }
+  const formattedKeyID =
+    signingKeyID.length === 16
+      ? signingKeyID.slice(0, 4) +
+        "-" +
+        signingKeyID.slice(4, 8) +
+        "-" +
+        signingKeyID.slice(8, 12) +
+        "-" +
+        signingKeyID.slice(12, 16)
+      : signingKeyID;
+  checks.push({
+    id: "control_signing",
+    label: "Control signing",
+    ok: signingEnabled,
+    required: false,
+    detail: signingEnabled
+      ? "Ed25519 control signing enabled (" + formattedKeyID + ")"
+      : "Unsigned control messages (optional — enable in Account)",
+    action: signingEnabled ? null : { label: "Enable signing", route: "#/account" },
+  });
+
   let ready = true;
   for (let i = 0; i < checks.length; i++) {
     if (checks[i].required && !checks[i].ok) {
@@ -142,6 +174,8 @@ routerAdd("GET", "/api/cote/status", (e) => {
     totp_configured: totpConfigured,
     smtp_configured: smtpConfigured,
     backups_s3_configured: backupsS3Configured,
+    signing_enabled: signingEnabled,
+    signing_key_id: signingKeyID,
     counts: {
       workspaces: workspacesCount,
       active_nodes: activeNodes.length,
@@ -234,6 +268,8 @@ routerAdd("GET", "/api/cote/debug", (e) => {
         workspace_id: n.getString("workspace"),
         last_seen: n.getString("last_seen"),
         has_api_token: Boolean(n.getString("api_token_hash")),
+        mode_cap: n.getString("mode_cap"),
+        signing_policy: n.getString("signing_policy"),
       });
     }
   } catch (_) {
@@ -279,7 +315,20 @@ routerAdd("GET", "/api/cote/debug", (e) => {
         lease_until: m.getString("lease_until"),
         expires: m.getString("expires"),
         body_len: bodyStr.length,
+        signed: m.getString("sig_version") === "v1",
       });
+    }
+  } catch (_) {
+    // ignore
+  }
+
+  let debugSigningEnabled = false;
+  let debugSigningKeyID = "";
+  try {
+    const skRecs = $app.findRecordsByFilter("signing_keys", "id != ''", "-rotated_at", 1, 0) || [];
+    if (skRecs.length > 0) {
+      debugSigningEnabled = true;
+      debugSigningKeyID = skRecs[0].getString("key_id");
     }
   } catch (_) {
     // ignore
@@ -288,6 +337,8 @@ routerAdd("GET", "/api/cote/debug", (e) => {
   return e.json(200, {
     server_version: String($os.getenv("COTE_VERSION") || "1.0.0").trim(),
     mfa_mode: mfaMode,
+    signing_enabled: debugSigningEnabled,
+    signing_key_id: debugSigningKeyID,
     stale_threshold_min: staleThresholdMin,
     now: new Date().toISOString(),
     queue_counts: queueCounts,

@@ -18,6 +18,7 @@ import (
 	"agentcote/cli/internal/projectkey"
 	"agentcote/cli/internal/rules"
 	"agentcote/cli/internal/secrets"
+	"agentcote/cli/internal/signing"
 )
 
 const (
@@ -186,7 +187,7 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if hl.Active {
 		client := newCoteClient(hl.HubURL, inboxHTTPTimeout, effMode)
 		var lerr error
-		delivered, lerr = leaseAndAckWithToken(client, hl.Token, sessionID, key)
+		delivered, lerr = leaseAndAckWithToken(client, hl.Token, sessionID, key, profile, stderr)
 		if lerr != nil {
 			debuglog.Logf("inbox", "headless lease error: %v", lerr)
 			return inboxError(*stopHookFlag, stderr, "headless inbox lease/ack: %v", lerr)
@@ -224,7 +225,7 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 		client := newCoteClient(profile.HubURL, inboxHTTPTimeout, effMode)
 		var lerr error
-		delivered, lerr = leaseAndAckInbox(client, node, pw, sessionID, key, start)
+		delivered, lerr = leaseAndAckInbox(client, node, pw, sessionID, key, start, profile, stderr)
 		if lerr != nil {
 			debuglog.Logf("inbox", "lease error workspace=%s harness=%s err=%v", workspace, h, lerr)
 			return inboxError(*stopHookFlag, stderr, "inbox lease/ack: %v", lerr)
@@ -288,6 +289,8 @@ func inboxError(stopHook bool, stderr io.Writer, format string, args ...any) int
 func leaseAndAckWithToken(
 	client *coteclient.Client,
 	tok, sessionID, projectKey string,
+	profile *config.Profile,
+	stderr io.Writer,
 ) ([]coteclient.LeasedMessage, error) {
 	res, err := client.Lease(tok, sessionID, projectKey, 5)
 	if err != nil {
@@ -296,25 +299,7 @@ func leaseAndAckWithToken(
 	if res == nil || len(res.Messages) == 0 {
 		return nil, nil
 	}
-	seenList := loadDeliveredIDs()
-	seenSet := make(map[string]struct{}, len(seenList))
-	for _, id := range seenList {
-		seenSet[id] = struct{}{}
-	}
-	var fresh []coteclient.LeasedMessage
-	ackIDs := make([]string, 0, len(res.Messages))
-	for _, m := range res.Messages {
-		ackIDs = append(ackIDs, m.ID)
-		if _, dup := seenSet[m.ID]; dup {
-			continue
-		}
-		seenSet[m.ID] = struct{}{}
-		seenList = append(seenList, m.ID)
-		fresh = append(fresh, m)
-	}
-	if len(fresh) > 0 {
-		_ = saveDeliveredIDs(seenList)
-	}
+	fresh, ackIDs := verifyAndRecordLeased(res, profile, stderr)
 	if res.LeaseGen != "" && len(ackIDs) > 0 {
 		if err := client.Ack(tok, ackIDs, res.LeaseGen); err != nil {
 			logEmitError("inbox ack failed: %v", err)
@@ -328,6 +313,8 @@ func leaseAndAckInbox(
 	node config.NodeRef,
 	pw, sessionID, projectKey string,
 	start time.Time,
+	profile *config.Profile,
+	stderr io.Writer,
 ) ([]coteclient.LeasedMessage, error) {
 	tok, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
 	if err != nil {
@@ -349,33 +336,114 @@ func leaseAndAckInbox(
 		return nil, nil
 	}
 
-	seenList := loadDeliveredIDs()
-	seenSet := make(map[string]struct{}, len(seenList))
-	for _, id := range seenList {
-		seenSet[id] = struct{}{}
-	}
-
-	var fresh []coteclient.LeasedMessage
-	ackIDs := make([]string, 0, len(res.Messages))
-	for _, m := range res.Messages {
-		ackIDs = append(ackIDs, m.ID)
-		if _, dup := seenSet[m.ID]; dup {
-			continue
-		}
-		seenSet[m.ID] = struct{}{}
-		seenList = append(seenList, m.ID)
-		fresh = append(fresh, m)
-	}
-
-	if len(fresh) > 0 {
-		_ = saveDeliveredIDs(seenList)
-	}
+	fresh, ackIDs := verifyAndRecordLeased(res, profile, stderr)
 	if res.LeaseGen != "" && len(ackIDs) > 0 {
 		if err := client.Ack(tok, ackIDs, res.LeaseGen); err != nil {
 			logEmitError("inbox ack failed: %v", err)
 		}
 	}
 	return fresh, nil
+}
+
+type deliveredState struct {
+	IDs    []string `json:"ids"`
+	Nonces []string `json:"nonces,omitempty"`
+}
+
+func verifyAndRecordLeased(res *coteclient.LeaseResult, profile *config.Profile, stderr io.Writer) ([]coteclient.LeasedMessage, []string) {
+	state := loadDeliveredState()
+	seenIDs := make(map[string]struct{}, len(state.IDs))
+	for _, id := range state.IDs {
+		seenIDs[id] = struct{}{}
+	}
+	seenNonces := make(map[string]struct{}, len(state.Nonces))
+	for _, n := range state.Nonces {
+		seenNonces[n] = struct{}{}
+	}
+
+	requireSigned := profile != nil && profile.RequireSignedControl
+	pinnedPub := ""
+	pinnedKeyID := ""
+	if profile != nil {
+		pinnedPub = strings.TrimSpace(profile.OwnerPubKey)
+		pinnedKeyID = strings.TrimSpace(profile.OwnerKeyID)
+	}
+
+	var fresh []coteclient.LeasedMessage
+	ackIDs := make([]string, 0, len(res.Messages))
+	now := time.Now().UTC()
+
+	for _, m := range res.Messages {
+		if _, dup := seenIDs[m.ID]; dup {
+			ackIDs = append(ackIDs, m.ID)
+			continue
+		}
+
+		hasSig := strings.TrimSpace(m.SigVersion) != "" || strings.TrimSpace(m.Signature) != ""
+		if requireSigned {
+			if pinnedPub == "" {
+				msg := fmt.Sprintf("SECURITY: refused message %s — require_signed_control is enabled but no owner key is pinned (run 'cote trust')", m.ID)
+				debuglog.Logf("inbox", "%s", msg)
+				if stderr != nil {
+					fmt.Fprintln(stderr, msg)
+				}
+				continue
+			}
+			if !hasSig {
+				msg := fmt.Sprintf("SECURITY: refused unsigned message %s (require_signed_control=true)", m.ID)
+				debuglog.Logf("inbox", "%s", msg)
+				if stderr != nil {
+					fmt.Fprintln(stderr, msg)
+				}
+				continue
+			}
+		}
+
+		if hasSig && pinnedPub != "" {
+			if _, replayed := seenNonces[m.SigNonce]; m.SigNonce != "" && replayed {
+				msg := fmt.Sprintf("SECURITY: refused replayed signed message %s (duplicate nonce)", m.ID)
+				debuglog.Logf("inbox", "%s", msg)
+				if stderr != nil {
+					fmt.Fprintln(stderr, msg)
+				}
+				continue
+			}
+			env := signing.Envelope{
+				SessionID:  res.SessionID,
+				Kind:       m.Kind,
+				Body:       m.Body,
+				Choice:     m.Choice,
+				SigVersion: m.SigVersion,
+				SigKeyID:   m.SigKeyID,
+				SigNonce:   m.SigNonce,
+				SigAt:      m.SigAt,
+				SigExpires: m.SigExpires,
+				Signature:  m.Signature,
+			}
+			if err := signing.VerifyControl(pinnedPub, pinnedKeyID, env, now); err != nil {
+				msg := fmt.Sprintf("SECURITY: refused message %s — signature verification failed: %v", m.ID, err)
+				debuglog.Logf("inbox", "%s", msg)
+				if stderr != nil {
+					fmt.Fprintln(stderr, msg)
+				}
+				continue
+			}
+		}
+
+		seenIDs[m.ID] = struct{}{}
+		state.IDs = append(state.IDs, m.ID)
+		if m.SigNonce != "" {
+			seenNonces[m.SigNonce] = struct{}{}
+			state.Nonces = append(state.Nonces, m.SigNonce)
+		}
+		ackIDs = append(ackIDs, m.ID)
+		fresh = append(fresh, m)
+	}
+
+	if len(fresh) > 0 {
+		_ = saveDeliveredState(state)
+	}
+	return fresh, ackIDs
 }
 
 func formatLeasedMessages(msgs []coteclient.LeasedMessage) string {
@@ -407,27 +475,35 @@ func deliveredFilePath() string {
 	return filepath.Join(config.StateDir(), deliveredMessagesFile)
 }
 
-func loadDeliveredIDs() []string {
+func loadDeliveredState() deliveredState {
 	data, err := os.ReadFile(deliveredFilePath())
 	if err != nil {
-		return nil
+		return deliveredState{}
 	}
-	var ids []string
-	if err := json.Unmarshal(data, &ids); err != nil {
-		return nil
+	var st deliveredState
+	if err := json.Unmarshal(data, &st); err == nil && (st.IDs != nil || st.Nonces != nil) {
+		return st
 	}
-	return ids
+	// Backwards-compatible fallback for legacy []string array format.
+	var legacyIDs []string
+	if err := json.Unmarshal(data, &legacyIDs); err == nil {
+		return deliveredState{IDs: legacyIDs}
+	}
+	return deliveredState{}
 }
 
-func saveDeliveredIDs(ids []string) error {
-	if len(ids) > deliveredMessagesCap {
-		ids = ids[len(ids)-deliveredMessagesCap:]
+func saveDeliveredState(st deliveredState) error {
+	if len(st.IDs) > deliveredMessagesCap {
+		st.IDs = st.IDs[len(st.IDs)-deliveredMessagesCap:]
+	}
+	if len(st.Nonces) > deliveredMessagesCap {
+		st.Nonces = st.Nonces[len(st.Nonces)-deliveredMessagesCap:]
 	}
 	dir := config.StateDir()
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	data, err := json.Marshal(ids)
+	data, err := json.Marshal(st)
 	if err != nil {
 		return err
 	}

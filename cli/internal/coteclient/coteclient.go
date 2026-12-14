@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/signing"
 )
 
 const tokenRefreshSkew = 5 * time.Minute
@@ -84,14 +85,30 @@ type EventRecord struct {
 	Truncated bool           `json:"truncated"`
 }
 
+// SigningKeyInfo describes the owner's Ed25519 control signing key returned by GET /api/cote/signing-key.
+type SigningKeyInfo struct {
+	Enabled         bool   `json:"enabled"`
+	KeyID           string `json:"key_id,omitempty"`
+	PublicKey       string `json:"public_key,omitempty"`
+	RotatedAt       string `json:"rotated_at,omitempty"`
+	HasBackup       bool   `json:"has_backup,omitempty"`
+	EncryptedBackup string `json:"encrypted_backup,omitempty"`
+}
+
 // LeasedMessage is a control message returned by POST /api/cote/lease.
 type LeasedMessage struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Body    string `json:"body"`
-	Choice  string `json:"choice"`
-	Seq     int    `json:"seq"`
-	Created string `json:"created"`
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Body       string `json:"body"`
+	Choice     string `json:"choice"`
+	Seq        int    `json:"seq"`
+	Created    string `json:"created"`
+	SigVersion string `json:"sig_version,omitempty"`
+	SigKeyID   string `json:"sig_key_id,omitempty"`
+	SigNonce   string `json:"sig_nonce,omitempty"`
+	SigAt      int64  `json:"sig_at,omitempty"`
+	SigExpires int64  `json:"sig_expires,omitempty"`
+	Signature  string `json:"signature,omitempty"`
 }
 
 // LeaseResult is the response from POST /api/cote/lease.
@@ -121,10 +138,11 @@ type SessionSummary struct {
 
 // Client is the sole HTTP client for the CLI.
 type Client struct {
-	baseURL    string
-	httpClient *http.Client
-	mode       string
-	cliVersion string
+	baseURL       string
+	httpClient    *http.Client
+	mode          string
+	cliVersion    string
+	signingPolicy string
 
 	mu        sync.Mutex
 	memTokens map[string]string
@@ -163,6 +181,36 @@ func (c *Client) SetTelemetry(mode, cliVersion string) {
 func (c *Client) WithTelemetry(mode, cliVersion string) *Client {
 	c.SetTelemetry(mode, cliVersion)
 	return c
+}
+
+// WithSigningPolicy configures the X-Cote-Signed telemetry header ("required", "pinned", or "off").
+func (c *Client) WithSigningPolicy(policy string) *Client {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := strings.ToLower(strings.TrimSpace(policy))
+	if p == "required" || p == "pinned" || p == "off" {
+		c.signingPolicy = p
+	}
+	return c
+}
+
+// GetSigningKey fetches the hub's active owner Ed25519 signing key info via GET /api/cote/signing-key.
+func (c *Client) GetSigningKey(token string) (SigningKeyInfo, error) {
+	var out SigningKeyInfo
+	status, raw, err := c.getJSON("/api/cote/signing-key", token)
+	if err != nil {
+		return out, err
+	}
+	if status == http.StatusUnauthorized {
+		return out, ErrUnauthorized
+	}
+	if status < 200 || status >= 300 {
+		return out, fmt.Errorf("get signing key: status %d: %s", status, strings.TrimSpace(string(raw)))
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return out, fmt.Errorf("get signing key decode: %w", err)
+	}
+	return out, nil
 }
 
 // EnrollStart initiates node enrollment for (machine, harness).
@@ -638,10 +686,30 @@ func (c *Client) RedeemQRCode(code string) (token, email string, err error) {
 
 // SendMessage sends an owner-only steering message via POST /api/cote/message.
 func (c *Client) SendMessage(token, sessionID, kind, body string) (string, error) {
-	payload := map[string]string{
-		"session_id": strings.TrimSpace(sessionID),
-		"kind":       strings.TrimSpace(kind),
-		"body":       strings.TrimSpace(body),
+	return c.SendSignedMessage(token, signing.Envelope{
+		SessionID: strings.TrimSpace(sessionID),
+		Kind:      strings.TrimSpace(kind),
+		Body:      strings.TrimSpace(body),
+	})
+}
+
+// SendSignedMessage sends an owner-only steering message (with optional Ed25519 signature fields) via POST /api/cote/message.
+func (c *Client) SendSignedMessage(token string, env signing.Envelope) (string, error) {
+	payload := map[string]any{
+		"session_id": strings.TrimSpace(env.SessionID),
+		"kind":       strings.TrimSpace(env.Kind),
+		"body":       strings.TrimSpace(env.Body),
+	}
+	if strings.TrimSpace(env.Choice) != "" {
+		payload["choice"] = strings.TrimSpace(env.Choice)
+	}
+	if env.SigVersion == signing.VersionV1 && env.Signature != "" {
+		payload["sig_version"] = env.SigVersion
+		payload["sig_key_id"] = env.SigKeyID
+		payload["sig_nonce"] = env.SigNonce
+		payload["sig_at"] = env.SigAt
+		payload["sig_expires"] = env.SigExpires
+		payload["signature"] = env.Signature
 	}
 	status, raw, err := c.postJSON("/api/cote/message", token, payload)
 	if err != nil {
@@ -791,12 +859,16 @@ func (c *Client) setTelemetryHeaders(req *http.Request) {
 	c.mu.Lock()
 	mode := c.mode
 	ver := c.cliVersion
+	sigPol := c.signingPolicy
 	c.mu.Unlock()
 	if mode != "" {
 		req.Header.Set("X-Cote-Mode", mode)
 	}
 	if ver != "" {
 		req.Header.Set("X-Cote-Version", ver)
+	}
+	if sigPol != "" {
+		req.Header.Set("X-Cote-Signed", sigPol)
 	}
 }
 

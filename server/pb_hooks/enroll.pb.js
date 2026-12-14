@@ -546,7 +546,7 @@ routerAdd("GET", "/api/cote/me", (e) => {
   const node = util.nodeOrDeny(e);
 
   const telemetry = util.extractNodeTelemetry(e, null);
-  if (telemetry.modeCap || telemetry.cliVersion) {
+  if (telemetry.modeCap || telemetry.cliVersion || telemetry.signingPolicy) {
     try {
       const freshNode = $app.findRecordById("nodes", node.id);
       if (util.applyNodeTelemetry(freshNode, telemetry)) {
@@ -572,10 +572,25 @@ routerAdd("GET", "/api/cote/me", (e) => {
     // fallback to default 5 min
   }
 
+  let signingKeyInfo = { enabled: false };
+  try {
+    const skRecs = $app.findRecordsByFilter("signing_keys", "id != ''", "-rotated_at", 1, 0) || [];
+    if (skRecs.length > 0) {
+      signingKeyInfo = {
+        enabled: true,
+        key_id: skRecs[0].getString("key_id"),
+        public_key: skRecs[0].getString("public_key"),
+      };
+    }
+  } catch (_) {
+    // ignore
+  }
+
   return e.json(200, {
     node_id: node.id,
     workspace: node.getString("workspace"),
     workspace_name: wsName,
     status_interval_min: intervalMin,
+    signing_key: signingKeyInfo,
   });
 });

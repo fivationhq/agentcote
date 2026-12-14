@@ -148,7 +148,7 @@ func RunListen(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		client = newCoteClient(hl.HubURL, 2*time.Second, effMode)
 		sseToken = hl.Token
 		leaseFn = func() ([]coteclient.LeasedMessage, error) {
-			return leaseAndAckWithToken(client, hl.Token, sessionID, key)
+			return leaseAndAckWithToken(client, hl.Token, sessionID, key, profile, stderr)
 		}
 		debuglog.Logf("listen", "starting headless mode=%s project=%s", effMode, key)
 	} else {
@@ -178,7 +178,7 @@ func RunListen(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 		client = newCoteClient(profile.HubURL, 2*time.Second, effMode)
 		leaseFn = func() ([]coteclient.LeasedMessage, error) {
-			return leaseAndAckInbox(client, node, pw, sessionID, key, time.Now())
+			return leaseAndAckInbox(client, node, pw, sessionID, key, time.Now(), profile, stderr)
 		}
 		tok, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
 		if err != nil {

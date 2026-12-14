@@ -70,4 +70,13 @@ Control is **opt-in, per machine, and set locally** (`cote mode set control`): t
 
 ## Reporting a vulnerability
 
+## Ed25519 End-to-End Signed Control Messages (`cote-sig-v1`)
+
+Transport TLS and owner JWTs protect messages in transit, but do not stop a compromised hub server or database from injecting an unauthorized control prompt into a machine running in `control` mode.
+
+AgentCote supports optional **end-to-end Ed25519 control signing**:
+- **Browser key generation & zero-knowledge backup:** In `#/account` → **Signed Control Messages (Ed25519)**, your browser generates an Ed25519 keypair locally via WebCrypto, encrypts the 32-byte seed with `PBKDF2-SHA256` (210,000 iterations) + `AES-256-GCM` using your backup passphrase, and stores only the public key + ciphertext backup on the hub. The server never sees the plaintext private key or passphrase.
+- **Canonical signing envelope (`cote-sig-v1`):** Every steering instruction, reply, and queued edit is signed client-side over `(session_id, kind, sha256(body), sha256(choice), sig_nonce, sig_at, sig_expires)` and displayed with an explicit **Signed** (or **Unsigned**) badge in the dashboard.
+- **Local verification & replay protection:** Run `cote trust --require-signed` (or `cote mode set control --require-signed`) on your workstation to pin the owner's public key fingerprint (`XXXX-XXXX-XXXX-XXXX`). Before delivering or acknowledging any leased message, `cote inbox` and `cote listen` verify the Ed25519 signature, key ID, clock-skew bounds, expiration, and unique `sig_nonce` locally — refusing unsigned, tampered, expired, or replayed messages without acknowledging them.
+
 See [SECURITY.md](../../SECURITY.md). Please don't open a public issue.

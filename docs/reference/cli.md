@@ -220,6 +220,21 @@ cote listen [--harness <name>] [--session-id <id>] [--rewake] [--profile <name>]
 
 Requires local `control` mode. Subscribes to wake-only SSE notifications on `messages`, then leases and acknowledges queued messages on wake-up. With `--rewake`, prints delivered messages and exits `2` (Claude Code `asyncRewake` protocol).
 
+## `cote trust`
+
+```bash
+cote trust [--require-signed | --allow-unsigned] [--unlock-passphrase] [--passphrase-env <VAR>] [--clear] [--profile <name>] [--json]
+```
+
+Fetches the owner's active Ed25519 control-signing public key from `GET /api/cote/signing-key`, pins its public key and 16-char fingerprint (`XXXX-XXXX-XXXX-XXXX`) into the active profile, and configures local signature enforcement:
+
+- `--require-signed`: reject any unsigned, tampered, expired, or replayed control message locally in `cote inbox` and `cote listen` without acknowledging it.
+- `--allow-unsigned`: keep the key pinned (verifying any signed message strictly) while allowing unsigned messages.
+- `--unlock-passphrase`: decrypts the owner's zero-knowledge encrypted backup (passphrase from stdin or `--passphrase-env`) and stores the signing seed in OS Keychain so `cote steer` signs control messages automatically.
+- `--clear`: removes the pinned public key and local signing seed, disabling strict signing.
+
+You can also toggle strict enforcement with `cote mode set control --require-signed` or `cote mode set control --allow-unsigned`, and inspect your signing status with `cote mode` or `cote doctor`.
+
 ## `cote remove` (alias `cote unregister`)
 
 ```bash

@@ -34,9 +34,27 @@ func IsDebugEnabled(cfg *Config) bool {
 
 // Profile describes a single hub target and its enrolled nodes.
 type Profile struct {
-	HubURL  string             `json:"hub_url"`
-	ModeCap string             `json:"mode_cap"`
-	Nodes   map[string]NodeRef `json:"nodes,omitempty"`
+	HubURL               string             `json:"hub_url"`
+	ModeCap              string             `json:"mode_cap"`
+	OwnerPubKey          string             `json:"owner_pub_key,omitempty"`
+	OwnerKeyID           string             `json:"owner_key_id,omitempty"`
+	RequireSignedControl bool               `json:"require_signed_control,omitempty"`
+	Nodes                map[string]NodeRef `json:"nodes,omitempty"`
+}
+
+// SigningPolicy returns the telemetry label for this profile's control signing state:
+// "required", "pinned", or "off".
+func (p *Profile) SigningPolicy() string {
+	if p == nil {
+		return "off"
+	}
+	if p.RequireSignedControl {
+		return "required"
+	}
+	if strings.TrimSpace(p.OwnerPubKey) != "" {
+		return "pinned"
+	}
+	return "off"
 }
 
 // NodeRef identifies an enrolled node for a (harness, workspace) pair.

@@ -26,7 +26,16 @@ import {
   filterFaqItems,
   redactDebugText,
   formatDebugReport,
+  formatSessionRemaining,
 } from './board.js';
+import {
+  hexToBytes,
+  importSeedKeyPair,
+  signControlMessage,
+  verifyControlMessage,
+  encryptSigningBackup,
+  decryptSigningBackup,
+} from './crypto.js';
 
 test('groups by state and excludes ended/archived', () => {
   const sessions = [
@@ -580,7 +589,7 @@ test('renderCard renders P2 reply chips, delivery badges, cancel, history, and s
   assert.ok(el.textContent.includes('1 queued'));
   assert.ok(el.textContent.includes('1 ambiguous'));
   assert.ok(el.textContent.includes('Cancel'));
-  const historyLink = el.querySelector('a[href="#/p/p-p2"].card__action-link');
+  const historyLink = el.querySelector('a[href="#/p/p-p2?tab=history"].card__action-link');
   assert.ok(historyLink);
   assert.equal(historyLink.textContent, 'History');
   assert.ok(el.textContent.includes('Steer'));
@@ -971,4 +980,145 @@ test('renderCard renders pin, node mode, CLI version, tags, safe links, quick-st
   assert.ok(confirmBtn);
   confirmBtn.click();
   assert.deepEqual(events[2], ['end', 's-stale']);
+});
+
+test('Ed25519 crypto.js matches Go signing_test.go known-answer vector byte-for-byte', async () => {
+  const seed = hexToBytes('0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20');
+  const kp = await importSeedKeyPair(seed);
+  assert.equal(kp.publicKeyB64, 'ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ');
+  assert.equal(kp.keyId, '65B60673D6ED884B');
+
+  const sig = await signControlMessage(seed, {
+    session_id: 'sess-vector-1',
+    kind: 'instruct',
+    body: 'Run unit tests\nwith coverage',
+    choice: '',
+    nonce: '00112233445566778899aabbccddeeff',
+    nowSec: 1700000000,
+    ttlSec: 86400,
+  });
+  assert.equal(sig.sig_version, 'v1');
+  assert.equal(sig.sig_key_id, '65B60673D6ED884B');
+  assert.equal(
+    sig.signature,
+    '9AuLv-K2qDPtvAHpeMWUMKJuP9tC8DX06iWCA3cA7qI5nSsXgPOE5LygcVFZ_nn01sl_hcSxHPlHxpPNNdzKAA'
+  );
+
+  const ok = await verifyControlMessage(
+    kp.publicKeyB64,
+    kp.keyId,
+    {
+      session_id: 'sess-vector-1',
+      kind: 'instruct',
+      body: 'Run unit tests\nwith coverage',
+      choice: '',
+      ...sig,
+    },
+    1700000100
+  );
+  assert.equal(ok, true);
+
+  const tampered = await verifyControlMessage(
+    kp.publicKeyB64,
+    kp.keyId,
+    {
+      session_id: 'sess-vector-1',
+      kind: 'instruct',
+      body: 'tampered',
+      choice: '',
+      ...sig,
+    },
+    1700000100
+  );
+  assert.equal(tampered, false);
+
+  // Encrypted backup round-trip + wrong passphrase rejection
+  const backup = await encryptSigningBackup(seed, 'strong-backup-pass');
+  const restored = await decryptSigningBackup(backup, 'strong-backup-pass');
+  assert.equal(restored.publicKeyB64, kp.publicKeyB64);
+  assert.equal(restored.keyId, kp.keyId);
+  await assert.rejects(() => decryptSigningBackup(backup, 'wrong-passphrase'));
+});
+
+test('renderPendingQueue and mergeTimeline show explicit Signed and Unsigned status', () => {
+  const { document: doc } = parseHTML('<!doctype html><html><body></body></html>');
+  const list = renderPendingQueue(
+    doc,
+    [
+      {
+        id: 'm1',
+        kind: 'instruct',
+        body: 'Signed instruction',
+        status: 'queued',
+        seq: 1,
+        sig_version: 'v1',
+        sig_key_id: '65B60673D6ED884B',
+        signature: 'abc',
+      },
+      {
+        id: 'm2',
+        kind: 'instruct',
+        body: 'Unsigned instruction',
+        status: 'queued',
+        seq: 2,
+      },
+    ],
+    { hubSigningEnabled: true }
+  );
+  assert.ok(list);
+  const text = list.textContent;
+  assert.ok(text.includes('Signed'));
+  assert.ok(text.includes('Unsigned'));
+
+  const tl = mergeTimeline(
+    [],
+    [
+      {
+        id: 'm1',
+        kind: 'instruct',
+        body: 'Signed msg',
+        status: 'acked',
+        sig_version: 'v1',
+        sig_key_id: '65B60673D6ED884B',
+        signature: 'abc',
+        created: '2026-01-01T00:00:00Z',
+      },
+      {
+        id: 'm2',
+        kind: 'instruct',
+        body: 'Unsigned msg',
+        status: 'acked',
+        created: '2026-01-01T00:01:00Z',
+      },
+    ],
+    {}
+  );
+  assert.equal(tl[0].signed, false);
+  assert.equal(tl[1].signed, true);
+  assert.equal(tl[1].sigKeyId, '65B60673D6ED884B');
+});
+
+test('formatSessionRemaining decodes JWT exp and flags <24h as expiringSoon', () => {
+  const makeJwt = (expSec) => {
+    const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const payload = Buffer.from(JSON.stringify({ exp: expSec })).toString('base64url');
+    return `${header}.${payload}.sig`;
+  };
+  const nowMs = Date.parse('2026-01-01T00:00:00Z');
+  const sixDays = formatSessionRemaining(makeJwt(Math.floor(nowMs / 1000) + 6 * 86400 + 5 * 3600), nowMs);
+  assert.equal(sixDays.valid, true);
+  assert.equal(sixDays.label, '6d 5h left');
+  assert.equal(sixDays.expiringSoon, false);
+
+  const soon = formatSessionRemaining(makeJwt(Math.floor(nowMs / 1000) + 10 * 3600 + 30 * 60), nowMs);
+  assert.equal(soon.valid, true);
+  assert.equal(soon.label, '10h 30m left');
+  assert.equal(soon.expiringSoon, true);
+
+  const expired = formatSessionRemaining(makeJwt(Math.floor(nowMs / 1000) - 60), nowMs);
+  assert.equal(expired.valid, false);
+  assert.equal(expired.label, 'Expired');
+
+  const bad = formatSessionRemaining('not-a-jwt', nowMs);
+  assert.equal(bad.valid, false);
 });

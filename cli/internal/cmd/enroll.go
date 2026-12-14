@@ -147,6 +147,11 @@ func RunEnroll(args []string, stdout, stderr io.Writer) int {
 	}
 
 	fmt.Fprintf(stdout, "Enrolled %s for workspaces: %s\n", h, strings.Join(names, ", "))
+	if len(creds) > 0 {
+		if tok, err := client.AuthNodeFor(creds[0].NodeID, creds[0].Identity, creds[0].Password); err == nil && tok != "" {
+			tryAutoPinSigningKey(cfg, profileName, profile, client, tok, stdout)
+		}
+	}
 	return 0
 }
 

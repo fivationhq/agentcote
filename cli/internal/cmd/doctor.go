@@ -21,6 +21,7 @@ import (
 	"agentcote/cli/internal/projectkey"
 	"agentcote/cli/internal/rules"
 	"agentcote/cli/internal/secrets"
+	"agentcote/cli/internal/signing"
 )
 
 // CLIVersion is set by main() so `cote doctor` can perform optional 24h update checks.
@@ -38,16 +39,19 @@ type DoctorCheck struct {
 
 // DoctorReport is the structured output of `cote doctor --json`.
 type DoctorReport struct {
-	Ready         bool          `json:"ready"`
-	Harness       string        `json:"harness"`
-	Profile       string        `json:"profile,omitempty"`
-	HubURL        string        `json:"hub_url,omitempty"`
-	ModeCap       string        `json:"mode_cap,omitempty"`
-	EffectiveMode string        `json:"effective_mode,omitempty"`
-	DebugMode     bool          `json:"debug_mode"`
-	ProjectKey    string        `json:"project_key,omitempty"`
-	Workspace     string        `json:"workspace,omitempty"`
-	Checks        []DoctorCheck `json:"checks"`
+	Ready                bool          `json:"ready"`
+	Harness              string        `json:"harness"`
+	Profile              string        `json:"profile,omitempty"`
+	HubURL               string        `json:"hub_url,omitempty"`
+	ModeCap              string        `json:"mode_cap,omitempty"`
+	EffectiveMode        string        `json:"effective_mode,omitempty"`
+	SigningKeyPinned     bool          `json:"signing_key_pinned"`
+	OwnerKeyID           string        `json:"owner_key_id,omitempty"`
+	RequireSignedControl bool          `json:"require_signed_control"`
+	DebugMode            bool          `json:"debug_mode"`
+	ProjectKey           string        `json:"project_key,omitempty"`
+	Workspace            string        `json:"workspace,omitempty"`
+	Checks               []DoctorCheck `json:"checks"`
 }
 
 // RunDoctor implements `cote doctor [--harness claude-code|antigravity|codex] [--profile P] [--smoke] [--apply-update] [--json]`.
@@ -464,6 +468,37 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 				Required: false,
 				Detail:   fmt.Sprintf("%s -> ask (no rule matched)", key),
 				Fix:      "cote rules add --match \"*\" --workspace Personal",
+			})
+		}
+	}
+
+	// 7b. optional control signing status
+	if profile != nil {
+		report.SigningKeyPinned = strings.TrimSpace(profile.OwnerPubKey) != ""
+		report.OwnerKeyID = strings.TrimSpace(profile.OwnerKeyID)
+		report.RequireSignedControl = profile.RequireSignedControl
+		if report.SigningKeyPinned {
+			sigDetail := fmt.Sprintf("pinned %s (%s)", signing.FormatKeyID(report.OwnerKeyID), profile.SigningPolicy())
+			sigOK := true
+			sigFix := ""
+			if client != nil && len(enrolledNodes) > 0 {
+				if pw, err := secrets.Load(h + "/" + enrolledNodes[0].NodeID); err == nil && pw != "" {
+					if tok, err := client.AuthNodeFor(enrolledNodes[0].NodeID, enrolledNodes[0].Identity, pw); err == nil && tok != "" {
+						if skInfo, err := client.GetSigningKey(tok); err == nil && skInfo.Enabled && skInfo.KeyID != "" && !strings.EqualFold(skInfo.KeyID, report.OwnerKeyID) {
+							sigOK = false
+							sigDetail = fmt.Sprintf("hub rotated signing key (%s != pinned %s)", signing.FormatKeyID(skInfo.KeyID), signing.FormatKeyID(report.OwnerKeyID))
+							sigFix = "cote trust"
+						}
+					}
+				}
+			}
+			report.Checks = append(report.Checks, DoctorCheck{
+				ID:       "control_signing",
+				Label:    "Control message signing",
+				OK:       sigOK,
+				Required: false,
+				Detail:   sigDetail,
+				Fix:      sigFix,
 			})
 		}
 	}

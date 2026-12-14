@@ -27,6 +27,20 @@ routerAdd("POST", "/api/cote/message", (e) => {
   }
   msgBody = msgBody.slice(0, 4000);
 
+  const sigVersion = String(body.sig_version || "").trim().slice(0, 16);
+  const sigKeyID = String(body.sig_key_id || "").trim().slice(0, 32);
+  const sigNonce = String(body.sig_nonce || "").trim().slice(0, 64);
+  const sigAt = parseInt(String(body.sig_at || "0"), 10) || 0;
+  const sigExpires = parseInt(String(body.sig_expires || "0"), 10) || 0;
+  const signature = String(body.signature || "").trim().slice(0, 128);
+  const isSigned =
+    sigVersion === "v1" &&
+    sigKeyID !== "" &&
+    sigNonce !== "" &&
+    signature !== "" &&
+    sigAt > 0 &&
+    sigExpires > 0;
+
   let status = 500;
   let resp = { error: "message_create_failed" };
 
@@ -68,6 +82,14 @@ routerAdd("POST", "/api/cote/message", (e) => {
     rec.set("status", "queued");
     rec.set("origin", "web");
     rec.set("expires", expires);
+    if (isSigned) {
+      rec.set("sig_version", sigVersion);
+      rec.set("sig_key_id", sigKeyID);
+      rec.set("sig_nonce", sigNonce);
+      rec.set("sig_at", sigAt);
+      rec.set("sig_expires", sigExpires);
+      rec.set("signature", signature);
+    }
 
     if (kind === "answer") {
       if (requestID) {
@@ -110,7 +132,13 @@ routerAdd("POST", "/api/cote/message", (e) => {
   });
 
   if (status === 200) {
-    util.writeAudit($app, "message.send", util.actorLabel(e), sessionID, "kind=" + kind + " seq=" + resp.seq);
+    util.writeAudit(
+      $app,
+      "message.send",
+      util.actorLabel(e),
+      sessionID,
+      "kind=" + kind + " seq=" + resp.seq + " signed=" + (isSigned ? "true" : "false")
+    );
   }
 
   return e.json(status, resp);
@@ -170,6 +198,20 @@ routerAdd("POST", "/api/cote/message/update", (e) => {
   let nextBody = String(body.body || "").trim().slice(0, 4000);
   const rawChoice = hasChoice ? String(body.choice || "").trim().slice(0, 500) : "";
 
+  const sigVersion = String(body.sig_version || "").trim().slice(0, 16);
+  const sigKeyID = String(body.sig_key_id || "").trim().slice(0, 32);
+  const sigNonce = String(body.sig_nonce || "").trim().slice(0, 64);
+  const sigAt = parseInt(String(body.sig_at || "0"), 10) || 0;
+  const sigExpires = parseInt(String(body.sig_expires || "0"), 10) || 0;
+  const signature = String(body.signature || "").trim().slice(0, 128);
+  const isSigned =
+    sigVersion === "v1" &&
+    sigKeyID !== "" &&
+    sigNonce !== "" &&
+    signature !== "" &&
+    sigAt > 0 &&
+    sigExpires > 0;
+
   let status = 500;
   let resp = { error: "update_failed" };
 
@@ -204,6 +246,21 @@ routerAdd("POST", "/api/cote/message/update", (e) => {
 
     rec.set("body", nextBody);
     rec.set("choice", nextChoice);
+    if (isSigned) {
+      rec.set("sig_version", sigVersion);
+      rec.set("sig_key_id", sigKeyID);
+      rec.set("sig_nonce", sigNonce);
+      rec.set("sig_at", sigAt);
+      rec.set("sig_expires", sigExpires);
+      rec.set("signature", signature);
+    } else {
+      rec.set("sig_version", "");
+      rec.set("sig_key_id", "");
+      rec.set("sig_nonce", "");
+      rec.set("sig_at", 0);
+      rec.set("sig_expires", 0);
+      rec.set("signature", "");
+    }
     txApp.save(rec);
 
     status = 200;
@@ -476,6 +533,12 @@ routerAdd("POST", "/api/cote/lease", (e) => {
         choice: m.getString("choice"),
         seq: m.getInt("seq"),
         created: m.getString("created"),
+        sig_version: m.getString("sig_version"),
+        sig_key_id: m.getString("sig_key_id"),
+        sig_nonce: m.getString("sig_nonce"),
+        sig_at: m.getInt("sig_at"),
+        sig_expires: m.getInt("sig_expires"),
+        signature: m.getString("signature"),
       });
     }
 

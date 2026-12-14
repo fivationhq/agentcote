@@ -1989,3 +1989,32 @@ a:hover {
   font-weight: 600;
   color: var(--text-muted);
 }
+
+/* Board signing & session countdown pills */
+.board-status-pill {
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Compact project header + scrollable mobile tab bar */
+.project-header-card {
+  margin-bottom: 10px;
+}
+
+.project-tabs {
+  margin-bottom: 14px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.project-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.project-tabs .tab {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}

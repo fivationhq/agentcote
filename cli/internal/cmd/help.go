@@ -14,7 +14,13 @@ import (
 )
 
 func newCoteClient(baseURL string, timeout time.Duration, mode string) *coteclient.Client {
-	return coteclient.New(baseURL, timeout).WithTelemetry(mode, CLIVersion)
+	c := coteclient.New(baseURL, timeout).WithTelemetry(mode, CLIVersion)
+	if cfg, err := config.Load(); err == nil {
+		if p, err := cfg.Active(""); err == nil && p != nil {
+			c.WithSigningPolicy(p.SigningPolicy())
+		}
+	}
+	return c
 }
 
 func effectiveModeForDir(cwd, profileModeCap string) (effective, ruleMode string) {

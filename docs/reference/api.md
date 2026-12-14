@@ -408,8 +408,29 @@ Rotates the owner's `tokenKey` (invalidating all other logged-in browsers/device
 
 Marks all `stale` sessions (optionally scoped to `workspace_id`) as `ended` and closes any open requests. Returns `200 {"ok": true, "cleared": N}`.
 
+### `GET /api/cote/signing-key` (owner or active node)
+
+Returns `{ enabled, key_id, public_key, rotated_at }` (`Cache-Control: no-store`). Owner requests also include `has_backup` and `encrypted_backup` (zero-knowledge PBKDF2-SHA256 + AES-256-GCM ciphertext); node requests **never** receive `encrypted_backup`. Nodes can also send `X-Cote-Signed: required|pinned|off` alongside `X-Cote-Mode` and `X-Cote-Version` telemetry headers.
+
+### `POST /api/cote/account/signing-key` (owner)
+
+```json
+{ "public_key": "<base64url-32B>", "encrypted_backup": "<optional-json>" }
+```
+
+Validates the 32-byte raw Ed25519 public key, computes the canonical 16-char uppercase hex `key_id`, upserts `signing_keys`, logs a redacted `signing_key.set`/`signing_key.rotate` audit entry, and returns `200 { ok, enabled, key_id, public_key, has_backup, rotated_at }`.
+
+### `POST /api/cote/account/signing-key/disable` (owner)
+
+```json
+{ "current_password": "…" }
+```
+
+Password-confirmed removal of `signing_keys`. Returns `403 invalid_current_password` on mismatch, or `200 { ok: true, enabled: false }`.
+
 ## Additional Collections
 
+- **`signing_keys`** (all direct collection rules `null`; accessed exclusively via `/api/cote/signing-key` and `/api/cote/account/signing-key*`): stores each owner's Ed25519 `public_key`, `key_id`, optional zero-knowledge `encrypted_backup`, and `rotated_at`. Signed `messages` carry `sig_version`, `sig_key_id`, `sig_nonce`, `sig_at`, `sig_expires`, and `signature` across `/api/cote/message`, `/api/cote/message/update`, and `/api/cote/lease`.
 - **`alert_webhooks`** (owner-only CRUD; anonymous and nodes denied): stores outbound webhook targets (`name`, `url` — `https://` required, `kind`: `slack` | `discord` | `ntfy` | `generic`, `events`: `needs_you` / `error` / `stale`, `enabled`, `last_status`, `last_sent_at`). Dispatched asynchronously with a 3 s timeout on matching state transitions.
 - **`audit_logs`** (owner list/view only; all write/delete rules `null` — server-written only): redacted audit trail covering QR login create/redeem/revoke, node enroll/revoke/rename/prune, owner messages, session end/clear-stale, revoke-other-sessions, workspace delete, and project archive/delete. Automatically pruned daily (`0 3 * * *`) alongside old `events` and terminal `messages` based on `COTE_RETENTION_DAYS` (default `90`, `0` disables).
 

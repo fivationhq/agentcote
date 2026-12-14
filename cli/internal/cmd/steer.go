@@ -13,6 +13,7 @@ import (
 	"agentcote/cli/internal/coteclient"
 	"agentcote/cli/internal/debuglog"
 	"agentcote/cli/internal/secrets"
+	"agentcote/cli/internal/signing"
 )
 
 func ownerSecretKey(profileName string) string {
@@ -173,7 +174,21 @@ func RunSteer(args []string, stdout, stderr io.Writer) int {
 	}
 
 	client := newCoteClient(profile.HubURL, 5*time.Second, profile.ModeCap)
-	msgID, err := client.SendMessage(strings.TrimSpace(ownerTok), sessionID, apiKind, text)
+	env := signing.Envelope{
+		SessionID: sessionID,
+		Kind:      apiKind,
+		Body:      text,
+	}
+	signed := false
+	if seedB64, err := secrets.Load(signingSeedKeyPrefix + profileName); err == nil && strings.TrimSpace(seedB64) != "" {
+		if priv, err := signing.DecodeSeed(seedB64); err == nil {
+			if signedEnv, err := signing.SignControl(priv, sessionID, apiKind, text, "", time.Now().UTC(), signing.DefaultTTL); err == nil {
+				env = signedEnv
+				signed = true
+			}
+		}
+	}
+	msgID, err := client.SendSignedMessage(strings.TrimSpace(ownerTok), env)
 	if err != nil {
 		debuglog.Logf("steer", "send failed session=%s kind=%s err=%v", sessionID, apiKind, err)
 		if errors.Is(err, coteclient.ErrUnauthorized) {
@@ -194,13 +209,18 @@ func RunSteer(args []string, stdout, stderr io.Writer) int {
 			"session_id": sessionID,
 			"kind":       apiKind,
 			"message_id": msgID,
+			"signed":     signed,
 		})
 		return 0
 	}
+	sigNote := ""
+	if signed {
+		sigNote = " [signed]"
+	}
 	if msgID != "" {
-		fmt.Fprintf(stdout, "✓ Queued %s for session %s (message %s).\n", apiKind, sessionID, msgID)
+		fmt.Fprintf(stdout, "✓ Queued %s for session %s (message %s)%s.\n", apiKind, sessionID, msgID, sigNote)
 	} else {
-		fmt.Fprintf(stdout, "✓ Queued %s for session %s.\n", apiKind, sessionID)
+		fmt.Fprintf(stdout, "✓ Queued %s for session %s%s.\n", apiKind, sessionID, sigNote)
 	}
 	return 0
 }

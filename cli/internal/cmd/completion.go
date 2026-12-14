@@ -63,6 +63,7 @@ _cote() {
     'scan:Discover local git repos and optionally register them'
     'status:Emit a short status update for the current session'
     'mode:Inspect or set local mode (monitor or control)'
+    'trust:Pin owner Ed25519 control signing key and enforcement'
     'inbox:Lease and acknowledge queued owner messages (control mode)'
     'listen:Subscribe to SSE wake-up events for queued messages (control mode)'
     'emit:Emit a session event (monitor-only, always exits 0)'

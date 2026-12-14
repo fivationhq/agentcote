@@ -25,7 +25,19 @@ import {
   filterFaqItems,
   redactDebugText,
   formatDebugReport,
+  formatSessionRemaining,
 } from './board.js';
+import {
+  isEd25519Supported,
+  formatKeyId,
+  generateSigningKeyPair,
+  signControlMessage,
+  encryptSigningBackup,
+  decryptSigningBackup,
+  saveLocalSigningKey,
+  loadLocalSigningKey,
+  clearLocalSigningKey,
+} from './crypto.js';
 
 const pb = new PocketBase(window.location.origin);
 const FOCUS_KEY = 'cote.focus';
@@ -34,6 +46,75 @@ const THEME_KEY = 'cote.theme';
 const DEBUG_KEY = 'cote.debug';
 const NOTIFY_KEY = 'cote.notify';
 const QUICK_PROMPTS_KEY = 'cote.quick_prompts';
+const FRESH_LOGIN_KEY = 'cote.fresh_login';
+
+let hubSigningInfo = { enabled: false, key_id: '', public_key: '', has_backup: false, encrypted_backup: '' };
+let localSigningKey = null;
+
+function canSignControlNow() {
+  return Boolean(
+    hubSigningInfo &&
+      hubSigningInfo.enabled &&
+      localSigningKey &&
+      localSigningKey.seedB64 &&
+      String(localSigningKey.keyId || '').toUpperCase() === String(hubSigningInfo.key_id || '').toUpperCase()
+  );
+}
+
+async function refreshSigningState() {
+  if (!pb.authStore.isValid) {
+    hubSigningInfo = { enabled: false, key_id: '', public_key: '', has_backup: false, encrypted_backup: '' };
+    return;
+  }
+  try {
+    const [res, localKey] = await Promise.all([
+      fetch('/api/cote/signing-key', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${pb.authStore.token}` },
+      }),
+      loadLocalSigningKey().catch(() => null),
+    ]);
+    localSigningKey = localKey || null;
+    if (res && res.ok) {
+      const data = await res.json().catch(() => null);
+      if (data && typeof data === 'object') {
+        hubSigningInfo = {
+          enabled: Boolean(data.enabled),
+          key_id: String(data.key_id || ''),
+          public_key: String(data.public_key || ''),
+          has_backup: Boolean(data.has_backup),
+          encrypted_backup: String(data.encrypted_backup || ''),
+          rotated_at: String(data.rotated_at || ''),
+        };
+      }
+    }
+  } catch (_) {
+    // non-fatal
+  }
+}
+
+async function maybeSignControlPayload({ session_id, kind, body = '', choice = '' }) {
+  if (!canSignControlNow()) return {};
+  try {
+    return await signControlMessage(localSigningKey, {
+      session_id: String(session_id || ''),
+      kind: String(kind || 'instruct'),
+      body: String(body || ''),
+      choice: String(choice || ''),
+    });
+  } catch (err) {
+    logDebug('crypto.sign', `Signing failed: ${err && err.message ? err.message : String(err)}`, 'error');
+    return {};
+  }
+}
+
+function markFreshLogin() {
+  try {
+    sessionStorage.setItem(FRESH_LOGIN_KEY, '1');
+  } catch (_) {
+    // ignore storage errors
+  }
+}
 
 let deferredInstallPrompt = null;
 const pwaListeners = new Set();
@@ -982,6 +1063,7 @@ function renderLogin(initialQrToken = '') {
       }
       logDebug('qr.redeem', 'Success: signed in via QR/code', 'info');
       pb.authStore.save(data.token, data.record);
+      markFreshLogin();
       window.location.hash = '#/';
     } catch (err) {
       logDebug('qr.redeem', `Network error: ${errorMessage(err)}`, 'error');
@@ -1093,6 +1175,7 @@ function renderLogin(initialQrToken = '') {
 
           try {
             await pb.collection('users').authWithPassword(email, password);
+            markFreshLogin();
             window.location.hash = '#/';
           } catch (err) {
             const mfaId = err && err.response && err.response.mfaId;
@@ -1226,6 +1309,7 @@ function renderLogin(initialQrToken = '') {
               return;
             }
             pb.authStore.save(data.token, data.record);
+            markFreshLogin();
             window.location.hash = '#/';
           } catch (err) {
             showAlert(msgBox, 'error', errorMessage(err, 'Verification failed'));
@@ -1302,6 +1386,7 @@ function renderLogin(initialQrToken = '') {
             await pb.collection('users').authWithOTP(pendingOtpId, codeInput.value.trim(), {
               mfaId: pendingMfaId,
             });
+            markFreshLogin();
             window.location.hash = '#/';
           } catch (err) {
             showAlert(msgBox, 'error', errorMessage(err, 'Invalid or expired code'));
@@ -1359,6 +1444,66 @@ function renderBoard() {
   const sseDot = el('span', { className: 'sse-dot' });
   const sseText = el('span', { text: 'Connecting…' });
   const sseStatusEl = el('span', { className: 'sse-status', 'aria-live': 'polite' }, [sseDot, sseText]);
+  const signingPillEl = el('a', {
+    className: 'badge board-status-pill',
+    href: '#/account',
+    text: 'Unsigned',
+  });
+  const sessionPillEl = el('a', {
+    className: 'badge board-status-pill',
+    href: '#/account',
+    text: '',
+    hidden: true,
+  });
+  const signingBannerBox = el('div');
+
+  function updateBoardStatusPills() {
+    if (hubSigningInfo && hubSigningInfo.enabled) {
+      if (canSignControlNow()) {
+        const shortId = String(hubSigningInfo.key_id || '').slice(0, 4);
+        signingPillEl.className = 'badge badge--active board-status-pill';
+        signingPillEl.textContent = shortId ? `Signed (${shortId}…)` : 'Signed';
+        signingPillEl.setAttribute(
+          'title',
+          `Ed25519 control signing active (${formatKeyId(hubSigningInfo.key_id)})`
+        );
+        signingBannerBox.replaceChildren();
+      } else {
+        signingPillEl.className = 'badge badge--warn board-status-pill';
+        signingPillEl.textContent = 'Signing locked';
+        signingPillEl.setAttribute('title', 'Unlock your signing key in Account to sign control messages');
+        signingBannerBox.replaceChildren(
+          el('div', { className: 'setup-banner' }, [
+            el('span', {
+              className: 'setup-banner__text',
+              text: 'Control signing is enabled on this hub, but locked on this device. Unlock it with your backup passphrase so your steering messages are signed.',
+            }),
+            el('div', { className: 'actions' }, [
+              el('a', { className: 'btn btn--primary btn--sm', href: '#/account', text: 'Unlock signing' }),
+            ]),
+          ])
+        );
+      }
+    } else {
+      signingPillEl.className = 'badge board-status-pill';
+      signingPillEl.textContent = 'Unsigned';
+      signingPillEl.setAttribute('title', 'Enable Ed25519 control signing in Account');
+      signingBannerBox.replaceChildren();
+    }
+
+    const rem = formatSessionRemaining(pb.authStore.token);
+    if (rem.valid) {
+      sessionPillEl.hidden = false;
+      sessionPillEl.className = `badge board-status-pill${rem.expiringSoon ? ' badge--warn' : ''}`;
+      sessionPillEl.textContent = `Session: ${rem.label}`;
+      sessionPillEl.setAttribute(
+        'title',
+        rem.expMs ? `Next sign-in required ${new Date(rem.expMs).toLocaleString()}` : ''
+      );
+    } else {
+      sessionPillEl.hidden = true;
+    }
+  }
 
   let workspaces = [];
   let enrichedSessions = [];
@@ -1494,12 +1639,19 @@ function renderBoard() {
 
     const cardActions = {
       quickPrompts: getQuickPrompts(),
+      hubSigningEnabled: Boolean(hubSigningInfo && hubSigningInfo.enabled),
+      canSignControl: canSignControlNow(),
       onTogglePin: handleTogglePin,
       onAnswer: async (payload, btn, inputEl) => {
         try {
-          await pb.send('/api/cote/message', { method: 'POST', body: payload });
+          const sigFields = await maybeSignControlPayload(payload);
+          await pb.send('/api/cote/message', { method: 'POST', body: { ...payload, ...sigFields } });
           if (inputEl) inputEl.value = '';
-          showAlert(msgBox, 'success', 'Reply queued for the agent.');
+          showAlert(
+            msgBox,
+            'success',
+            sigFields.sig_version ? 'Signed reply queued for the agent.' : 'Reply queued for the agent.'
+          );
           await loadBoardData();
         } catch (err) {
           logDebug('board.answer', errorMessage(err), 'error');
@@ -1509,14 +1661,26 @@ function renderBoard() {
       },
       onSend: async (payload, btn, inputEl) => {
         try {
-          await pb.send('/api/cote/message', { method: 'POST', body: payload });
+          const effectiveBody =
+            payload.kind === 'stop' && !String(payload.body || '').trim()
+              ? 'Wrap up the current task and report final status.'
+              : String(payload.body || '').trim();
+          const sigFields = await maybeSignControlPayload({ ...payload, body: effectiveBody });
+          await pb.send('/api/cote/message', {
+            method: 'POST',
+            body: { ...payload, body: effectiveBody, ...sigFields },
+          });
           if (inputEl) inputEl.value = '';
           showAlert(
             msgBox,
             'success',
             payload.kind === 'stop'
-              ? 'Wrap-up request queued for the agent.'
-              : 'Instruction queued for the agent.'
+              ? sigFields.sig_version
+                ? 'Signed wrap-up request queued for the agent.'
+                : 'Wrap-up request queued for the agent.'
+              : sigFields.sig_version
+                ? 'Signed instruction queued for the agent.'
+                : 'Instruction queued for the agent.'
           );
           await loadBoardData();
         } catch (err) {
@@ -1527,11 +1691,28 @@ function renderBoard() {
       },
       onEditMessage: async (messageId, newBody, btn) => {
         try {
+          let sigFields = {};
+          for (const s of enrichedSessions) {
+            const match = (s.messages || []).find((m) => m && m.id === messageId);
+            if (match) {
+              sigFields = await maybeSignControlPayload({
+                session_id: s.id,
+                kind: match.kind || 'instruct',
+                body: newBody,
+                choice: match.choice || '',
+              });
+              break;
+            }
+          }
           await pb.send('/api/cote/message/update', {
             method: 'POST',
-            body: { message_id: messageId, body: newBody },
+            body: { message_id: messageId, body: newBody, ...sigFields },
           });
-          showAlert(msgBox, 'success', 'Queued message updated.');
+          showAlert(
+            msgBox,
+            'success',
+            sigFields.sig_version ? 'Queued message updated & re-signed.' : 'Queued message updated.'
+          );
           await loadBoardData();
         } catch (err) {
           logDebug('board.editMsg', errorMessage(err), 'error');
@@ -1859,8 +2040,10 @@ function renderBoard() {
           .getList(1, 200, { sort: '-seq' })
           .catch(() => ({ items: [] })),
         pb.send('/api/cote/status', { method: 'GET' }).catch(() => null),
+        refreshSigningState(),
       ]);
       if (disposed) return;
+      updateBoardStatusPills();
 
       workspaces = wsList;
       allProjects = projList;
@@ -1985,12 +2168,26 @@ function renderBoard() {
 
   const header = el('div', { className: 'page-header' }, [
     el('h1', { className: 'page-title', text: 'Sessions' }),
-    el('div', { className: 'actions' }, [sseStatusEl, notifyBtn, refreshBtn]),
+    el('div', { className: 'actions' }, [sseStatusEl, signingPillEl, sessionPillEl, notifyBtn, refreshBtn]),
   ]);
+
+  try {
+    if (sessionStorage.getItem(FRESH_LOGIN_KEY) === '1') {
+      sessionStorage.removeItem(FRESH_LOGIN_KEY);
+      const rem = formatSessionRemaining(pb.authStore.token);
+      if (rem.valid) {
+        const expText = rem.expMs ? ` (until ${new Date(rem.expMs).toLocaleString()})` : '';
+        showAlert(msgBox, 'success', `Signed in — session valid for ${rem.label}${expText}.`);
+      }
+    }
+  } catch (_) {
+    // ignore storage errors
+  }
 
   appEl.replaceChildren(
     header,
     bannerBox,
+    signingBannerBox,
     installBannerBox,
     msgBox,
     tabsEl,
@@ -1999,6 +2196,7 @@ function renderBoard() {
     idleProjectsEl,
     archivedProjectsEl
   );
+  updateBoardStatusPills();
   drawHarnessFilters();
   drawInstallBanner();
   pwaListeners.add(drawInstallBanner);
@@ -2973,16 +3171,67 @@ function renderHelp() {
   drawFaq();
 }
 
-function renderProject(projectId) {
+function renderProject(projectId, initialTab = '') {
   const msgBox = el('div');
   const overviewHost = el('div');
+  const projectTabsEl = el('div', {
+    className: 'tabs project-tabs',
+    role: 'tablist',
+    'aria-label': 'Project sections',
+  });
+  const overviewDetailHost = el('div');
   const host = el('div');
   const sessionsHost = el('div');
   const timelineHost = el('div');
 
   const safeFilterId = String(projectId).replace(/["\\]/g, '');
+  const validTabs = ['overview', 'sessions', 'history', 'settings'];
+  let activeTab = validTabs.includes(String(initialTab || '').toLowerCase())
+    ? String(initialTab).toLowerCase()
+    : 'overview';
   let timelineFilter = 'updates';
   let lastTimelineItems = [];
+  let sessionCount = 0;
+
+  function drawProjectTabs() {
+    const defs = [
+      { id: 'overview', label: 'Overview' },
+      { id: 'sessions', label: `Sessions (${sessionCount})` },
+      { id: 'history', label: `History (${lastTimelineItems.length})` },
+      { id: 'settings', label: 'Settings' },
+    ];
+    const btns = defs.map((d) =>
+      el('button', {
+        type: 'button',
+        role: 'tab',
+        className: `tab ${activeTab === d.id ? 'tab--active' : ''}`,
+        'aria-selected': activeTab === d.id ? 'true' : 'false',
+        text: d.label,
+        onClick: () => {
+          activeTab = d.id;
+          try {
+            const nextHash =
+              d.id === 'overview'
+                ? `#/p/${encodeURIComponent(String(projectId))}`
+                : `#/p/${encodeURIComponent(String(projectId))}?tab=${d.id}`;
+            window.history.replaceState(null, '', nextHash);
+          } catch (_) {
+            // ignore
+          }
+          applyActiveProjectTab();
+        },
+      })
+    );
+    projectTabsEl.replaceChildren(...btns);
+  }
+
+  function applyActiveProjectTab() {
+    drawProjectTabs();
+    overviewDetailHost.hidden = activeTab !== 'overview';
+    sessionsHost.hidden = activeTab !== 'sessions';
+    timelineHost.hidden = activeTab !== 'history';
+    settingsPanel.hidden = activeTab !== 'settings';
+  }
 
   function renderOverview(proj, ws) {
     const wsName = (ws && ws.name) || '';
@@ -3029,7 +3278,7 @@ function renderProject(projectId) {
       },
     });
 
-    const overviewChildren = [
+    const headerChildren = [
       el('div', { className: 'project-overview__top' }, [
         el('div', { className: 'project-overview__title-row' }, [
           el('h1', { className: 'page-title', text: proj.title || 'Untitled project' }),
@@ -3041,8 +3290,19 @@ function renderProject(projectId) {
         ]),
       ]),
       proj.key ? el('div', { className: 'project-overview__key', text: proj.key }) : null,
-      proj.goal ? el('p', { className: 'project-overview__goal', text: proj.goal }) : null,
-      proj.status ? el('p', { className: 'project-overview__status', text: proj.status }) : null,
+    ];
+    overviewHost.replaceChildren(
+      el('section', { className: 'panel panel--wide project-header-card' }, headerChildren)
+    );
+
+    const detailChildren = [
+      el('h2', { className: 'page-title', text: 'Overview' }),
+      proj.goal
+        ? el('p', { className: 'project-overview__goal', text: proj.goal })
+        : el('p', { className: 'field__hint', text: 'No goal recorded yet.' }),
+      proj.status
+        ? el('p', { className: 'project-overview__status', text: proj.status })
+        : null,
       projTags.length > 0
         ? el(
             'div',
@@ -3065,21 +3325,55 @@ function renderProject(projectId) {
             )
           )
         : null,
+      el('div', { className: 'actions', style: { marginTop: '14px' } }, [
+        el('button', {
+          type: 'button',
+          className: 'btn btn--sm',
+          text: 'View sessions & steer',
+          onClick: () => {
+            activeTab = 'sessions';
+            applyActiveProjectTab();
+          },
+        }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--sm',
+          text: 'View history',
+          onClick: () => {
+            activeTab = 'history';
+            applyActiveProjectTab();
+          },
+        }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--sm',
+          text: 'Edit settings',
+          onClick: () => {
+            activeTab = 'settings';
+            applyActiveProjectTab();
+          },
+        }),
+      ]),
     ];
-
-    overviewHost.replaceChildren(
-      el('section', { className: 'panel panel--wide' }, overviewChildren)
+    overviewDetailHost.replaceChildren(
+      el('section', { className: 'panel panel--wide' }, detailChildren)
     );
   }
 
   function renderTimelineSection() {
     const allItems = lastTimelineItems;
     const updatesItems = filterTimeline(allItems, 'updates');
+    const controlItems = filterTimeline(allItems, 'control');
     const effectiveFilter =
       timelineFilter === 'updates' && updatesItems.length === 0 && allItems.length > 0
         ? 'all'
         : timelineFilter;
-    const visible = effectiveFilter === 'updates' ? updatesItems : allItems;
+    const visible =
+      effectiveFilter === 'updates'
+        ? updatesItems
+        : effectiveFilter === 'control'
+          ? controlItems
+          : allItems;
 
     const toolbar = el('div', { className: 'timeline__toolbar' }, [
       el('h2', { className: 'page-title', text: 'Update & Event History' }),
@@ -3088,9 +3382,18 @@ function renderProject(projectId) {
             el('button', {
               type: 'button',
               className: `btn btn--sm ${effectiveFilter === 'updates' ? 'btn--primary' : ''}`,
-              text: `Updates & messages (${updatesItems.length})`,
+              text: `Updates & control (${updatesItems.length})`,
               onClick: () => {
                 timelineFilter = 'updates';
+                renderTimelineSection();
+              },
+            }),
+            el('button', {
+              type: 'button',
+              className: `btn btn--sm ${effectiveFilter === 'control' ? 'btn--primary' : ''}`,
+              text: `Control only (${controlItems.length})`,
+              onClick: () => {
+                timelineFilter = 'control';
                 renderTimelineSection();
               },
             }),
@@ -3146,6 +3449,15 @@ function renderProject(projectId) {
           })
         );
       }
+      if (item.source === 'message') {
+        badges.push(
+          el('span', {
+            className: `badge ${item.signed ? 'badge--active' : hubSigningInfo && hubSigningInfo.enabled ? 'badge--warn' : ''}`,
+            text: item.signed ? 'Signed' : 'Unsigned',
+            title: item.signed && item.sigKeyId ? `Ed25519 key ${formatKeyId(item.sigKeyId)}` : undefined,
+          })
+        );
+      }
       if (item.nodeLabel) {
         badges.push(el('span', { className: 'timeline__meta', text: item.nodeLabel }));
       }
@@ -3168,6 +3480,7 @@ function renderProject(projectId) {
         if (item.origin) addDetail('Origin', item.origin);
         if (item.seq !== null) addDetail('Sequence', `#${item.seq}`);
         if (item.deliveryStatus) addDetail('Delivery', item.deliveryStatus);
+        addDetail('Signature', item.signed ? `Signed (Ed25519 ${formatKeyId(item.sigKeyId || '')})` : 'Unsigned');
         if (item.choice) addDetail('Choice', item.choice);
         if (item.expires) addDetail('Expires', item.expires);
       } else if (item.truncated) {
@@ -3368,12 +3681,21 @@ function renderProject(projectId) {
                   if (!text) return;
                   sendBtn.disabled = true;
                   try {
+                    const sigFields = await maybeSignControlPayload({
+                      session_id: s.id,
+                      kind: 'instruct',
+                      body: text,
+                    });
                     await pb.send('/api/cote/message', {
                       method: 'POST',
-                      body: { session_id: s.id, kind: 'instruct', body: text },
+                      body: { session_id: s.id, kind: 'instruct', body: text, ...sigFields },
                     });
                     instrInput.value = '';
-                    showAlert(sessMsgBox, 'success', 'Instruction queued.');
+                    showAlert(
+                      sessMsgBox,
+                      'success',
+                      sigFields.sig_version ? 'Signed instruction queued.' : 'Instruction queued.'
+                    );
                     await loadSessionsAndTimeline();
                   } catch (err) {
                     showAlert(sessMsgBox, 'error', `Send failed: ${errorMessage(err)}`);
@@ -3387,13 +3709,25 @@ function renderProject(projectId) {
             rowChildren.push(instrForm);
 
             const queueList = renderPendingQueue(document, pendingBySession.get(s.id) || [], {
+              hubSigningEnabled: Boolean(hubSigningInfo && hubSigningInfo.enabled),
               onEditMessage: async (messageId, newBody, btn) => {
                 try {
+                  const match = (pendingBySession.get(s.id) || []).find((m) => m && m.id === messageId);
+                  const sigFields = await maybeSignControlPayload({
+                    session_id: s.id,
+                    kind: (match && match.kind) || 'instruct',
+                    body: newBody,
+                    choice: (match && match.choice) || '',
+                  });
                   await pb.send('/api/cote/message/update', {
                     method: 'POST',
-                    body: { message_id: messageId, body: newBody },
+                    body: { message_id: messageId, body: newBody, ...sigFields },
                   });
-                  showAlert(sessMsgBox, 'success', 'Queued message updated.');
+                  showAlert(
+                    sessMsgBox,
+                    'success',
+                    sigFields.sig_version ? 'Queued message updated & re-signed.' : 'Queued message updated.'
+                  );
                   await loadSessionsAndTimeline();
                 } catch (err) {
                   showAlert(sessMsgBox, 'error', `Edit failed: ${errorMessage(err)}`);
@@ -3436,12 +3770,14 @@ function renderProject(projectId) {
       for (const s of sessList || []) {
         if (s && s.id) sessionsById[s.id] = s;
       }
+      sessionCount = sessList.length;
       lastTimelineItems = mergeTimeline(
         (evPage && evPage.items) || [],
         (msgPage && msgPage.items) || [],
         sessionsById
       );
       renderTimelineSection();
+      drawProjectTabs();
     } catch (err) {
       showAlert(msgBox, 'error', `Failed to load project history: ${errorMessage(err)}`);
     }
@@ -3736,9 +4072,19 @@ function renderProject(projectId) {
     msgBox,
     host,
   ]);
-  appEl.replaceChildren(overviewHost, sessionsHost, timelineHost, settingsPanel);
-  loadProject();
-  loadSessionsAndTimeline();
+  appEl.replaceChildren(
+    overviewHost,
+    projectTabsEl,
+    overviewDetailHost,
+    sessionsHost,
+    timelineHost,
+    settingsPanel
+  );
+  applyActiveProjectTab();
+  refreshSigningState().then(() => {
+    loadProject();
+    loadSessionsAndTimeline();
+  });
 }
 
 function renderNodes() {
@@ -4096,6 +4442,7 @@ function renderAccount() {
   const pageMsg = el('div');
   const summaryHost = el('div');
   const qrLoginHost = el('div');
+  const signingHost = el('div');
   const prefsHost = el('div');
   const webhooksHost = el('div');
   const passwordHost = el('div');
@@ -4844,6 +5191,44 @@ function renderAccount() {
       mfaDesc = 'Local loopback password-only mode';
     }
 
+    const rem = formatSessionRemaining(pb.authStore.token);
+    const sessionRowChildren = [
+      el('div', { className: 'list-item__info' }, [
+        el('div', { className: 'list-item__title', text: 'Current browser session' }),
+        el('div', {
+          className: 'list-item__meta',
+          text: rem.valid
+            ? `Next sign-in required in ${rem.label}${rem.expMs ? ` (${new Date(rem.expMs).toLocaleString()})` : ''}`
+            : 'Session expiration unavailable',
+        }),
+      ]),
+    ];
+    const extendBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--sm',
+      text: 'Extend session',
+      onClick: async () => {
+        extendBtn.disabled = true;
+        try {
+          await pb.collection('users').authRefresh();
+          showAlert(pageMsg, 'success', 'Session extended.');
+          drawSummary();
+        } catch (err) {
+          showAlert(pageMsg, 'error', `Could not extend session: ${errorMessage(err)}`);
+          extendBtn.disabled = false;
+        }
+      },
+    });
+    sessionRowChildren.push(
+      el('div', { className: 'actions' }, [
+        el('span', {
+          className: `badge ${rem.valid && !rem.expiringSoon ? 'badge--active' : 'badge--warn'}`,
+          text: rem.label,
+        }),
+        extendBtn,
+      ])
+    );
+
     const card = el('section', { className: 'panel panel--wide' }, [
       el('h1', { className: 'page-title', text: 'Account & Security' }),
       el('div', { className: 'list', style: { marginTop: '12px' } }, [
@@ -4857,9 +5242,315 @@ function renderAccount() {
             text: mfaDesc,
           }),
         ]),
+        el('div', { className: 'list-item' }, sessionRowChildren),
       ]),
     ]);
     summaryHost.replaceChildren(card);
+  }
+
+  async function drawSigningCard() {
+    const msgBox = el('div');
+    const bodyHost = el('div');
+
+    const supported = await isEd25519Supported();
+    if (disposed) return;
+
+    const enabled = Boolean(hubSigningInfo && hubSigningInfo.enabled);
+    const unlocked = canSignControlNow();
+    const formattedId = formatKeyId(hubSigningInfo && hubSigningInfo.key_id ? hubSigningInfo.key_id : '');
+
+    let statusBadge;
+    if (enabled && unlocked) {
+      statusBadge = el('span', { className: 'badge badge--active', text: `Signed & active (${formattedId})` });
+    } else if (enabled) {
+      statusBadge = el('span', { className: 'badge badge--warn', text: `Locked on this device (${formattedId})` });
+    } else {
+      statusBadge = el('span', { className: 'badge', text: 'Unsigned (not enabled)' });
+    }
+
+    if (!supported) {
+      bodyHost.replaceChildren(
+        el('p', {
+          className: 'field__hint',
+          text: 'Your current browser does not support WebCrypto Ed25519. Upgrade to Safari 17+, Chrome 137+, or Firefox 129+ to sign control messages.',
+        })
+      );
+    } else if (!enabled) {
+      const passInput = el('input', {
+        className: 'input',
+        type: 'password',
+        minlength: '8',
+        required: true,
+        autocomplete: 'new-password',
+        placeholder: 'Backup passphrase (min 8 chars, to unlock on phone)',
+      });
+      const confirmInput = el('input', {
+        className: 'input',
+        type: 'password',
+        minlength: '8',
+        required: true,
+        autocomplete: 'new-password',
+        placeholder: 'Confirm backup passphrase',
+      });
+      const enableBtn = el('button', {
+        type: 'submit',
+        className: 'btn btn--primary',
+        text: 'Enable Ed25519 Control Signing',
+      });
+
+      const form = el(
+        'form',
+        {
+          className: 'form',
+          onSubmit: async (ev) => {
+            ev.preventDefault();
+            if (passInput.value.length < 8) {
+              showAlert(msgBox, 'error', 'Passphrase must be at least 8 characters.');
+              return;
+            }
+            if (passInput.value !== confirmInput.value) {
+              showAlert(msgBox, 'error', 'Passphrases do not match.');
+              return;
+            }
+            enableBtn.disabled = true;
+            showAlert(msgBox, 'info', 'Generating Ed25519 keypair and encrypting backup locally…');
+            try {
+              const kp = await generateSigningKeyPair();
+              const backupJson = await encryptSigningBackup(kp.seed, passInput.value);
+              const { res, data } = await authedPost('/api/cote/account/signing-key', {
+                public_key: kp.publicKeyB64,
+                encrypted_backup: backupJson,
+              });
+              if (!res.ok) {
+                showAlert(msgBox, 'error', `Enable failed: ${data.error || res.status}`);
+                enableBtn.disabled = false;
+                return;
+              }
+              await saveLocalSigningKey({
+                seedB64: kp.seedB64,
+                publicKeyB64: kp.publicKeyB64,
+                keyId: kp.keyId,
+              });
+              await refreshSigningState();
+              showAlert(
+                msgBox,
+                'success',
+                `Ed25519 control signing enabled (${kp.formattedKeyId}). Run \`cote trust --require-signed\` on your workstations.`
+              );
+              drawSigningCard();
+            } catch (err) {
+              showAlert(msgBox, 'error', errorMessage(err, 'Enable signing failed'));
+              enableBtn.disabled = false;
+            }
+          },
+        },
+        [
+          el('label', { className: 'field' }, [
+            el('span', { className: 'field__label', text: 'Signing backup passphrase (zero-knowledge)' }),
+            passInput,
+          ]),
+          el('label', { className: 'field' }, [
+            el('span', { className: 'field__label', text: 'Confirm backup passphrase' }),
+            confirmInput,
+          ]),
+          el('div', { className: 'actions' }, [enableBtn]),
+        ]
+      );
+      bodyHost.replaceChildren(form);
+    } else if (!unlocked) {
+      const unlockPassInput = el('input', {
+        className: 'input',
+        type: 'password',
+        required: true,
+        autocomplete: 'current-password',
+        placeholder: 'Enter your signing backup passphrase',
+      });
+      const unlockBtn = el('button', {
+        type: 'submit',
+        className: 'btn btn--primary',
+        text: 'Unlock signing on this device',
+      });
+      const unlockForm = el(
+        'form',
+        {
+          className: 'form',
+          onSubmit: async (ev) => {
+            ev.preventDefault();
+            if (!hubSigningInfo.encrypted_backup) {
+              showAlert(msgBox, 'error', 'No encrypted backup is stored on the hub. Rotate key on your primary device.');
+              return;
+            }
+            unlockBtn.disabled = true;
+            showAlert(msgBox, 'info', 'Decrypting backup locally…');
+            try {
+              const kp = await decryptSigningBackup(hubSigningInfo.encrypted_backup, unlockPassInput.value);
+              if (kp.keyId.toUpperCase() !== hubSigningInfo.key_id.toUpperCase()) {
+                showAlert(msgBox, 'error', 'Decrypted key does not match the active hub key.');
+                unlockBtn.disabled = false;
+                return;
+              }
+              await saveLocalSigningKey({
+                seedB64: kp.seedB64,
+                publicKeyB64: kp.publicKeyB64,
+                keyId: kp.keyId,
+              });
+              await refreshSigningState();
+              showAlert(msgBox, 'success', `Control signing unlocked on this device (${kp.formattedKeyId}).`);
+              drawSigningCard();
+            } catch (err) {
+              showAlert(msgBox, 'error', errorMessage(err, 'Incorrect passphrase'));
+              unlockBtn.disabled = false;
+            }
+          },
+        },
+        [
+          el('p', {
+            className: 'field__hint',
+            text: 'Enter your backup passphrase once to decrypt your Ed25519 key locally in this browser. The passphrase never leaves your device.',
+          }),
+          el('label', { className: 'field' }, [
+            el('span', { className: 'field__label', text: 'Backup passphrase' }),
+            unlockPassInput,
+          ]),
+          el('div', { className: 'actions' }, [unlockBtn]),
+        ]
+      );
+      bodyHost.replaceChildren(unlockForm);
+    } else {
+      const rotatePassInput = el('input', {
+        className: 'input',
+        type: 'password',
+        minlength: '8',
+        required: true,
+        autocomplete: 'new-password',
+        placeholder: 'New backup passphrase (min 8 chars)',
+      });
+      const rotateBtn = el('button', {
+        type: 'submit',
+        className: 'btn btn--sm',
+        text: 'Rotate signing key',
+      });
+      const rotateForm = el(
+        'form',
+        {
+          className: 'inline-form',
+          onSubmit: async (ev) => {
+            ev.preventDefault();
+            if (rotatePassInput.value.length < 8) {
+              showAlert(msgBox, 'error', 'Passphrase must be at least 8 characters.');
+              return;
+            }
+            rotateBtn.disabled = true;
+            try {
+              const kp = await generateSigningKeyPair();
+              const backupJson = await encryptSigningBackup(kp.seed, rotatePassInput.value);
+              const { res, data } = await authedPost('/api/cote/account/signing-key', {
+                public_key: kp.publicKeyB64,
+                encrypted_backup: backupJson,
+              });
+              if (!res.ok) {
+                showAlert(msgBox, 'error', `Rotate failed: ${data.error || res.status}`);
+                rotateBtn.disabled = false;
+                return;
+              }
+              await saveLocalSigningKey({
+                seedB64: kp.seedB64,
+                publicKeyB64: kp.publicKeyB64,
+                keyId: kp.keyId,
+              });
+              await refreshSigningState();
+              showAlert(
+                msgBox,
+                'success',
+                `Rotated signing key to ${kp.formattedKeyId}. Re-run \`cote trust\` on your workstations.`
+              );
+              drawSigningCard();
+            } catch (err) {
+              showAlert(msgBox, 'error', errorMessage(err, 'Rotate failed'));
+              rotateBtn.disabled = false;
+            }
+          },
+        },
+        [rotatePassInput, rotateBtn]
+      );
+
+      const disablePwInput = el('input', {
+        className: 'input',
+        type: 'password',
+        required: true,
+        autocomplete: 'current-password',
+        placeholder: 'Account password to disable signing',
+      });
+      const disableBtn = el('button', {
+        type: 'submit',
+        className: 'btn btn--danger btn--sm',
+        text: 'Disable signing',
+      });
+      const disableForm = el(
+        'form',
+        {
+          className: 'inline-form',
+          onSubmit: async (ev) => {
+            ev.preventDefault();
+            disableBtn.disabled = true;
+            try {
+              const { res, data } = await authedPost('/api/cote/account/signing-key/disable', {
+                current_password: disablePwInput.value,
+              });
+              if (!res.ok) {
+                showAlert(msgBox, 'error', `Disable failed: ${data.error || res.status}`);
+                disableBtn.disabled = false;
+                return;
+              }
+              await clearLocalSigningKey();
+              await refreshSigningState();
+              showAlert(msgBox, 'info', 'Control signing disabled.');
+              drawSigningCard();
+            } catch (err) {
+              showAlert(msgBox, 'error', errorMessage(err, 'Disable failed'));
+              disableBtn.disabled = false;
+            }
+          },
+        },
+        [disablePwInput, disableBtn]
+      );
+
+      bodyHost.replaceChildren(
+        el('div', { className: 'form' }, [
+          el('div', { className: 'field' }, [
+            el('span', {
+              className: 'field__label',
+              text: 'Pin and enforce on your workstation (1 command)',
+            }),
+            createCommandBlock('cote trust --require-signed'),
+          ]),
+          el('details', { className: 'audit-details' }, [
+            el('summary', { text: 'Rotate or disable signing key' }),
+            el('div', { className: 'form', style: { marginTop: '10px' } }, [
+              rotateForm,
+              disableForm,
+            ]),
+          ]),
+        ])
+      );
+    }
+
+    signingHost.replaceChildren(
+      el('section', { className: 'panel panel--wide' }, [
+        el('div', { className: 'page-header' }, [
+          el('div', {}, [
+            el('h2', { className: 'page-title', text: 'Signed Control Messages (Ed25519)' }),
+            el('p', {
+              className: 'page-subtitle',
+              text: 'End-to-end sign steering instructions & replies in your browser so your CLI verifies them locally against your pinned public key — even if the hub server were compromised.',
+            }),
+          ]),
+          statusBadge,
+        ]),
+        msgBox,
+        bodyHost,
+      ])
+    );
   }
 
   function drawPasswordCard() {
@@ -5316,8 +6007,9 @@ function renderAccount() {
     drawWebhooksCard();
     drawOpsCard();
     drawPwaCard();
-    await refreshAccountSummary();
+    await Promise.all([refreshAccountSummary(), refreshSigningState()]);
     if (!accountData || disposed) return;
+    drawSigningCard();
     drawPasswordCard();
     drawTotpCard();
     drawRecoveryCard();
@@ -5327,6 +6019,7 @@ function renderAccount() {
     pageMsg,
     summaryHost,
     qrLoginHost,
+    signingHost,
     prefsHost,
     webhooksHost,
     passwordHost,
@@ -5376,7 +6069,7 @@ function renderRoute() {
       route.query && route.query.workspaces ? route.query.workspaces : ''
     );
   } else if (route.name === 'project') {
-    renderProject(route.id);
+    renderProject(route.id, route.query && route.query.tab ? route.query.tab : '');
   } else if (route.name === 'nodes') {
     renderNodes();
   } else if (route.name === 'workspaces') {

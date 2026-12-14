@@ -219,10 +219,12 @@ function actorLabel(e) {
 function extractNodeTelemetry(e, body) {
   let rawMode = "";
   let rawVer = "";
+  let rawSigned = "";
   try {
     if (e && e.request && e.request.header) {
       rawMode = String(e.request.header.get("X-Cote-Mode") || "").trim();
       rawVer = String(e.request.header.get("X-Cote-Version") || "").trim();
+      rawSigned = String(e.request.header.get("X-Cote-Signed") || "").trim();
     }
   } catch (_) {
     // ignore
@@ -233,10 +235,16 @@ function extractNodeTelemetry(e, body) {
   if (!rawVer && body && body.cli_version !== undefined) {
     rawVer = String(body.cli_version || "").trim();
   }
+  if (!rawSigned && body && body.signing_policy !== undefined) {
+    rawSigned = String(body.signing_policy || "").trim();
+  }
   const lowerMode = rawMode.toLowerCase();
   const modeCap = lowerMode === "monitor" || lowerMode === "control" ? lowerMode : "";
   const cliVersion = rawVer ? rawVer.slice(0, 40) : "";
-  return { modeCap: modeCap, cliVersion: cliVersion };
+  const lowerSigned = rawSigned.toLowerCase();
+  const signingPolicy =
+    lowerSigned === "required" || lowerSigned === "pinned" || lowerSigned === "off" ? lowerSigned : "";
+  return { modeCap: modeCap, cliVersion: cliVersion, signingPolicy: signingPolicy };
 }
 
 function applyNodeTelemetry(nodeRec, telemetry) {
@@ -248,6 +256,10 @@ function applyNodeTelemetry(nodeRec, telemetry) {
   }
   if (telemetry.cliVersion && nodeRec.getString("cli_version") !== telemetry.cliVersion) {
     nodeRec.set("cli_version", telemetry.cliVersion);
+    dirty = true;
+  }
+  if (telemetry.signingPolicy && nodeRec.getString("signing_policy") !== telemetry.signingPolicy) {
+    nodeRec.set("signing_policy", telemetry.signingPolicy);
     dirty = true;
   }
   return dirty;

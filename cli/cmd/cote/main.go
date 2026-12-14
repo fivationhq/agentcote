@@ -41,6 +41,7 @@ func printRootHelp(w io.Writer) {
 	fmt.Fprintln(w, "  scan           Discover local git repos and optionally register them")
 	fmt.Fprintln(w, "  status         Emit a short status update for the current session")
 	fmt.Fprintln(w, "  mode           Inspect or set local mode (monitor or control)")
+	fmt.Fprintln(w, "  trust          Pin owner Ed25519 control signing key and enforcement")
 	fmt.Fprintln(w, "  inbox          Lease and acknowledge queued owner messages (control mode)")
 	fmt.Fprintln(w, "  listen         Subscribe to SSE wake-up events for queued messages (control mode)")
 	fmt.Fprintln(w, "  emit           Emit a session event (monitor-only, always exits 0)")
@@ -128,6 +129,8 @@ func dispatch(sub string, subArgs []string, stdin io.Reader, stdout, stderr io.W
 		return cmd.RunStatus(subArgs, stdout, stderr)
 	case "mode":
 		return cmd.RunMode(subArgs, stdout, stderr)
+	case "trust":
+		return cmd.RunTrust(subArgs, stdin, stdout, stderr)
 	case "inbox":
 		return cmd.RunInbox(subArgs, stdin, stdout, stderr)
 	case "update":
