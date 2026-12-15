@@ -1846,6 +1846,14 @@ function renderBoard() {
       },
     };
 
+    const projectSessionCounts = new Map();
+    for (const def of COLUMN_DEFS) {
+      for (const s of grouped[def.key] || []) {
+        const pid = (s.expand && s.expand.project && s.expand.project.id) || (typeof s.project === 'string' ? s.project : '');
+        if (pid) projectSessionCounts.set(pid, (projectSessionCounts.get(pid) || 0) + 1);
+      }
+    }
+
     for (const def of COLUMN_DEFS) {
       const list = grouped[def.key] || [];
       const headerRightChildren = [];
@@ -1923,7 +1931,11 @@ function renderBoard() {
         children.push(el('p', { className: 'column__empty', text: 'None' }));
       } else {
         for (const s of list) {
-          children.push(renderCard(document, s, cardActions));
+          const pid = (s.expand && s.expand.project && s.expand.project.id) || (typeof s.project === 'string' ? s.project : '');
+          const multi = Boolean(pid && (projectSessionCounts.get(pid) || 0) > 1);
+          children.push(
+            renderCard(document, s, multi ? { ...cardActions, multiSessionProject: true } : cardActions)
+          );
         }
       }
 

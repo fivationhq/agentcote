@@ -22,6 +22,15 @@
   --working: #2F8F74;
   --idle: #8C95A1;
   --stale: #B04A5F;
+  --harness-claude-bg: #FCEEE6;
+  --harness-claude-border: #E8C0A8;
+  --harness-claude-text: #8C3B14;
+  --harness-ag-bg: #EAF1FC;
+  --harness-ag-border: #B5CCF2;
+  --harness-ag-text: #1E4D8F;
+  --harness-codex-bg: #EFEBF9;
+  --harness-codex-border: #CBBEEB;
+  --harness-codex-text: #4F2D8C;
   --radius: 10px;
   --shadow: 0 1px 2px rgba(31, 42, 55, 0.06);
   --sidebar-w: 228px;
@@ -52,6 +61,15 @@
   --working: #4CC3A2;
   --idle: #8A99AA;
   --stale: #F28B9C;
+  --harness-claude-bg: #352118;
+  --harness-claude-border: #6B3C26;
+  --harness-claude-text: #F5B48E;
+  --harness-ag-bg: #17273D;
+  --harness-ag-border: #2E4F7A;
+  --harness-ag-text: #8FC0FA;
+  --harness-codex-bg: #261E3B;
+  --harness-codex-border: #4D3B78;
+  --harness-codex-text: #C7B2FA;
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
 }
 
@@ -80,6 +98,15 @@
     --working: #4CC3A2;
     --idle: #8A99AA;
     --stale: #F28B9C;
+    --harness-claude-bg: #352118;
+    --harness-claude-border: #6B3C26;
+    --harness-claude-text: #F5B48E;
+    --harness-ag-bg: #17273D;
+    --harness-ag-border: #2E4F7A;
+    --harness-ag-text: #8FC0FA;
+    --harness-codex-bg: #261E3B;
+    --harness-codex-border: #4D3B78;
+    --harness-codex-text: #C7B2FA;
     --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   }
 }
@@ -1717,6 +1744,33 @@ a:hover {
   color: var(--text-muted);
   border: 1px solid var(--border);
   font-size: 11px;
+}
+
+.badge--harness {
+  background: var(--surface-subtle);
+  color: var(--text);
+  border: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.badge--harness-claude-code {
+  background: var(--harness-claude-bg);
+  color: var(--harness-claude-text);
+  border-color: var(--harness-claude-border);
+}
+
+.badge--harness-antigravity {
+  background: var(--harness-ag-bg);
+  color: var(--harness-ag-text);
+  border-color: var(--harness-ag-border);
+}
+
+.badge--harness-codex {
+  background: var(--harness-codex-bg);
+  color: var(--harness-codex-text);
+  border-color: var(--harness-codex-border);
 }
 
 .badge--version {

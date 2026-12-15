@@ -1,4 +1,4 @@
-const CACHE_NAME = 'agentcote-shell-v7';
+const CACHE_NAME = 'agentcote-shell-v8';
 const SHELL_ASSETS = [
   './',
   './index.html',

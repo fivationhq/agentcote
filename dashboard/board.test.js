@@ -1207,3 +1207,52 @@ test('TOUR_STEPS, evaluateTourProgress, and local-models FAQ work cleanly', () =
   const localHits = filterFaqItems(FAQ_ITEMS, 'ollama');
   assert.ok(localHits.some((item) => item.id === 'local-models'));
 });
+
+test('renderCard shows harness badge in header and isolates per-session status on multi-harness projects', () => {
+  const { document: doc } = parseHTML('<!doctype html><html><body></body></html>');
+  const sharedProj = {
+    id: 'proj-shared',
+    title: 'Demo Repo',
+    goal: 'Ship v1',
+    status: 'Status written by Antigravity',
+    env: 'dev',
+  };
+
+  // Single-session project without last_status falls back to project.status
+  const single = renderCard(doc, {
+    id: 's-single',
+    state: 'idle',
+    expand: { project: sharedProj, node: { machine: 'mbp', harness: 'claude-code', mode_cap: 'control' } },
+  });
+  const singleHarnessBadge = single.querySelector('.card__header .badge--harness');
+  assert.ok(singleHarnessBadge);
+  assert.equal(singleHarnessBadge.textContent, 'claude-code');
+  assert.equal(single.querySelector('.card__status').textContent, 'Status written by Antigravity');
+
+  // Multi-session project: session with its own last_status renders it; sibling without last_status does not bleed project.status
+  const agCard = renderCard(
+    doc,
+    {
+      id: 's-ag',
+      state: 'idle',
+      last_status: 'Antigravity specific status',
+      expand: { project: sharedProj, node: { machine: 'mbp', harness: 'antigravity', mode_cap: 'control' } },
+    },
+    { multiSessionProject: true }
+  );
+  assert.equal(agCard.querySelector('.card__header .badge--harness').textContent, 'antigravity');
+  assert.equal(agCard.querySelector('.card__status').textContent, 'Antigravity specific status');
+
+  const ccCard = renderCard(
+    doc,
+    {
+      id: 's-cc',
+      state: 'idle',
+      last_status: '',
+      expand: { project: sharedProj, node: { machine: 'mbp', harness: 'claude-code', mode_cap: 'control' } },
+    },
+    { multiSessionProject: true }
+  );
+  assert.equal(ccCard.querySelector('.card__header .badge--harness').textContent, 'claude-code');
+  assert.equal(ccCard.querySelector('.card__status'), null);
+});

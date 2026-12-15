@@ -493,7 +493,16 @@ export function renderCard(doc, s, actions = {}) {
   const projectId = s.projectId || (proj && proj.id) || (typeof s.project === 'string' ? s.project : '');
   const title = s.title !== undefined ? s.title : (proj && proj.title) || 'Untitled project';
   const goal = s.goal !== undefined ? s.goal : (proj && proj.goal) || '';
-  const status = s.status !== undefined ? s.status : (proj && proj.status) || '';
+  const hasSessionStatus = typeof s.last_status === 'string' && s.last_status.trim() !== '';
+  const multiSessionProject = Boolean(actions.multiSessionProject);
+  const status =
+    s.status !== undefined
+      ? s.status
+      : hasSessionStatus
+        ? s.last_status
+        : multiSessionProject
+          ? ''
+          : (proj && proj.status) || '';
   const env = s.env !== undefined ? s.env : (proj && proj.env) || 'dev';
   const workspaceName = s.workspaceName || (proj && proj.expand && proj.expand.workspace && proj.expand.workspace.name) || '';
   const workspaceColor = s.workspaceColor || (proj && proj.expand && proj.expand.workspace && proj.expand.workspace.color) || '';
@@ -537,6 +546,19 @@ export function renderCard(doc, s, actions = {}) {
     wsBadge.appendChild(wsText);
 
     leftBadges.appendChild(wsBadge);
+  }
+
+  if (harness) {
+    const harnessSlug = String(harness)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '');
+    const harnessBadge = doc.createElement('span');
+    harnessBadge.className = harnessSlug
+      ? `badge badge--harness badge--harness-${harnessSlug}`
+      : 'badge badge--harness';
+    harnessBadge.textContent = String(harness);
+    leftBadges.appendChild(harnessBadge);
   }
 
   if (env === 'prod') {

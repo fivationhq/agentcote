@@ -257,9 +257,12 @@ routerAdd("POST", "/api/cote/event", (e) => {
     util.applyNodeTelemetry(freshNode, telemetry);
     txApp.save(freshNode);
 
-    // 6. Side effects: status -> projects.status, question/permission -> open request, working/idle/ended -> close open requests
+    // 6. Side effects: status -> sessions.last_status + projects.status, question/permission -> open request, working/idle/ended -> close open requests
     if (evType === "status" && typeof payloadObj.text === "string") {
-      proj.set("status", clipStr(payloadObj.text, 1000));
+      const clippedStatus = clipStr(payloadObj.text, 1000);
+      sess.set("last_status", clippedStatus);
+      txApp.save(sess);
+      proj.set("status", clippedStatus);
       txApp.save(proj);
     }
 
