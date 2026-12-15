@@ -175,7 +175,9 @@ All node routes verify an active non-revoked node token, workspace ownership, an
 ## 5. `v1.2.0-beta`: Shared Workspace Memory, Advisory Claims & `collab: act`
 
 ### 5.1 Curated Shared Workspace Memory (`workspace_memory`)
-- **Schema (`11_memory_claims_actions.js`, all rules = `OWNER_RULE`):**
+- **Schema (`server/pb_migrations/a03_memory_claims_resources.js`, all rules = `OWNER_RULE`):**
+  - `workspace_memory`, `claims` (`UNIQUE(project, resource)`), `node_resources` (`UNIQUE(node)`, non-secret hardware, Ollama/LM Studio local models, cloud CLIs, boolean API presence, session-memory credit/in-use items, and harness subscription quotas with reset countdowns and 60-min default freshness cadence), plus `room_messages` action lifecycle & `cote-room-sig-v1` approval signature fields.
+  - **Zero-secret invariant:** `hasSecretPattern()` rejects secret-like tokens (`400 secret_rejected`) on `/api/cote/resources/report`, `/api/cote/chat/send`, and `/api/cote/memory/propose`. Credentials stay strictly on each machine.
   - `workspace` (relation → `workspaces`, required)
   - `key` (slug, unique per workspace, e.g. `git-signoff-rule`)
   - `category`: select `["decision", "contract", "gotcha", "rule"]`

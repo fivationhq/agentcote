@@ -341,3 +341,430 @@ func TestCollabPerNodeRateLimitIgnoresSessionRotation(t *testing.T) {
 		}
 	}
 }
+
+func TestCollabDMAndGroupRoomsPrivacyAndMentions(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{
+		"name":                "Acme",
+		"color":               "#2563eb",
+		"status_interval_min": 5,
+		"default_sensitivity": "standard",
+	})
+	nodeA, _ := hub.NewNode(t, wsID)
+	nodeB, _ := hub.NewNode(t, wsID)
+	nodeC, _ := hub.NewNode(t, wsID)
+
+	startSess := func(c *Client, sid, key string) string {
+		st, ev := c.Do(http.MethodPost, "/api/cote/event", map[string]any{
+			"harness_session_id": sid,
+			"project_key":        key,
+			"type":               "session.start",
+			"payload":            map[string]any{},
+		})
+		if st != http.StatusOK {
+			t.Fatalf("event %s failed: %d %v", sid, st, ev)
+		}
+		return ev["project_id"].(string)
+	}
+	projA := startSess(nodeA, "s-a", "git:github.com/acme/proj-a")
+	projB := startSess(nodeB, "s-b", "git:github.com/acme/proj-b")
+	_ = startSess(nodeC, "s-c", "git:github.com/acme/proj-c")
+
+	// Owner creates a 1-to-1 DM between projA and projB.
+	st, createRes := owner.Do(http.MethodPost, "/api/cote/chat/room/create", map[string]any{
+		"workspace_id": wsID,
+		"kind":         "dm",
+		"name":         "ab-pair",
+		"policy":       "open",
+		"members": []map[string]any{
+			{"project_id": projA, "harness": "any"},
+			{"project_id": projB, "harness": "any"},
+		},
+	})
+	if st != http.StatusOK {
+		t.Fatalf("create dm failed: %d %v", st, createRes)
+	}
+	dmID := createRes["room"].(map[string]any)["id"].(string)
+	members := createRes["members"].([]any)
+	memberBID := members[1].(map[string]any)["id"].(string)
+
+	// Node C (not a member) cannot read or post to the DM.
+	st, _ = nodeC.Do(http.MethodGet, "/api/cote/chat/messages?room="+dmID+"&project_key=git:github.com/acme/proj-c", nil)
+	if st != http.StatusNotFound {
+		t.Fatalf("expected 404 for non-member reading DM, got %d", st)
+	}
+	st, _ = nodeC.Do(http.MethodPost, "/api/cote/chat/send", map[string]any{
+		"room":        dmID,
+		"project_key": "git:github.com/acme/proj-c",
+		"kind":        "note",
+		"body":        "intruder",
+	})
+	if st != http.StatusNotFound {
+		t.Fatalf("expected 404 for non-member posting to DM, got %d", st)
+	}
+
+	// Node A sends with invalid mention -> 400 invalid_mention.
+	st, badMention := nodeA.Do(http.MethodPost, "/api/cote/chat/send", map[string]any{
+		"room":        dmID,
+		"project_key": "git:github.com/acme/proj-a",
+		"kind":        "ask",
+		"body":        "ping",
+		"mentions":    []string{"nonexistent-member-id"},
+	})
+	if st != http.StatusBadRequest || badMention["error"] != "invalid_mention" {
+		t.Fatalf("expected 400 invalid_mention, got %d %v", st, badMention)
+	}
+
+	// Node A sends with valid mention -> 200 and mentions persisted.
+	st, goodMention := nodeA.Do(http.MethodPost, "/api/cote/chat/send", map[string]any{
+		"room":        dmID,
+		"project_key": "git:github.com/acme/proj-a",
+		"kind":        "ask",
+		"body":        "Schema ready?",
+		"mentions":    []string{memberBID},
+	})
+	if st != http.StatusOK {
+		t.Fatalf("valid mention send failed: %d %v", st, goodMention)
+	}
+	msg := goodMention["message"].(map[string]any)
+	if mList, _ := msg["mentions"].([]any); len(mList) != 1 || mList[0] != memberBID {
+		t.Fatalf("expected mentions=[%s], got %v", memberBID, msg["mentions"])
+	}
+}
+
+func TestCollabActionCardsRequireApprovalAndSingleClaim(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{
+		"name":                "Acme",
+		"color":               "#2563eb",
+		"status_interval_min": 5,
+		"default_sensitivity": "standard",
+	})
+	nodeA, _ := hub.NewNode(t, wsID)
+	nodeB, _ := hub.NewNode(t, wsID)
+	nodeC, _ := hub.NewNode(t, wsID)
+
+	for _, p := range []struct {
+		c   *Client
+		sid string
+	}{{nodeA, "sa"}, {nodeB, "sb"}, {nodeC, "sc"}} {
+		st, _ := p.c.Do(http.MethodPost, "/api/cote/event", map[string]any{
+			"harness_session_id": p.sid,
+			"project_key":        "git:github.com/acme/team-repo",
+			"type":               "session.start",
+			"payload":            map[string]any{},
+		})
+		if st != http.StatusOK {
+			t.Fatalf("event %s failed: %d", p.sid, st)
+		}
+	}
+
+	// Ensure #general exists and switch it to open.
+	st, ov := owner.Do(http.MethodGet, "/api/cote/chat/overview", nil)
+	if st != http.StatusOK {
+		t.Fatalf("overview failed: %d", st)
+	}
+	roomID := ov["active_room_id"].(string)
+	owner.Do(http.MethodPost, "/api/cote/chat/room", map[string]any{"room_id": roomID, "policy": "open"})
+
+	// Even in an OPEN room, an action/handoff card MUST land pending and strip client sig_*.
+	st, actRes := nodeA.Do(http.MethodPost, "/api/cote/chat/send", map[string]any{
+		"room":        "general",
+		"project_key": "git:github.com/acme/team-repo",
+		"kind":        "handoff",
+		"body":        "Please review commit abc123",
+		"sig_version": "cote-room-sig-v1",
+		"signature":   "forged-by-node",
+	})
+	if st != http.StatusOK {
+		t.Fatalf("action send failed: %d %v", st, actRes)
+	}
+	actMsg := actRes["message"].(map[string]any)
+	if actMsg["status"] != "pending" || actMsg["action_status"] != "open" {
+		t.Fatalf("expected pending+open action card in open room, got %v", actMsg)
+	}
+	if _, hasSig := actMsg["signature"]; hasSig {
+		t.Fatalf("expected node-submitted signature to be stripped, got %v", actMsg)
+	}
+	actMsgID := actMsg["id"].(string)
+
+	// Owner approves with domain-separated cote-room-sig-v1 fields.
+	st, modRes := owner.Do(http.MethodPost, "/api/cote/chat/moderate", map[string]any{
+		"message_id":  actMsgID,
+		"decision":    "approve",
+		"sig_version": "cote-room-sig-v1",
+		"sig_key_id":  "ABCDEF0123456789",
+		"sig_nonce":   "nonce-1",
+		"sig_at":      1700000000,
+		"sig_expires": 1700086400,
+		"signature":   "owner-sig-placeholder",
+	})
+	if st != http.StatusOK {
+		t.Fatalf("approve failed: %d %v", st, modRes)
+	}
+	if modRes["message"].(map[string]any)["sig_version"] != "cote-room-sig-v1" {
+		t.Fatalf("expected sig_version persisted, got %v", modRes)
+	}
+
+	// Node B claims it; Node C gets 409 already_claimed; Node B marks done.
+	st, claimB := nodeB.Do(http.MethodPost, "/api/cote/chat/action", map[string]any{
+		"message_id":  actMsgID,
+		"project_key": "git:github.com/acme/team-repo",
+		"action":      "claim",
+	})
+	if st != http.StatusOK || claimB["message"].(map[string]any)["action_status"] != "claimed" {
+		t.Fatalf("nodeB claim failed: %d %v", st, claimB)
+	}
+	st, claimC := nodeC.Do(http.MethodPost, "/api/cote/chat/action", map[string]any{
+		"message_id":  actMsgID,
+		"project_key": "git:github.com/acme/team-repo",
+		"action":      "claim",
+	})
+	if st != http.StatusConflict || claimC["error"] != "already_claimed" {
+		t.Fatalf("expected 409 already_claimed for nodeC, got %d %v", st, claimC)
+	}
+	st, doneB := nodeB.Do(http.MethodPost, "/api/cote/chat/action", map[string]any{
+		"message_id":  actMsgID,
+		"project_key": "git:github.com/acme/team-repo",
+		"action":      "done",
+	})
+	if st != http.StatusOK || doneB["message"].(map[string]any)["action_status"] != "done" {
+		t.Fatalf("nodeB done failed: %d %v", st, doneB)
+	}
+}
+
+func TestWorkspaceMemoryVerificationAndClaimsLifecycle(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{
+		"name":                "Acme",
+		"color":               "#2563eb",
+		"status_interval_min": 5,
+		"default_sensitivity": "standard",
+	})
+	nodeA, _ := hub.NewNode(t, wsID)
+	nodeB, _ := hub.NewNode(t, wsID)
+
+	for _, p := range []struct {
+		c   *Client
+		sid string
+	}{{nodeA, "sa"}, {nodeB, "sb"}} {
+		st, _ := p.c.Do(http.MethodPost, "/api/cote/event", map[string]any{
+			"harness_session_id": p.sid,
+			"project_key":        "git:github.com/acme/mem-repo",
+			"type":               "session.start",
+			"payload":            map[string]any{},
+		})
+		if st != http.StatusOK {
+			t.Fatalf("event failed: %d", st)
+		}
+	}
+
+	// Secret rejection on memory propose & chat send.
+	st, secMem := nodeA.Do(http.MethodPost, "/api/cote/memory/propose", map[string]any{
+		"project_key": "git:github.com/acme/mem-repo",
+		"key":         "bad-key",
+		"category":    "gotcha",
+		"body":        "use sk-ant-api03-secretvalue123456",
+	})
+	if st != http.StatusBadRequest || secMem["error"] != "secret_rejected" {
+		t.Fatalf("expected 400 secret_rejected on memory propose, got %d %v", st, secMem)
+	}
+	st, secChat := nodeA.Do(http.MethodPost, "/api/cote/chat/send", map[string]any{
+		"room":        "general",
+		"project_key": "git:github.com/acme/mem-repo",
+		"kind":        "note",
+		"body":        "token is ghp_1234567890abcdef",
+	})
+	if st != http.StatusBadRequest || secChat["error"] != "secret_rejected" {
+		t.Fatalf("expected 400 secret_rejected on chat send, got %d %v", st, secChat)
+	}
+
+	// Propose clean memory -> owner verifies -> node cannot overwrite -> owner edit clears verification.
+	st, prop := nodeA.Do(http.MethodPost, "/api/cote/memory/propose", map[string]any{
+		"project_key": "git:github.com/acme/mem-repo",
+		"key":         "signoff-rule",
+		"category":    "rule",
+		"body":        "Always sign commits with -s",
+	})
+	if st != http.StatusOK {
+		t.Fatalf("propose failed: %d %v", st, prop)
+	}
+	memID := prop["entry"].(map[string]any)["id"].(string)
+
+	st, ver := owner.Do(http.MethodPost, "/api/cote/memory/verify", map[string]any{
+		"id":       memID,
+		"decision": "verify",
+	})
+	if st != http.StatusOK || ver["entry"].(map[string]any)["owner_verified"] != true {
+		t.Fatalf("verify failed: %d %v", st, ver)
+	}
+
+	// Node cannot overwrite a verified entry -> 409 verified_entry_locked.
+	st, locked := nodeB.Do(http.MethodPost, "/api/cote/memory/propose", map[string]any{
+		"project_key": "git:github.com/acme/mem-repo",
+		"key":         "signoff-rule",
+		"category":    "rule",
+		"body":        "Tampered rule",
+	})
+	if st != http.StatusConflict || locked["error"] != "verified_entry_locked" {
+		t.Fatalf("expected 409 verified_entry_locked, got %d %v", st, locked)
+	}
+
+	// Owner edit without verify:true clears verification.
+	st, edited := owner.Do(http.MethodPost, "/api/cote/memory/save", map[string]any{
+		"workspace_id": wsID,
+		"key":          "signoff-rule",
+		"category":     "rule",
+		"body":         "Updated rule text",
+	})
+	if st != http.StatusOK || edited["entry"].(map[string]any)["owner_verified"] != false {
+		t.Fatalf("expected owner edit without verify to clear verification, got %d %v", st, edited)
+	}
+
+	// Advisory claims: Node A claims -> Node B gets 409 claim_held -> Node A session.end auto-releases -> Node B claims!
+	st, cA := nodeA.Do(http.MethodPost, "/api/cote/claim", map[string]any{
+		"project_key": "git:github.com/acme/mem-repo",
+		"resource":    "branch:main",
+		"note":        "editing README",
+		"ttl_min":     30,
+	})
+	if st != http.StatusOK {
+		t.Fatalf("claimA failed: %d %v", st, cA)
+	}
+	st, cB := nodeB.Do(http.MethodPost, "/api/cote/claim", map[string]any{
+		"project_key": "git:github.com/acme/mem-repo",
+		"resource":    "branch:main",
+		"note":        "want branch",
+	})
+	if st != http.StatusConflict || cB["error"] != "claim_held" {
+		t.Fatalf("expected 409 claim_held for nodeB, got %d %v", st, cB)
+	}
+
+	// Node A sends session.end -> claim auto-released.
+	st, _ = nodeA.Do(http.MethodPost, "/api/cote/event", map[string]any{
+		"harness_session_id": "sa",
+		"project_key":        "git:github.com/acme/mem-repo",
+		"type":               "session.end",
+		"payload":            map[string]any{},
+	})
+	if st != http.StatusOK {
+		t.Fatalf("session.end failed: %d", st)
+	}
+	st, cB2 := nodeB.Do(http.MethodPost, "/api/cote/claim", map[string]any{
+		"project_key": "git:github.com/acme/mem-repo",
+		"resource":    "branch:main",
+		"note":        "now free",
+	})
+	if st != http.StatusOK {
+		t.Fatalf("expected claim to succeed after holder session.end, got %d %v", st, cB2)
+	}
+}
+
+func TestResourcesNonDestructiveMergeSecretRejectionAndPeerSharing(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{
+		"name":                "Acme",
+		"color":               "#2563eb",
+		"status_interval_min": 5,
+		"default_sensitivity": "standard",
+	})
+	nodeA, _ := hub.NewNode(t, wsID)
+	nodeB, _ := hub.NewNode(t, wsID)
+
+	for _, p := range []struct {
+		c   *Client
+		sid string
+	}{{nodeA, "sa"}, {nodeB, "sb"}} {
+		st, _ := p.c.Do(http.MethodPost, "/api/cote/event", map[string]any{
+			"harness_session_id": p.sid,
+			"project_key":        "git:github.com/acme/res-repo",
+			"type":               "session.start",
+			"payload":            map[string]any{},
+		})
+		if st != http.StatusOK {
+			t.Fatalf("event failed: %d", st)
+		}
+	}
+
+	// 1. Secret-like value rejected with 400 secret_rejected.
+	st, badRes := nodeA.Do(http.MethodPost, "/api/cote/resources/report", map[string]any{
+		"session_items": []map[string]any{{"category": "api", "name": "HF", "note": "hf_secretvalue123456789"}},
+	})
+	if st != http.StatusBadRequest || badRes["error"] != "secret_rejected" {
+		t.Fatalf("expected 400 secret_rejected, got %d %v", st, badRes)
+	}
+
+	// 2. First report: probed hardware + Ollama models (share_with_peers=false).
+	st, r1 := nodeA.Do(http.MethodPost, "/api/cote/resources/report", map[string]any{
+		"share_with_peers": false,
+		"hardware":         map[string]any{"cpus": 12, "ram_gb": 36, "gpus": []map[string]any{{"name": "M3 Max", "vram_gb": 36}}},
+		"local_models":     []map[string]any{{"runtime": "ollama", "name": "qwen2.5-coder:32b", "loaded": true}},
+		"cloud_tools":      []map[string]any{{"name": "kaggle", "available": true}, {"name": "colab", "available": true}},
+		"api_access":       []map[string]any{{"provider": "OpenRouter", "configured": true}},
+	})
+	if st != http.StatusOK {
+		t.Fatalf("report 1 failed: %d %v", st, r1)
+	}
+
+	// 3. Second report (partial session-memory update): adds Colab credit + Antigravity quota WITHOUT wiping hardware!
+	st, r2 := nodeA.Do(http.MethodPost, "/api/cote/resources/report", map[string]any{
+		"session_items": []map[string]any{{
+			"category": "cloud", "name": "Google Colab", "credits": "84 CU", "in_use": true, "refresh_interval_min": 60, "source": "session",
+		}},
+		"quotas": []map[string]any{{
+			"harness": "antigravity", "plan": "Pro", "remaining_pct": 85, "reset_at": "2026-12-15T15:00:00Z", "refresh_interval_min": 60, "source": "session",
+		}},
+	})
+	if st != http.StatusOK {
+		t.Fatalf("report 2 failed: %d %v", st, r2)
+	}
+
+	// Owner sees BOTH hardware AND session_items AND quotas in GET /api/cote/resources!
+	st, ownRes := owner.Do(http.MethodGet, "/api/cote/resources", nil)
+	if st != http.StatusOK {
+		t.Fatalf("owner GET /api/cote/resources failed: %d %v", st, ownRes)
+	}
+	summary := ownRes["summary"].(map[string]any)
+	if int(summary["total_gpus"].(float64)) != 1 || int(summary["local_models_count"].(float64)) != 1 || int(summary["session_items_count"].(float64)) != 1 {
+		t.Fatalf("expected non-destructive merge preserving hardware+models+session_items, got summary=%v", summary)
+	}
+	if int(summary["in_use_count"].(float64)) != 2 {
+		t.Fatalf("expected in_use_count=2 (1 loaded ollama model + 1 in_use Colab), got %v", summary["in_use_count"])
+	}
+
+	// Peer B does NOT see nodeA's resources while share_with_peers=false.
+	st, peers1 := nodeB.Do(http.MethodGet, "/api/cote/peers?project_key=git:github.com/acme/res-repo", nil)
+	if st != http.StatusOK {
+		t.Fatalf("peers1 failed: %d", st)
+	}
+	for _, raw := range peers1["peers"].([]any) {
+		pm := raw.(map[string]any)
+		if _, has := pm["resources"]; has {
+			t.Fatalf("expected no peer resources when share_with_peers=false, got %v", pm)
+		}
+	}
+
+	// Enable share_with_peers=true -> Peer B now sees nodeA's resources.
+	st, _ = nodeA.Do(http.MethodPost, "/api/cote/resources/report", map[string]any{"share_with_peers": true})
+	if st != http.StatusOK {
+		t.Fatalf("enable share_with_peers failed: %d", st)
+	}
+	st, peers2 := nodeB.Do(http.MethodGet, "/api/cote/peers?project_key=git:github.com/acme/res-repo", nil)
+	if st != http.StatusOK {
+		t.Fatalf("peers2 failed: %d", st)
+	}
+	foundShared := false
+	for _, raw := range peers2["peers"].([]any) {
+		pm := raw.(map[string]any)
+		if _, has := pm["resources"]; has {
+			foundShared = true
+		}
+	}
+	if !foundShared {
+		t.Fatalf("expected peer B to see shared resources after share_with_peers=true, got %v", peers2)
+	}
+}

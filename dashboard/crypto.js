@@ -382,3 +382,106 @@ export async function clearLocalSigningKey() {
     }
   });
 }
+
+export async function canonicalRoomApprovalString({
+  room_id = '',
+  message_id = '',
+  seq = 0,
+  purpose = 'action-approve',
+  body = '',
+  sig_nonce = '',
+  sig_at = 0,
+  sig_expires = 0,
+}) {
+  const bodyHex = bytesToHex(await sha256Bytes(String(body || '')));
+  return [
+    'cote-room-sig-v1',
+    `room:${String(room_id || '')}`,
+    `message:${String(message_id || '')}`,
+    `seq:${Math.floor(Number(seq) || 0)}`,
+    `purpose:${String(purpose || 'action-approve')}`,
+    `body_sha256:${bodyHex}`,
+    `nonce:${String(sig_nonce || '')}`,
+    `at:${Math.floor(Number(sig_at) || 0)}`,
+    `expires:${Math.floor(Number(sig_expires) || 0)}`,
+  ].join('\n');
+}
+
+export async function signRoomApproval(
+  seedOrRecord,
+  { room_id, message_id, seq = 0, purpose = 'action-approve', body = '', nowSec, ttlSec = 24 * 3600, nonce }
+) {
+  const seed =
+    seedOrRecord instanceof Uint8Array
+      ? seedOrRecord
+      : seedOrRecord && seedOrRecord.seed instanceof Uint8Array
+        ? seedOrRecord.seed
+        : base64UrlToBytes(seedOrRecord && seedOrRecord.seedB64 ? seedOrRecord.seedB64 : seedOrRecord);
+  const kp = await importSeedKeyPair(seed);
+
+  let sigNonce = String(nonce || '').trim();
+  if (!sigNonce) {
+    const nb = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(nb);
+    sigNonce = bytesToHex(nb);
+  }
+  const sigAt = nowSec !== undefined ? Math.floor(Number(nowSec)) : Math.floor(Date.now() / 1000);
+  const sigExpires = sigAt + Math.floor(Number(ttlSec) || 24 * 3600);
+
+  const canonical = await canonicalRoomApprovalString({
+    room_id,
+    message_id,
+    seq,
+    purpose,
+    body,
+    sig_nonce: sigNonce,
+    sig_at: sigAt,
+    sig_expires: sigExpires,
+  });
+  const sigBuf = await globalThis.crypto.subtle.sign(
+    { name: 'Ed25519' },
+    kp.privateKey,
+    new TextEncoder().encode(canonical)
+  );
+  return {
+    sig_version: 'cote-room-sig-v1',
+    sig_key_id: kp.keyId,
+    sig_nonce: sigNonce,
+    sig_at: sigAt,
+    sig_expires: sigExpires,
+    signature: bytesToBase64Url(new Uint8Array(sigBuf)),
+  };
+}
+
+export async function verifyRoomApproval(publicKeyB64, pinnedKeyId, env, nowSec) {
+  if (!env || env.sig_version !== 'cote-room-sig-v1' || !env.signature || !env.sig_nonce) {
+    return false;
+  }
+  const rawPub = base64UrlToBytes(publicKeyB64);
+  if (rawPub.length !== 32) return false;
+  const computedId = await computeKeyId(rawPub);
+  if (pinnedKeyId && computedId !== String(pinnedKeyId).toUpperCase()) return false;
+  if (String(env.sig_key_id || '').toUpperCase() !== computedId) return false;
+
+  const now = nowSec !== undefined ? Math.floor(Number(nowSec)) : Math.floor(Date.now() / 1000);
+  if (!env.sig_at || !env.sig_expires || env.sig_expires <= env.sig_at) return false;
+  if (env.sig_at > now + 300 || now > env.sig_expires) return false;
+
+  const sigBytes = base64UrlToBytes(env.signature);
+  if (sigBytes.length !== 64) return false;
+
+  const pubKey = await globalThis.crypto.subtle.importKey(
+    'raw',
+    rawPub,
+    { name: 'Ed25519' },
+    false,
+    ['verify']
+  );
+  const canonical = await canonicalRoomApprovalString(env);
+  return globalThis.crypto.subtle.verify(
+    { name: 'Ed25519' },
+    pubKey,
+    sigBytes,
+    new TextEncoder().encode(canonical)
+  );
+}

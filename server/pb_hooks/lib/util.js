@@ -407,6 +407,25 @@ function dispatchWebhooks(app, eventType, workspaceID, payload) {
   }
 }
 
+const SECRET_VALUE_RE = /(sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{10,}|gho_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|hf_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{15,}|cote_nt_[A-Za-z0-9_-]{8,}|xox[bp]-[A-Za-z0-9-]{8,}|Bearer\s+[A-Za-z0-9._-]{12,}|-----BEGIN\s+[A-Z ]+KEY-----|AKIA[0-9A-Z]{16})/;
+
+function hasSecretPattern(val) {
+  if (typeof val === "string") return SECRET_VALUE_RE.test(val);
+  if (Array.isArray(val)) {
+    for (let i = 0; i < val.length; i++) {
+      if (hasSecretPattern(val[i])) return true;
+    }
+    return false;
+  }
+  if (val && typeof val === "object") {
+    const keys = Object.keys(val);
+    for (let i = 0; i < keys.length; i++) {
+      if (hasSecretPattern(val[keys[i]])) return true;
+    }
+  }
+  return false;
+}
+
 module.exports = {
   ALPHABET,
   randomCode,
@@ -414,6 +433,7 @@ module.exports = {
   utf8ByteLength,
   sliceUTF8,
   truncateJSON,
+  hasSecretPattern,
   resolveNodeFromToken,
   nodeOrDeny,
   ownerOrDeny,

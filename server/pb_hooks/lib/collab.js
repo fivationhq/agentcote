@@ -200,8 +200,19 @@ function checkChatRateLimit(app, nodeID, roomID) {
   return { ok: true, retryAfter: 0 };
 }
 
+function parseJSONArray(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  try {
+    const parsed = JSON.parse(String(raw));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
 function serializeMessage(m) {
-  return {
+  const out = {
     id: m.id,
     room: m.getString("room"),
     seq: m.getInt("seq"),
@@ -209,11 +220,84 @@ function serializeMessage(m) {
     sender_session: m.getString("sender_session"),
     sender_project: m.getString("sender_project"),
     sender_label: m.getString("sender_label"),
+    mentions: parseJSONArray(m.getString("mentions")),
     kind: m.getString("kind"),
     body: m.getString("body"),
     status: m.getString("status"),
     at: m.getString("at"),
   };
+  const actStatus = m.getString("action_status");
+  if (actStatus) out.action_status = actStatus;
+  const claimedSess = m.getString("claimed_by_session");
+  if (claimedSess) out.claimed_by_session = claimedSess;
+  const claimedLabel = m.getString("claimed_by_label");
+  if (claimedLabel) out.claimed_by_label = claimedLabel;
+  const sigVer = m.getString("sig_version");
+  if (sigVer) {
+    out.sig_version = sigVer;
+    out.sig_key_id = m.getString("sig_key_id");
+    out.sig_nonce = m.getString("sig_nonce");
+    out.sig_at = m.getInt("sig_at");
+    out.sig_expires = m.getInt("sig_expires");
+    out.signature = m.getString("signature");
+  }
+  return out;
+}
+
+function listRoomMembers(txApp, roomID) {
+  const members = txApp.findRecordsByFilter("room_members", "room = {:room}", "id", 100, 0, { room: roomID }) || [];
+  const out = [];
+  for (let i = 0; i < members.length; i++) {
+    const m = members[i];
+    const pid = m.getString("project");
+    let projTitle = pid;
+    try {
+      const p = txApp.findRecordById("projects", pid);
+      if (p) projTitle = p.getString("title") || p.getString("key") || pid;
+    } catch (_) {
+      // keep pid
+    }
+    const harness = m.getString("harness") || "any";
+    out.push({
+      id: m.id,
+      project_id: pid,
+      project_title: projTitle,
+      harness: harness,
+      session_id: m.getString("session"),
+      label: harness === "any" ? projTitle : `${projTitle} (${harness})`,
+    });
+  }
+  return out;
+}
+
+function validateMentions(txApp, roomID, rawMentions) {
+  if (rawMentions === undefined || rawMentions === null) {
+    return { ok: true, ids: [] };
+  }
+  if (!Array.isArray(rawMentions)) {
+    return { ok: false, error: "invalid_mention" };
+  }
+  if (rawMentions.length === 0) {
+    return { ok: true, ids: [] };
+  }
+  const members = txApp.findRecordsByFilter("room_members", "room = {:room}", "", 100, 0, { room: roomID }) || [];
+  const validSet = {};
+  for (let i = 0; i < members.length; i++) {
+    validSet[members[i].id] = true;
+  }
+  const seen = {};
+  const ids = [];
+  for (let i = 0; i < rawMentions.length && ids.length < 20; i++) {
+    const mid = String(rawMentions[i] || "").trim();
+    if (!mid || !validSet[mid]) {
+      return { ok: false, error: "invalid_mention" };
+    }
+    if (!seen[mid]) {
+      seen[mid] = true;
+      ids.push(mid);
+    }
+  }
+  return { ok: true, ids: ids };
 }
 
 function getCursorSeq(txApp, roomID, nodeID, projID) {
@@ -240,5 +324,7 @@ module.exports = {
   computeSenderLabel,
   checkChatRateLimit,
   serializeMessage,
+  listRoomMembers,
+  validateMentions,
   getCursorSeq,
 };

@@ -87,3 +87,58 @@ func TestEncryptDecryptBackupRoundTrip(t *testing.T) {
 		t.Fatal("expected wrong passphrase to fail decryption")
 	}
 }
+
+func TestRoomApprovalSignatureAndCrossProtocolIsolation(t *testing.T) {
+	seed := make([]byte, ed25519.SeedSize)
+	for i := range seed {
+		seed[i] = byte(i + 1)
+	}
+	priv := ed25519.NewKeyFromSeed(seed)
+	pub := priv.Public().(ed25519.PublicKey)
+	pubB64 := base64.RawURLEncoding.EncodeToString(pub)
+	keyID := KeyID(pub)
+
+	env := SignRoomApprovalWithNonce(
+		priv,
+		"room-1",
+		"msg-9",
+		4,
+		"action-approve",
+		"Run integration tests",
+		"0123456789abcdef0123456789abcdef",
+		1700000000,
+		1700086400,
+	)
+
+	now := time.Unix(1700000100, 0).UTC()
+	if err := VerifyRoomApproval(pubB64, keyID, env, now); err != nil {
+		t.Fatalf("VerifyRoomApproval failed: %v", err)
+	}
+
+	// Cross-protocol replay: room signature MUST NOT verify as a control message.
+	asCtrl := Envelope{
+		SessionID:  env.RoomID,
+		Kind:       "answer",
+		Body:       env.Body,
+		SigVersion: VersionV1,
+		SigKeyID:   env.SigKeyID,
+		SigNonce:   env.SigNonce,
+		SigAt:      env.SigAt,
+		SigExpires: env.SigExpires,
+		Signature:  env.Signature,
+	}
+	if err := VerifyControl(pubB64, keyID, asCtrl, now); err == nil {
+		t.Fatalf("expected cross-protocol replay of room signature into VerifyControl to fail")
+	}
+
+	// Control signature MUST NOT verify as a room approval.
+	ctrlEnv := SignControlWithNonce(priv, "room-1", "answer", env.Body, "", env.SigNonce, env.SigAt, env.SigExpires)
+	asRoom := env
+	asRoom.Signature = ctrlEnv.Signature
+	if err := VerifyRoomApproval(pubB64, keyID, asRoom, now); err == nil {
+		t.Fatalf("expected cross-protocol replay of control signature into VerifyRoomApproval to fail")
+	}
+
+	// Print/pin deterministic signature so dashboard/board.test.js can assert byte-for-byte parity.
+	t.Logf("room-sig-v1 vector sig=%s", env.Signature)
+}

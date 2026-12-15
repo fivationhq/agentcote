@@ -277,3 +277,119 @@ func DecryptBackup(backupJSON, passphrase string) (ed25519.PrivateKey, error) {
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
 }
+
+const (
+	// RoomSigVersion is the domain-separated signature version for room action approvals.
+	RoomSigVersion = "cote-room-sig-v1"
+)
+
+// RoomApprovalEnvelope carries a domain-separated Ed25519 owner approval signature
+// for a published room action/handoff/review card.
+type RoomApprovalEnvelope struct {
+	RoomID     string `json:"room_id"`
+	MessageID  string `json:"message_id"`
+	Seq        int    `json:"seq"`
+	Purpose    string `json:"purpose"`
+	Body       string `json:"body"`
+	SigVersion string `json:"sig_version"`
+	SigKeyID   string `json:"sig_key_id"`
+	SigNonce   string `json:"sig_nonce"`
+	SigAt      int64  `json:"sig_at"`
+	SigExpires int64  `json:"sig_expires"`
+	Signature  string `json:"signature"`
+}
+
+// CanonicalRoomApprovalBytes builds the exact 9-line UTF-8 signing payload shared with dashboard/crypto.js.
+func CanonicalRoomApprovalBytes(roomID, messageID string, seq int, purpose, body, nonce string, at, expires int64) []byte {
+	bodySum := sha256.Sum256([]byte(body))
+	s := fmt.Sprintf(
+		"cote-room-sig-v1\nroom:%s\nmessage:%s\nseq:%d\npurpose:%s\nbody_sha256:%s\nnonce:%s\nat:%d\nexpires:%d",
+		roomID,
+		messageID,
+		seq,
+		purpose,
+		hex.EncodeToString(bodySum[:]),
+		nonce,
+		at,
+		expires,
+	)
+	return []byte(s)
+}
+
+// SignRoomApprovalWithNonce signs a room approval envelope using a caller-provided nonce and timestamps.
+func SignRoomApprovalWithNonce(priv ed25519.PrivateKey, roomID, messageID string, seq int, purpose, body, nonce string, at, expires int64) RoomApprovalEnvelope {
+	pub := priv.Public().(ed25519.PublicKey)
+	canonical := CanonicalRoomApprovalBytes(roomID, messageID, seq, purpose, body, nonce, at, expires)
+	sig := ed25519.Sign(priv, canonical)
+	return RoomApprovalEnvelope{
+		RoomID:     roomID,
+		MessageID:  messageID,
+		Seq:        seq,
+		Purpose:    purpose,
+		Body:       body,
+		SigVersion: RoomSigVersion,
+		SigKeyID:   KeyID(pub),
+		SigNonce:   nonce,
+		SigAt:      at,
+		SigExpires: expires,
+		Signature:  base64.RawURLEncoding.EncodeToString(sig),
+	}
+}
+
+// SignRoomApproval signs a room approval envelope with a fresh 16-byte random hex nonce.
+func SignRoomApproval(priv ed25519.PrivateKey, roomID, messageID string, seq int, purpose, body string, now time.Time, ttl time.Duration) (RoomApprovalEnvelope, error) {
+	if ttl <= 0 {
+		ttl = DefaultTTL
+	}
+	nonceBytes := make([]byte, 16)
+	if _, err := rand.Read(nonceBytes); err != nil {
+		return RoomApprovalEnvelope{}, fmt.Errorf("generate nonce: %w", err)
+	}
+	nonce := hex.EncodeToString(nonceBytes)
+	at := now.UTC().Unix()
+	expires := now.UTC().Add(ttl).Unix()
+	return SignRoomApprovalWithNonce(priv, roomID, messageID, seq, purpose, body, nonce, at, expires), nil
+}
+
+// VerifyRoomApproval verifies a domain-separated cote-room-sig-v1 Ed25519 approval signature.
+func VerifyRoomApproval(pubKeyB64URL, pinnedKeyID string, env RoomApprovalEnvelope, now time.Time) error {
+	if strings.TrimSpace(env.SigVersion) != RoomSigVersion {
+		return fmt.Errorf("unsupported or missing sig_version %q", env.SigVersion)
+	}
+	if strings.TrimSpace(env.SigNonce) == "" {
+		return errors.New("missing sig_nonce")
+	}
+	if strings.TrimSpace(env.Signature) == "" {
+		return errors.New("missing signature")
+	}
+	pub, err := DecodePublicKey(pubKeyB64URL)
+	if err != nil {
+		return fmt.Errorf("pinned public key invalid: %w", err)
+	}
+	expectedID := KeyID(pub)
+	if pinnedKeyID != "" && !strings.EqualFold(strings.TrimSpace(pinnedKeyID), expectedID) {
+		return fmt.Errorf("pinned key_id mismatch: config=%s computed=%s", pinnedKeyID, expectedID)
+	}
+	if !strings.EqualFold(strings.TrimSpace(env.SigKeyID), expectedID) {
+		return fmt.Errorf("signature key_id %q does not match pinned key %s", env.SigKeyID, expectedID)
+	}
+	nowSec := now.UTC().Unix()
+	if env.SigAt <= 0 || env.SigExpires <= env.SigAt {
+		return errors.New("invalid signature timestamps")
+	}
+	if env.SigAt > nowSec+MaxClockSkewSec {
+		return fmt.Errorf("signature timestamp %d is too far in the future", env.SigAt)
+	}
+	if nowSec > env.SigExpires {
+		return fmt.Errorf("signature expired at %d (now %d)", env.SigExpires, nowSec)
+	}
+	sigBytes, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(env.Signature))
+	if err != nil || len(sigBytes) != ed25519.SignatureSize {
+		return errors.New("malformed ed25519 signature")
+	}
+	canonical := CanonicalRoomApprovalBytes(env.RoomID, env.MessageID, env.Seq, env.Purpose, env.Body, env.SigNonce, env.SigAt, env.SigExpires)
+	if !ed25519.Verify(pub, canonical, sigBytes) {
+		return errors.New("ed25519 room approval signature verification failed")
+	}
+	return nil
+}

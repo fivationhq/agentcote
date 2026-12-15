@@ -18,6 +18,7 @@ import (
 	"agentcote/cli/internal/projectkey"
 	"agentcote/cli/internal/rules"
 	"agentcote/cli/internal/secrets"
+	"agentcote/cli/internal/signing"
 )
 
 var ansiEscapeRe = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)|\x1b[@-Z\\-_]`)
@@ -178,6 +179,7 @@ func RunCollab(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 type collabSessionCtx struct {
 	Client     *coteclient.Client
+	Profile    *config.Profile
 	Token      string
 	ProjectKey string
 	SessionID  string
@@ -244,6 +246,7 @@ func resolveCollabSessionContext(profileFlag, harnessFlag, sessionFlag string) (
 
 	return &collabSessionCtx{
 		Client:     client,
+		Profile:    profile,
 		Token:      tok,
 		ProjectKey: key,
 		SessionID:  sid,
@@ -259,9 +262,13 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "Opt-in workspace chatrooms (Beta). Requires `cote collab set info`.")
 		fmt.Fprintln(stdout, "")
 		fmt.Fprintln(stdout, "Subcommands:")
-		fmt.Fprintln(stdout, "  rooms   List accessible rooms and unread counts")
-		fmt.Fprintln(stdout, "  read    Read messages in a room (wrapped in untrusted-peer framing)")
-		fmt.Fprintln(stdout, "  send    Post a note, ask, or answer to a room")
+		fmt.Fprintln(stdout, "  rooms    List accessible rooms and unread counts")
+		fmt.Fprintln(stdout, "  members  List members of a dm or group room (for --to mentions)")
+		fmt.Fprintln(stdout, "  read     Read messages in a room (wrapped in untrusted-peer framing)")
+		fmt.Fprintln(stdout, "  send     Post a note, ask, answer, handoff, review, or action to a room")
+		fmt.Fprintln(stdout, "  claim    Claim an approved action/handoff/review card (requires collab: act)")
+		fmt.Fprintln(stdout, "  done     Mark a claimed action card done (requires collab: act)")
+		fmt.Fprintln(stdout, "  cancel   Cancel an open/claimed action card (requires collab: act)")
 		if len(args) == 0 {
 			return 2
 		}
@@ -305,6 +312,44 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 
+	case "members":
+		fs := flag.NewFlagSet("chat members", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		harnessFlag := fs.String("harness", "", "harness name")
+		sessionFlag := fs.String("session-id", "", "harness session id")
+		profileFlag := fs.String("profile", "", "profile name")
+		jsonOut := fs.Bool("json", false, "output JSON")
+		if done, code := parseFlags(fs, subArgs); done {
+			return code
+		}
+		if fs.NArg() < 1 {
+			fmt.Fprintln(stderr, "error: usage: cote chat members <room>")
+			return 2
+		}
+		room := strings.TrimSpace(fs.Arg(0))
+		ctx, code, msg := resolveCollabSessionContext(*profileFlag, *harnessFlag, *sessionFlag)
+		if code != 0 {
+			fmt.Fprintln(stderr, msg)
+			return code
+		}
+		members, err := ctx.Client.ChatMembers(ctx.Token, room, ctx.ProjectKey, ctx.SessionID)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		if *jsonOut {
+			_ = json.NewEncoder(stdout).Encode(map[string]any{"members": members})
+			return 0
+		}
+		if len(members) == 0 {
+			fmt.Fprintln(stdout, "No explicit members (room #general uses implicit membership for standard projects).")
+			return 0
+		}
+		for _, m := range members {
+			fmt.Fprintf(stdout, "%s  %s\n", m.ID, m.Label)
+		}
+		return 0
+
 	case "read":
 		fs := flag.NewFlagSet("chat read", flag.ContinueOnError)
 		fs.SetOutput(stderr)
@@ -342,6 +387,31 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 			return 0
 		}
 		for _, m := range res.Messages {
+			isAction := m.Kind == "handoff" || m.Kind == "review" || m.Kind == "action"
+			if isAction && ctx.CollabCap != config.CollabAct {
+				fmt.Fprintf(stdout, "[ACTION CARD %s (#%d, %s) from %s — requires `cote collab set act` locally]\n",
+					m.ID, m.Seq, m.Kind, SanitizePeerText(m.SenderLabel))
+				continue
+			}
+			if isAction && ctx.Profile != nil && ctx.Profile.RequireSignedControl {
+				env := signing.RoomApprovalEnvelope{
+					RoomID:     m.Room,
+					MessageID:  m.ID,
+					Seq:        m.Seq,
+					Purpose:    "action-approve",
+					Body:       m.Body,
+					SigVersion: m.SigVersion,
+					SigKeyID:   m.SigKeyID,
+					SigNonce:   m.SigNonce,
+					SigAt:      m.SigAt,
+					SigExpires: m.SigExpires,
+					Signature:  m.Signature,
+				}
+				if err := signing.VerifyRoomApproval(ctx.Profile.OwnerPubKey, ctx.Profile.OwnerKeyID, env, time.Now()); err != nil {
+					fmt.Fprintf(stderr, "SECURITY: skipped unsigned/invalid action card %s (#%d): %v\n", m.ID, m.Seq, err)
+					continue
+				}
+			}
 			fmt.Fprintln(stdout, FormatUntrustedPeerMessage(res.Room.Name, m))
 		}
 		return 0
@@ -352,13 +422,14 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 		harnessFlag := fs.String("harness", "", "harness name")
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")
-		kindFlag := fs.String("kind", "note", "message kind (note, ask, answer)")
+		kindFlag := fs.String("kind", "note", "message kind (note, ask, answer, handoff, review, action)")
+		toFlag := fs.String("to", "", "optional member ID or label to @mention (dm/group rooms)")
 		jsonOut := fs.Bool("json", false, "output JSON")
 		if done, code := parseFlags(fs, subArgs); done {
 			return code
 		}
 		if fs.NArg() < 2 {
-			fmt.Fprintln(stderr, "error: usage: cote chat send [--kind note|ask|answer] <room> <message>")
+			fmt.Fprintln(stderr, "error: usage: cote chat send [--to <member>] [--kind note|ask|answer|handoff|review|action] <room> <message>")
 			return 2
 		}
 		room := strings.TrimSpace(fs.Arg(0))
@@ -372,7 +443,28 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, msg)
 			return code
 		}
-		res, err := ctx.Client.ChatSend(ctx.Token, room, ctx.ProjectKey, ctx.SessionID, *kindFlag, body)
+		var mentions []string
+		if target := strings.TrimSpace(*toFlag); target != "" {
+			members, err := ctx.Client.ChatMembers(ctx.Token, room, ctx.ProjectKey, ctx.SessionID)
+			if err != nil {
+				fmt.Fprintf(stderr, "error: resolve --to member: %v\n", err)
+				return 1
+			}
+			matchedID := ""
+			lowerTarget := strings.ToLower(strings.TrimPrefix(target, "@"))
+			for _, m := range members {
+				if m.ID == target || strings.ToLower(m.Label) == lowerTarget || strings.ToLower(m.ProjectTitle) == lowerTarget {
+					matchedID = m.ID
+					break
+				}
+			}
+			if matchedID == "" {
+				fmt.Fprintf(stderr, "error: no room member matched --to %q (run `cote chat members %s`)\n", target, room)
+				return 1
+			}
+			mentions = append(mentions, matchedID)
+		}
+		res, err := ctx.Client.ChatSend(ctx.Token, room, ctx.ProjectKey, ctx.SessionID, *kindFlag, body, mentions...)
 		if err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)
 			return 1
@@ -389,6 +481,42 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 		if res.AutoPaused {
 			fmt.Fprintln(stdout, "Note: room turn budget reached; room is now paused for owner review.")
 		}
+		return 0
+
+	case "claim", "done", "cancel":
+		fs := flag.NewFlagSet("chat "+sub, flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		harnessFlag := fs.String("harness", "", "harness name")
+		sessionFlag := fs.String("session-id", "", "harness session id")
+		profileFlag := fs.String("profile", "", "profile name")
+		jsonOut := fs.Bool("json", false, "output JSON")
+		if done, code := parseFlags(fs, subArgs); done {
+			return code
+		}
+		if fs.NArg() < 1 {
+			fmt.Fprintf(stderr, "error: usage: cote chat %s <message_id>\n", sub)
+			return 2
+		}
+		msgID := strings.TrimSpace(fs.Arg(0))
+		ctx, code, msg := resolveCollabSessionContext(*profileFlag, *harnessFlag, *sessionFlag)
+		if code != 0 {
+			fmt.Fprintln(stderr, msg)
+			return code
+		}
+		if ctx.CollabCap != config.CollabAct {
+			fmt.Fprintln(stderr, "error: action cards require `cote collab set act` locally")
+			return 1
+		}
+		updated, err := ctx.Client.ChatAction(ctx.Token, msgID, ctx.ProjectKey, ctx.SessionID, sub)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		if *jsonOut {
+			_ = json.NewEncoder(stdout).Encode(updated)
+			return 0
+		}
+		fmt.Fprintf(stdout, "Action card %s -> %s.\n", updated.ID, updated.ActionStatus)
 		return 0
 
 	default:

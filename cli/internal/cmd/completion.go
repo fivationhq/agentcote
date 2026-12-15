@@ -66,6 +66,9 @@ _cote() {
     'collab:Inspect or set local opt-in collaboration level (Beta)'
     'chat:Read or post in workspace collaboration chatrooms (Beta)'
     'peers:List non-isolated peer sessions in the current workspace (Beta)'
+    'memory:List or propose curated shared workspace memory entries (Beta)'
+    'claim:Acquire, list, or release advisory TTL branch/file claims (Beta)'
+    'resources:Probe/report non-secret compute, credits, and subscription quotas (Beta)'
     'trust:Pin owner Ed25519 control signing key and enforcement'
     'inbox:Lease and acknowledge queued owner messages (control mode)'
     'listen:Subscribe to SSE wake-up events for queued messages (control mode)'
@@ -162,7 +165,7 @@ _cote_completions() {
   prev="${COMP_WORDS[COMP_CWORD-1]}"
   cmd="${COMP_WORDS[1]}"
 
-  local commands="init login enroll rules setup-harness doctor add link remove unregister projects context scan status mode collab chat peers trust inbox listen emit update debug ls watch owner-login steer hook-test completion reset help version"
+  local commands="init login enroll rules setup-harness doctor add link remove unregister projects context scan status mode collab chat peers memory claim resources trust inbox listen emit update debug ls watch owner-login steer hook-test completion reset help version"
 
   if [[ ${COMP_CWORD} -eq 1 ]]; then
     COMPREPLY=( $(compgen -W "${commands}" -- "${cur}") )
@@ -229,6 +232,9 @@ complete -c cote -n "__fish_use_subcommand" -a "mode" -d "Inspect or set local m
 complete -c cote -n "__fish_use_subcommand" -a "collab" -d "Inspect or set local opt-in collaboration level (Beta)"
 complete -c cote -n "__fish_use_subcommand" -a "chat" -d "Read or post in workspace collaboration chatrooms (Beta)"
 complete -c cote -n "__fish_use_subcommand" -a "peers" -d "List non-isolated peer sessions in the current workspace (Beta)"
+complete -c cote -n "__fish_use_subcommand" -a "memory" -d "List or propose curated shared workspace memory entries (Beta)"
+complete -c cote -n "__fish_use_subcommand" -a "claim" -d "Acquire, list, or release advisory TTL branch/file claims (Beta)"
+complete -c cote -n "__fish_use_subcommand" -a "resources" -d "Probe/report non-secret compute, credits, and subscription quotas (Beta)"
 complete -c cote -n "__fish_use_subcommand" -a "inbox" -d "Lease and acknowledge queued owner messages (control mode)"
 complete -c cote -n "__fish_use_subcommand" -a "listen" -d "Subscribe to SSE wake-up events for queued messages"
 complete -c cote -n "__fish_use_subcommand" -a "emit" -d "Emit a session event (monitor-only, always exits 0)"

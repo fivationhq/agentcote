@@ -37,6 +37,9 @@ type seededFixture struct {
 	roomMemberID  string
 	roomCursorID  string
 	roomMessageID string
+	memoryID      string
+	claimID       string
+	nodeResID     string
 }
 
 func mustCreate(t *testing.T, c *Client, col string, body map[string]any) string {
@@ -204,6 +207,29 @@ func seedRulesFixture(t *testing.T, hub *Hub) *seededFixture {
 		"body":         "Welcome to #general",
 		"status":       "published",
 		"at":           "2026-12-15 08:00:00.000Z",
+	})
+	f.memoryID = mustCreate(t, hub.Super, "workspace_memory", map[string]any{
+		"workspace": f.wsAcmeID,
+		"key":       "git-signoff",
+		"category":  "rule",
+		"body":      "Always commit with -s",
+		"verified":  false,
+		"status":    "published",
+	})
+	f.claimID = mustCreate(t, hub.Super, "claims", map[string]any{
+		"workspace":    f.wsAcmeID,
+		"project":      f.projAcmeID,
+		"session":      f.sessA1ID,
+		"resource":     "branch:main",
+		"note":         "updating docs",
+		"holder_label": "claude-code@mbp",
+		"expires_at":   "2027-01-01 00:00:00.000Z",
+	})
+	f.nodeResID = mustCreate(t, hub.Super, "node_resources", map[string]any{
+		"node":             f.nodeA1ID,
+		"workspace":        f.wsAcmeID,
+		"share_with_peers": false,
+		"hardware":         map[string]any{"cpus": 8},
 	})
 
 	return f
@@ -506,6 +532,9 @@ func TestSecRuleMatrix(t *testing.T) {
 		"room_members",
 		"room_cursors",
 		"room_messages",
+		"workspace_memory",
+		"claims",
+		"node_resources",
 	}
 
 	// Target record IDs to test view/update/delete against (scoped to A1 where applicable).
@@ -562,6 +591,12 @@ func TestSecRuleMatrix(t *testing.T) {
 			return f.roomCursorID
 		case "room_messages":
 			return f.roomMessageID
+		case "workspace_memory":
+			return f.memoryID
+		case "claims":
+			return f.claimID
+		case "node_resources":
+			return f.nodeResID
 		default:
 			return ""
 		}
@@ -753,6 +788,28 @@ func TestSecRuleMatrix(t *testing.T) {
 				"status":       "pending",
 				"at":           "2026-12-15 08:01:00.000Z",
 			}
+		case "workspace_memory":
+			return map[string]any{
+				"workspace": f.wsAcmeID,
+				"key":       fmt.Sprintf("mem-%d", createSeq),
+				"category":  "gotcha",
+				"body":      "test memory body",
+				"status":    "proposed",
+			}
+		case "claims":
+			return map[string]any{
+				"workspace":  f.wsAcmeID,
+				"project":    f.projAcmeID,
+				"session":    f.sessA1ID,
+				"resource":   fmt.Sprintf("path:file-%d.go", createSeq),
+				"expires_at": "2027-01-01 00:00:00.000Z",
+			}
+		case "node_resources":
+			return map[string]any{
+				"node":      f.nodeA2ID,
+				"workspace": f.wsAcmeID,
+				"hardware":  map[string]any{"cpus": 4},
+			}
 		default:
 			return nil
 		}
@@ -796,6 +853,12 @@ func TestSecRuleMatrix(t *testing.T) {
 			return map[string]any{"last_read_seq": 2}
 		case "room_messages":
 			return map[string]any{"body": "Updated note"}
+		case "workspace_memory":
+			return map[string]any{"body": "Updated memory"}
+		case "claims":
+			return map[string]any{"note": "Updated note"}
+		case "node_resources":
+			return map[string]any{"share_with_peers": true}
 		default:
 			return map[string]any{}
 		}

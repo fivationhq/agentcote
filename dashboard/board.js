@@ -2099,6 +2099,7 @@ export const NAV_SECTIONS = {
       { path: '/nodes', href: '#/nodes', label: 'Nodes' },
       { path: '/enroll', href: '#/enroll', label: 'Enroll' },
       { path: '/workspaces', href: '#/workspaces', label: 'Workspaces' },
+      { path: '/resources', href: '#/resources', label: 'Resources' },
     ],
   },
   system: {
@@ -2122,7 +2123,7 @@ export function resolveNavSection(routePath) {
   if (!raw.startsWith('/')) raw = '/' + raw;
   if (raw === '/login' || raw.startsWith('/setup/')) return '';
   if (raw === '/chat') return 'chat';
-  if (raw === '/nodes' || raw === '/enroll' || raw === '/workspaces') return 'fleet';
+  if (raw === '/nodes' || raw === '/enroll' || raw === '/workspaces' || raw === '/resources') return 'fleet';
   if (raw === '/doctor' || raw === '/help') return 'system';
   if (raw === '/account') return 'account';
   if (raw.startsWith('/p/')) return 'board';
@@ -2180,10 +2181,20 @@ export function renderChatMessageRow(doc, msg, actions = {}) {
 
   const metaParts = [];
   if (msg && msg.kind) metaParts.push(String(msg.kind));
+  if (msg && msg.action_status) {
+    metaParts.push(
+      msg.claimed_by_label
+        ? `${msg.action_status} by ${msg.claimed_by_label}`
+        : String(msg.action_status)
+    );
+  }
   if (isPending) {
     metaParts.push('Pending approval');
   } else if (msg && msg.seq) {
     metaParts.push(`#${msg.seq}`);
+  }
+  if (msg && msg.sig_version === 'cote-room-sig-v1' && msg.signature) {
+    metaParts.push('Signed approval');
   }
   if (msg && msg.at) metaParts.push(ageLabel(msg.at));
 
@@ -2191,6 +2202,19 @@ export function renderChatMessageRow(doc, msg, actions = {}) {
   meta.textContent = metaParts.join(' · ');
   head.appendChild(meta);
   row.appendChild(head);
+
+  if (msg && Array.isArray(msg.mentions) && msg.mentions.length > 0) {
+    const mentionsRow = doc.createElement('div');
+    mentionsRow.className = 'chat-msg__mentions';
+    const labelMap = (actions && actions.memberLabels) || {};
+    for (const mid of msg.mentions) {
+      const chip = doc.createElement('span');
+      chip.className = 'tag-chip';
+      chip.textContent = `@${labelMap[mid] || mid}`;
+      mentionsRow.appendChild(chip);
+    }
+    row.appendChild(mentionsRow);
+  }
 
   const body = doc.createElement('p');
   body.className = 'chat-msg__body';
@@ -2227,4 +2251,26 @@ export function renderChatMessageRow(doc, msg, actions = {}) {
   }
 
   return row;
+}
+
+export function formatQuotaReset(resetAt, nowMs = Date.now()) {
+  if (!resetAt) return '';
+  const ts = Date.parse(String(resetAt));
+  if (Number.isNaN(ts)) return '';
+  const diffSec = Math.floor((ts - nowMs) / 1000);
+  if (diffSec <= 0) return 'Reset due';
+  const days = Math.floor(diffSec / 86400);
+  const hours = Math.floor((diffSec % 86400) / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  if (days > 0) return `Resets in ${days}d ${hours}h`;
+  if (hours > 0) return `Resets in ${hours}h ${mins}m`;
+  return `Resets in ${Math.max(1, mins)}m`;
+}
+
+export function isResourceStale(updatedAt, refreshIntervalMin = 60, nowMs = Date.now()) {
+  if (!updatedAt) return true;
+  const ts = Date.parse(String(updatedAt));
+  if (Number.isNaN(ts)) return true;
+  const mins = Math.max(5, Number(refreshIntervalMin) || 60);
+  return nowMs - ts > mins * 60 * 1000;
 }

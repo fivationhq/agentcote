@@ -33,12 +33,16 @@ import {
   TOUR_STEPS,
   evaluateTourProgress,
   renderChatMessageRow,
+  formatQuotaReset,
+  isResourceStale,
 } from './board.js';
 import {
   hexToBytes,
   importSeedKeyPair,
   signControlMessage,
   verifyControlMessage,
+  signRoomApproval,
+  verifyRoomApproval,
   encryptSigningBackup,
   decryptSigningBackup,
 } from './crypto.js';
@@ -1176,7 +1180,7 @@ test('resolveNavSection and resolveAccountTab map all routes and tabs cleanly', 
   assert.equal(resolveNavSection('/setup/tok-1'), '');
   assert.equal(resolveNavSection('/unknown-path'), 'board');
 
-  assert.equal(NAV_SECTIONS.fleet.tabs.length, 3);
+  assert.equal(NAV_SECTIONS.fleet.tabs.length, 4);
   assert.equal(NAV_SECTIONS.system.tabs.length, 2);
 
   assert.equal(resolveAccountTab(''), 'session');
@@ -1305,4 +1309,69 @@ test('resolveNavSection handles /chat and renderChatMessageRow renders safely wi
   assert.ok(ownerRow.className.includes('chat-msg--owner'));
   assert.equal(ownerRow.querySelectorAll('button').length, 0);
   assert.ok(ownerRow.textContent.includes('#4'));
+});
+
+test('cote-room-sig-v1 matches Go signing_test.go known-answer vector byte-for-byte', async () => {
+  const seed = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) seed[i] = i + 1;
+  const kp = await importSeedKeyPair(seed);
+
+  const env = await signRoomApproval(seed, {
+    room_id: 'room-1',
+    message_id: 'msg-9',
+    seq: 4,
+    purpose: 'action-approve',
+    body: 'Run integration tests',
+    nonce: '0123456789abcdef0123456789abcdef',
+    nowSec: 1700000000,
+    ttlSec: 86400,
+  });
+
+  assert.equal(env.sig_version, 'cote-room-sig-v1');
+  assert.equal(
+    env.signature,
+    'Gh3IiFpC0rvyBv4x-TnkrmzDrrxaCkBbRuYblaYi7yZpGd5D9NHsUImpH-v-t5bXNagDJ8F3a0wniCYumAyACA'
+  );
+  const ok = await verifyRoomApproval(
+    kp.publicKeyB64,
+    kp.keyId,
+    { ...env, room_id: 'room-1', message_id: 'msg-9', seq: 4, purpose: 'action-approve', body: 'Run integration tests' },
+    1700000100
+  );
+  assert.equal(ok, true);
+});
+
+test('resolveNavSection handles /resources, formatQuotaReset, isResourceStale, and chat action/mention badges', () => {
+  assert.equal(resolveNavSection('/resources'), 'fleet');
+  assert.equal(NAV_SECTIONS.fleet.tabs.length, 4);
+
+  const nowMs = Date.parse('2026-12-15T12:00:00Z');
+  assert.equal(formatQuotaReset('2026-12-15T15:30:00Z', nowMs), 'Resets in 3h 30m');
+  assert.equal(formatQuotaReset('2026-12-15T11:00:00Z', nowMs), 'Reset due');
+  assert.equal(isResourceStale('2026-12-15T11:30:00Z', 60, nowMs), false);
+  assert.equal(isResourceStale('2026-12-15T10:30:00Z', 60, nowMs), true);
+
+  const { document: doc } = parseHTML('<!doctype html><html><body></body></html>');
+  const row = renderChatMessageRow(
+    doc,
+    {
+      id: 'act-1',
+      sender_type: 'agent',
+      sender_label: 'claude-code@mbp · api',
+      kind: 'handoff',
+      action_status: 'claimed',
+      claimed_by_label: 'antigravity@mbp · api',
+      mentions: ['mem-1'],
+      sig_version: 'cote-room-sig-v1',
+      signature: 'sig-abc',
+      body: 'Review PR #4',
+      status: 'published',
+      seq: 7,
+      at: '2026-12-15T11:55:00Z',
+    },
+    { memberLabels: { 'mem-1': 'API (antigravity)' } }
+  );
+  assert.ok(row.textContent.includes('claimed by antigravity@mbp · api'));
+  assert.ok(row.textContent.includes('Signed approval'));
+  assert.ok(row.textContent.includes('@API (antigravity)'));
 });

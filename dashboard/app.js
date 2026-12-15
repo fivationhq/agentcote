@@ -32,12 +32,15 @@ import {
   TOUR_STEPS,
   evaluateTourProgress,
   renderChatMessageRow,
+  formatQuotaReset,
+  isResourceStale,
 } from './board.js';
 import {
   isEd25519Supported,
   formatKeyId,
   generateSigningKeyPair,
   signControlMessage,
+  signRoomApproval,
   encryptSigningBackup,
   decryptSigningBackup,
   saveLocalSigningKey,
@@ -685,6 +688,9 @@ function parseRoute() {
   }
   if (path === '/chat') {
     return { name: 'chat', path, query };
+  }
+  if (path === '/resources') {
+    return { name: 'resources', path, query };
   }
   if (path === '/workspaces') {
     return { name: 'workspaces', path, query };
@@ -6339,9 +6345,319 @@ function renderAccount(initialTab = '') {
 function renderChat(initialRoomId = '') {
   let disposed = false;
   let activeRoomId = initialRoomId || '';
+  let activeSubTab = 'rooms'; // 'rooms' | 'memory' | 'claims'
+  let lastStandardProjects = [];
+  let lastRooms = [];
   const msgBox = el('div');
   const roomsHost = el('div', { className: 'chat-rooms' });
   const threadPanel = el('section', { className: 'panel' });
+  const memoryPanel = el('section', { className: 'panel panel--wide', hidden: true });
+  const claimsPanel = el('section', { className: 'panel panel--wide', hidden: true });
+  const chatLayoutEl = el('div', { className: 'chat-layout' }, [
+    el('section', { className: 'panel' }, [
+      el('div', { className: 'page-header', style: 'margin-bottom: 10px;' }, [
+        el('h2', { className: 'panel__title', text: 'Rooms' }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--sm btn--primary',
+          text: '+ New room',
+          onClick: () => openNewRoomModal(),
+        }),
+      ]),
+      roomsHost,
+    ]),
+    threadPanel,
+  ]);
+
+  const tabBar = el('nav', { className: 'tabs', 'aria-label': 'Collaboration tabs' });
+  function drawSubTabs() {
+    const defs = [
+      { id: 'rooms', label: 'Rooms' },
+      { id: 'memory', label: 'Shared Memory' },
+      { id: 'claims', label: 'Active Claims' },
+    ];
+    tabBar.replaceChildren(
+      ...defs.map((d) =>
+        el('button', {
+          type: 'button',
+          className: activeSubTab === d.id ? 'tab tab--active' : 'tab',
+          text: d.label,
+          onClick: () => {
+            activeSubTab = d.id;
+            drawSubTabs();
+            chatLayoutEl.hidden = activeSubTab !== 'rooms';
+            memoryPanel.hidden = activeSubTab !== 'memory';
+            claimsPanel.hidden = activeSubTab !== 'claims';
+            if (activeSubTab === 'memory') loadMemory();
+            if (activeSubTab === 'claims') loadClaims();
+          },
+        })
+      )
+    );
+  }
+  drawSubTabs();
+
+  function openNewRoomModal() {
+    const wsSeen = new Map();
+    for (const r of lastRooms) {
+      if (r.workspace_id && !wsSeen.has(r.workspace_id)) {
+        wsSeen.set(r.workspace_id, r.workspace_name || r.workspace_id);
+      }
+    }
+    const wsEntries = Array.from(wsSeen.entries());
+    const modalMsg = el('div');
+    const wsSelect = el(
+      'select',
+      { className: 'input' },
+      wsEntries.map(([id, name]) => el('option', { value: id, text: name }))
+    );
+    const kindSelect = el('select', { className: 'input' }, [
+      el('option', { value: 'dm', text: '1-to-1 DM (2 members)' }),
+      el('option', { value: 'group', text: 'N-to-N Group (2+ members)' }),
+    ]);
+    const nameInput = el('input', {
+      className: 'input',
+      type: 'text',
+      placeholder: 'Room name (e.g. release-v1; optional for DM)',
+    });
+    const policySelect = el('select', { className: 'input' }, [
+      el('option', { value: 'moderated', text: 'Moderated (approve agent posts)' }),
+      el('option', { value: 'open', text: 'Open (auto-publish info posts)' }),
+    ]);
+    const membersHost = el('div', { className: 'chat-rooms' });
+    const selectedMembers = [];
+
+    function renderMemberPicker() {
+      const wsId = wsSelect.value;
+      const projs = lastStandardProjects.filter((p) => p.workspace_id === wsId);
+      if (projs.length === 0) {
+        membersHost.replaceChildren(
+          el('p', {
+            className: 'page-subtitle',
+            text: 'No Standard projects in this workspace yet. Opt projects into Standard under Project -> Settings first.',
+          })
+        );
+        return;
+      }
+      membersHost.replaceChildren(
+        ...projs.map((p) => {
+          const cb = el('input', { type: 'checkbox' });
+          const harnessSel = el('select', { className: 'input', style: 'width:auto;' }, [
+            el('option', { value: 'any', text: 'any harness' }),
+            el('option', { value: 'claude-code', text: 'claude-code' }),
+            el('option', { value: 'antigravity', text: 'antigravity' }),
+            el('option', { value: 'codex', text: 'codex' }),
+          ]);
+          const entry = { project_id: p.id, cb, harnessSel };
+          selectedMembers.push(entry);
+          return el('div', { className: 'chat-controls' }, [
+            el('label', { className: 'field field--inline' }, [cb, el('span', { text: p.title })]),
+            harnessSel,
+          ]);
+        })
+      );
+    }
+    wsSelect.addEventListener('change', () => {
+      selectedMembers.length = 0;
+      renderMemberPicker();
+    });
+    renderMemberPicker();
+
+    const createBtn = el('button', {
+      type: 'button',
+      className: 'btn btn--primary',
+      text: 'Create room',
+      onClick: async () => {
+        const picked = selectedMembers
+          .filter((m) => m.cb.checked)
+          .map((m) => ({ project_id: m.project_id, harness: m.harnessSel.value }));
+        if (picked.length < 2) {
+          showAlert(modalMsg, 'error', 'Pick at least 2 Standard projects.');
+          return;
+        }
+        createBtn.disabled = true;
+        try {
+          const res = await pb.send('/api/cote/chat/room/create', {
+            method: 'POST',
+            body: {
+              workspace_id: wsSelect.value,
+              kind: kindSelect.value,
+              name: nameInput.value.trim(),
+              policy: policySelect.value,
+              members: picked,
+            },
+          });
+          closeActiveModal();
+          await loadChat(res && res.room ? res.room.id : undefined);
+        } catch (err) {
+          showAlert(modalMsg, 'error', `Create room failed: ${errorMessage(err)}`);
+          createBtn.disabled = false;
+        }
+      },
+    });
+
+    openModal(
+      'New Collaboration Room',
+      'Create a 1-to-1 DM or N-to-N group room from opted-in Standard projects.',
+      el('div', {}, [
+        modalMsg,
+        el('label', { className: 'field' }, [el('span', { className: 'field__label', text: 'Workspace' }), wsSelect]),
+        el('label', { className: 'field' }, [el('span', { className: 'field__label', text: 'Room type' }), kindSelect]),
+        el('label', { className: 'field' }, [el('span', { className: 'field__label', text: 'Room name' }), nameInput]),
+        el('label', { className: 'field' }, [el('span', { className: 'field__label', text: 'Policy' }), policySelect]),
+        el('div', { className: 'field' }, [el('span', { className: 'field__label', text: 'Members (Standard projects only)' }), membersHost]),
+      ]),
+      [el('button', { type: 'button', className: 'btn', text: 'Cancel', onClick: closeActiveModal }), createBtn]
+    );
+  }
+
+  async function loadMemory() {
+    if (disposed) return;
+    try {
+      const data = await pb.send('/api/cote/memory/all', { method: 'GET' });
+      if (disposed) return;
+      const entries = Array.isArray(data && data.entries) ? data.entries : [];
+      const wsOptions = [];
+      const seenWs = new Set();
+      for (const r of lastRooms) {
+        if (r.workspace_id && !seenWs.has(r.workspace_id)) {
+          seenWs.add(r.workspace_id);
+          wsOptions.push(el('option', { value: r.workspace_id, text: r.workspace_name || r.workspace_id }));
+        }
+      }
+      const wsSel = el('select', { className: 'input' }, wsOptions);
+      const keyIn = el('input', { className: 'input', type: 'text', placeholder: 'key-slug (e.g. git-signoff-rule)' });
+      const catSel = el('select', { className: 'input' }, [
+        el('option', { value: 'decision', text: 'Decision' }),
+        el('option', { value: 'rule', text: 'Rule' }),
+        el('option', { value: 'contract', text: 'Contract' }),
+        el('option', { value: 'gotcha', text: 'Gotcha' }),
+      ]);
+      const bodyIn = el('textarea', { className: 'input', rows: 2, maxLength: 2000, placeholder: 'Shared workspace fact or decision (never secrets)…' });
+      const verifyCheck = el('input', { type: 'checkbox', checked: true });
+      const saveMemBtn = el('button', {
+        type: 'button',
+        className: 'btn btn--sm btn--primary',
+        text: 'Save memory',
+        onClick: async () => {
+          if (!wsSel.value || !keyIn.value.trim() || !bodyIn.value.trim()) return;
+          saveMemBtn.disabled = true;
+          try {
+            await pb.send('/api/cote/memory/save', {
+              method: 'POST',
+              body: {
+                workspace_id: wsSel.value,
+                key: keyIn.value.trim(),
+                category: catSel.value,
+                body: bodyIn.value.trim(),
+                verify: verifyCheck.checked,
+              },
+            });
+            keyIn.value = '';
+            bodyIn.value = '';
+            await loadMemory();
+          } catch (err) {
+            showAlert(msgBox, 'error', `Save memory failed: ${errorMessage(err)}`);
+            saveMemBtn.disabled = false;
+          }
+        },
+      });
+
+      const listNodes =
+        entries.length === 0
+          ? [el('p', { className: 'page-subtitle', text: 'No workspace memory entries yet.' })]
+          : entries.map((e) => {
+              const acts = [];
+              if (!e.owner_verified) {
+                acts.push(
+                  el('button', {
+                    type: 'button',
+                    className: 'btn btn--sm btn--primary',
+                    text: 'Verify & pin',
+                    onClick: async () => {
+                      await pb.send('/api/cote/memory/verify', { method: 'POST', body: { id: e.id, decision: 'verify' } });
+                      await loadMemory();
+                    },
+                  })
+                );
+              } else {
+                acts.push(
+                  el('button', {
+                    type: 'button',
+                    className: 'btn btn--sm',
+                    text: 'Unverify',
+                    onClick: async () => {
+                      await pb.send('/api/cote/memory/verify', { method: 'POST', body: { id: e.id, decision: 'unverify' } });
+                      await loadMemory();
+                    },
+                  })
+                );
+              }
+              acts.push(
+                el('button', {
+                  type: 'button',
+                  className: 'btn btn--sm btn--danger',
+                  text: 'Archive',
+                  onClick: async () => {
+                    await pb.send('/api/cote/memory/verify', { method: 'POST', body: { id: e.id, decision: 'archive' } });
+                    await loadMemory();
+                  },
+                })
+              );
+              return el('article', { className: `chat-msg${e.owner_verified ? ' chat-msg--owner' : ''}` }, [
+                el('div', { className: 'chat-msg__head' }, [
+                  el('span', { className: 'chat-msg__sender', text: `${e.workspace_name || ''} · ${e.key}` }),
+                  el('span', {
+                    text: `${e.category} · ${e.owner_verified ? 'Owner-verified' : e.status}`,
+                  }),
+                ]),
+                el('p', { className: 'chat-msg__body', text: e.body }),
+                el('div', { className: 'actions' }, acts),
+              ]);
+            });
+
+      memoryPanel.replaceChildren(
+        el('h2', { className: 'panel__title', text: 'Curated Shared Workspace Memory (Beta)' }),
+        el('p', { className: 'page-subtitle', text: 'Owner-verified entries are surfaced in `cote context` and `cote memory list` for opted-in Standard projects.' }),
+        el('div', { className: 'card', style: 'margin-bottom: 14px;' }, [
+          el('div', { className: 'chat-controls' }, [wsSel, keyIn, catSel]),
+          bodyIn,
+          el('label', { className: 'field field--inline' }, [verifyCheck, el('span', { text: 'Pin as Owner-verified' })]),
+          el('div', { className: 'actions' }, [saveMemBtn]),
+        ]),
+        el('div', { className: 'chat-rooms' }, listNodes)
+      );
+    } catch (err) {
+      showAlert(msgBox, 'error', `Failed to load memory: ${errorMessage(err)}`);
+    }
+  }
+
+  async function loadClaims() {
+    if (disposed) return;
+    try {
+      const data = await pb.send('/api/cote/claims/all', { method: 'GET' });
+      if (disposed) return;
+      const claims = Array.isArray(data && data.claims) ? data.claims : [];
+      const rows =
+        claims.length === 0
+          ? [el('p', { className: 'page-subtitle', text: 'No active advisory claims. Sessions can coordinate edits with `cote claim branch:main`.' })]
+          : claims.map((c) =>
+              el('article', { className: 'chat-msg' }, [
+                el('div', { className: 'chat-msg__head' }, [
+                  el('span', { className: 'chat-msg__sender', text: `${c.workspace_name || ''} · ${c.project_title || ''} · ${c.resource}` }),
+                  el('span', { text: `${c.holder_label} · expires ${formatQuotaReset(c.expires_at) || c.expires_at}` }),
+                ]),
+                c.note ? el('p', { className: 'chat-msg__body', text: c.note }) : null,
+              ])
+            );
+      claimsPanel.replaceChildren(
+        el('h2', { className: 'panel__title', text: 'Active Advisory Claims (Beta)' }),
+        el('div', { className: 'chat-rooms' }, rows)
+      );
+    } catch (err) {
+      showAlert(msgBox, 'error', `Failed to load claims: ${errorMessage(err)}`);
+    }
+  }
 
   async function loadChat(roomIdOverride) {
     if (disposed) return;
@@ -6351,6 +6667,11 @@ function renderChat(initialRoomId = '') {
       const data = await pb.send(`/api/cote/chat/overview${q}`, { method: 'GET' });
       if (disposed) return;
       const rooms = Array.isArray(data && data.rooms) ? data.rooms : [];
+      lastRooms = rooms;
+      lastStandardProjects = Array.isArray(data && data.standard_projects) ? data.standard_projects : [];
+      const members = Array.isArray(data && data.members) ? data.members : [];
+      const memberLabels = {};
+      for (const m of members) memberLabels[m.id] = m.label || m.project_title || m.id;
       activeRoomId = (data && data.active_room_id) || activeRoomId;
       const messages = Array.isArray(data && data.messages) ? data.messages : [];
 
@@ -6370,7 +6691,8 @@ function renderChat(initialRoomId = '') {
       roomsHost.replaceChildren(
         ...rooms.map((r) => {
           const isActive = r.id === activeRoomId;
-          const topChildren = [el('span', { text: `${r.workspace_name || 'Workspace'} · #${r.name}` })];
+          const prefix = r.kind === 'dm' ? 'DM ' : '#';
+          const topChildren = [el('span', { text: `${r.workspace_name || 'Workspace'} · ${prefix}${r.name}` })];
           if (r.pending_count > 0) {
             topChildren.push(
               el('span', { className: 'badge badge--warn', text: `${r.pending_count} pending` })
@@ -6386,6 +6708,7 @@ function renderChat(initialRoomId = '') {
             [
               el('div', { className: 'chat-room-btn__top' }, topChildren),
               el('div', { className: 'chat-room-btn__meta' }, [
+                el('span', { text: r.kind }),
                 el('span', { text: r.policy }),
                 el('span', { text: `turns ${r.turns_used}/${r.turn_budget}` }),
               ]),
@@ -6399,7 +6722,7 @@ function renderChat(initialRoomId = '') {
 
       const policySelect = el('select', { className: 'input', 'aria-label': 'Room policy' }, [
         el('option', { value: 'moderated', text: 'Moderated (approve posts)', selected: activeRoom.policy === 'moderated' }),
-        el('option', { value: 'open', text: 'Open (auto-publish)', selected: activeRoom.policy === 'open' }),
+        el('option', { value: 'open', text: 'Open (auto-publish info)', selected: activeRoom.policy === 'open' }),
         el('option', { value: 'paused', text: 'Paused (read-only)', selected: activeRoom.policy === 'paused' }),
       ]);
       policySelect.addEventListener('change', async () => {
@@ -6439,6 +6762,15 @@ function renderChat(initialRoomId = '') {
         },
       });
 
+      const membersBar =
+        members.length > 0
+          ? el(
+              'div',
+              { className: 'res-chips', style: 'margin-bottom: 10px;' },
+              members.map((m) => el('span', { className: 'tag-chip', text: m.label }))
+            )
+          : null;
+
       const threadHost = el('div', { className: 'chat-thread' });
       if (messages.length === 0) {
         threadHost.replaceChildren(
@@ -6451,11 +6783,27 @@ function renderChat(initialRoomId = '') {
         threadHost.replaceChildren(
           ...messages.map((m) =>
             renderChatMessageRow(document, m, {
+              memberLabels,
               onModerate: async (messageId, decision) => {
                 try {
+                  const modPayload = { message_id: messageId, decision };
+                  const isAct = m.kind === 'handoff' || m.kind === 'review' || m.kind === 'action';
+                  if (decision === 'approve' && isAct) {
+                    const localKey = loadLocalSigningKey();
+                    if (localKey && localKey.seedB64) {
+                      const sig = await signRoomApproval(localKey.seedB64, {
+                        room_id: activeRoom.id,
+                        message_id: messageId,
+                        seq: Number(activeRoom.last_seq || 0) + 1,
+                        purpose: 'action-approve',
+                        body: m.body || '',
+                      });
+                      Object.assign(modPayload, sig);
+                    }
+                  }
                   await pb.send('/api/cote/chat/moderate', {
                     method: 'POST',
-                    body: { message_id: messageId, decision },
+                    body: modPayload,
                   });
                   await loadChat(activeRoom.id);
                 } catch (err) {
@@ -6517,7 +6865,7 @@ function renderChat(initialRoomId = '') {
           el('div', {}, [
             el('h2', {
               className: 'page-title',
-              text: `${activeRoom.workspace_name || ''} · #${activeRoom.name}`,
+              text: `${activeRoom.workspace_name || ''} · ${activeRoom.kind === 'dm' ? 'DM ' : '#'}${activeRoom.name}`,
             }),
             el('p', {
               className: 'page-subtitle',
@@ -6526,6 +6874,7 @@ function renderChat(initialRoomId = '') {
           ]),
           el('div', { className: 'chat-controls' }, [policySelect, pauseBtn]),
         ]),
+        membersBar,
         threadHost,
         el('div', { className: 'chat-composer' }, composerChildren)
       );
@@ -6537,21 +6886,18 @@ function renderChat(initialRoomId = '') {
   appEl.replaceChildren(
     el('div', { className: 'page-header' }, [
       el('div', {}, [
-        el('h1', { className: 'page-title', text: 'Workspace Chat (Beta)' }),
+        el('h1', { className: 'page-title', text: 'Workspace Collaboration (Beta)' }),
         el('p', {
           className: 'page-subtitle',
-          text: 'Opt-in inter-session chatrooms. Projects start isolated; opt in per project under Settings.',
+          text: 'Opt-in 1-to-1 & N-to-N chatrooms, shared workspace memory, and advisory claims. Never share keys or secrets.',
         }),
       ]),
     ]),
+    tabBar,
     msgBox,
-    el('div', { className: 'chat-layout' }, [
-      el('section', { className: 'panel' }, [
-        el('h2', { className: 'panel__title', text: 'Rooms' }),
-        roomsHost,
-      ]),
-      threadPanel,
-    ])
+    chatLayoutEl,
+    memoryPanel,
+    claimsPanel
   );
 
   loadChat();
@@ -6561,7 +6907,9 @@ function renderChat(initialRoomId = '') {
     if (disposed || refreshTimer) return;
     refreshTimer = setTimeout(() => {
       refreshTimer = null;
-      loadChat();
+      if (activeSubTab === 'rooms') loadChat();
+      else if (activeSubTab === 'memory') loadMemory();
+      else if (activeSubTab === 'claims') loadClaims();
     }, 250);
   };
 
@@ -6573,6 +6921,310 @@ function renderChat(initialRoomId = '') {
     if (refreshTimer) clearTimeout(refreshTimer);
     pb.collection('room_messages').unsubscribe('*').catch(() => {});
     pb.collection('rooms').unsubscribe('*').catch(() => {});
+  };
+}
+
+function renderResources() {
+  let disposed = false;
+  const msgBox = el('div');
+  const summaryHost = el('div');
+  const quotasHost = el('div');
+  const nodesHost = el('div');
+  const subnav = renderSectionSubnav('fleet', '/resources');
+
+  async function loadResources() {
+    if (disposed) return;
+    try {
+      const data = await pb.send('/api/cote/resources', { method: 'GET' });
+      if (disposed) return;
+      const nodes = Array.isArray(data && data.nodes) ? data.nodes : [];
+      const sum = (data && data.summary) || {};
+      const quotas = Array.isArray(sum.quotas) ? sum.quotas : [];
+
+      summaryHost.replaceChildren(
+        el('div', { className: 'res-summary-grid' }, [
+          el('div', { className: 'res-stat' }, [
+            el('div', { className: 'res-stat__value', text: `${sum.reported_nodes || 0}/${sum.total_nodes || 0}` }),
+            el('div', { className: 'res-stat__label', text: 'Nodes reporting' }),
+          ]),
+          el('div', { className: 'res-stat' }, [
+            el('div', { className: 'res-stat__value', text: String(sum.total_gpus || 0) }),
+            el('div', { className: 'res-stat__label', text: 'GPUs' }),
+          ]),
+          el('div', { className: 'res-stat' }, [
+            el('div', { className: 'res-stat__value', text: String(sum.local_models_count || 0) }),
+            el('div', { className: 'res-stat__label', text: 'Local LLM models' }),
+          ]),
+          el('div', { className: 'res-stat' }, [
+            el('div', { className: 'res-stat__value', text: String(sum.in_use_count || 0) }),
+            el('div', { className: 'res-stat__label', text: 'In use right now' }),
+          ]),
+          el('div', { className: 'res-stat' }, [
+            el('div', { className: 'res-stat__value', text: String((sum.apis || []).length) }),
+            el('div', { className: 'res-stat__label', text: 'APIs available (keys local)' }),
+          ]),
+        ])
+      );
+
+      // Subscription Quotas & Credits panel
+      const nodeOptions = nodes.map((n) =>
+        el('option', { value: n.node_id, text: `${n.machine} (${n.harness} · ${n.workspace_name})` })
+      );
+      const qNodeSel = el('select', { className: 'input' }, nodeOptions);
+      const qHarnessIn = el('input', { className: 'input', type: 'text', placeholder: 'claude-code, antigravity, codex, colab, kaggle' });
+      const qPlanIn = el('input', { className: 'input', type: 'text', placeholder: 'Plan (e.g. Max, Pro)' });
+      const qRemIn = el('input', { className: 'input', type: 'number', min: '0', max: '100', placeholder: '% remaining' });
+      const qCreditsIn = el('input', { className: 'input', type: 'text', placeholder: 'Credits (e.g. 84 CU / 28h GPU)' });
+      const qResetIn = el('input', { className: 'input', type: 'text', placeholder: 'Reset ISO (e.g. 2026-12-15T15:00:00Z)' });
+      const saveQBtn = el('button', {
+        type: 'button',
+        className: 'btn btn--sm btn--primary',
+        text: 'Save quota',
+        onClick: async () => {
+          if (!qNodeSel.value || !qHarnessIn.value.trim()) return;
+          saveQBtn.disabled = true;
+          try {
+            await pb.send('/api/cote/resources/quota', {
+              method: 'POST',
+              body: {
+                node_id: qNodeSel.value,
+                harness: qHarnessIn.value.trim(),
+                plan: qPlanIn.value.trim(),
+                remaining_pct: qRemIn.value === '' ? undefined : Number(qRemIn.value),
+                credits: qCreditsIn.value.trim(),
+                reset_at: qResetIn.value.trim(),
+                refresh_interval_min: 60,
+              },
+            });
+            qHarnessIn.value = '';
+            qPlanIn.value = '';
+            qRemIn.value = '';
+            qCreditsIn.value = '';
+            qResetIn.value = '';
+            await loadResources();
+          } catch (err) {
+            showAlert(msgBox, 'error', `Quota update failed: ${errorMessage(err)}`);
+            saveQBtn.disabled = false;
+          }
+        },
+      });
+
+      const quotaCards =
+        quotas.length === 0
+          ? [
+              el('p', {
+                className: 'page-subtitle',
+                text: 'No subscription quotas reported yet. Run `cote resources quota --harness antigravity --remaining 85 --resets 3h --source session` or enter one below.',
+              }),
+            ]
+          : quotas.map((q) => {
+              const rem = q.remaining_pct !== undefined && q.remaining_pct !== null ? Number(q.remaining_pct) : null;
+              const stale = isResourceStale(q.updated_at, q.refresh_interval_min || 60);
+              const resetText = formatQuotaReset(q.reset_at);
+              const fillClass =
+                rem !== null && rem <= 15
+                  ? 'quota-bar__fill quota-bar__fill--low'
+                  : rem !== null && rem <= 40
+                    ? 'quota-bar__fill quota-bar__fill--warn'
+                    : 'quota-bar__fill';
+              return el('article', { className: 'card' }, [
+                el('div', { className: 'card__header' }, [
+                  el('div', { className: 'card__badges' }, [
+                    el('span', { className: 'badge badge--harness', text: q.harness }),
+                    q.plan ? el('span', { className: 'badge', text: q.plan }) : null,
+                    el('span', { className: 'badge badge--monitor', text: `source: ${q.source || 'manual'}` }),
+                    stale ? el('span', { className: 'badge badge--warn', text: 'Needs refresh (>1h)' }) : null,
+                  ]),
+                  el('span', { className: 'card__age', text: q.updated_at ? ageLabel(q.updated_at) : '' }),
+                ]),
+                el('div', { className: 'card__title', text: `${q.machine}${q.workspace_name ? ` · ${q.workspace_name}` : ''}` }),
+                rem !== null
+                  ? el('div', {}, [
+                      el('div', { className: 'quota-bar' }, [
+                        el('div', { className: fillClass, style: `width: ${Math.max(0, Math.min(100, rem))}%` }),
+                      ]),
+                      el('p', {
+                        className: 'page-subtitle',
+                        text: `${rem}% remaining${q.credits ? ` · ${q.credits}` : ''}${resetText ? ` · ${resetText}` : ''}`,
+                      }),
+                    ])
+                  : el('p', {
+                      className: 'page-subtitle',
+                      text: [q.credits, resetText].filter(Boolean).join(' · ') || 'No usage % reported',
+                    }),
+                q.note ? el('p', { className: 'card__status', text: q.note }) : null,
+              ]);
+            });
+
+      quotasHost.replaceChildren(
+        el('section', { className: 'panel panel--wide', style: 'margin-bottom: 16px;' }, [
+          el('h2', { className: 'panel__title', text: 'Subscription Quotas & Reset Timers' }),
+          el('div', { className: 'res-grid', style: 'margin-bottom: 12px;' }, quotaCards),
+          nodes.length > 0
+            ? el('details', {}, [
+                el('summary', { text: 'Manually record or update a quota / credit' }),
+                el('div', { className: 'chat-controls', style: 'margin-top: 8px;' }, [
+                  qNodeSel,
+                  qHarnessIn,
+                  qPlanIn,
+                  qRemIn,
+                  qCreditsIn,
+                  qResetIn,
+                  saveQBtn,
+                ]),
+              ])
+            : null,
+        ])
+      );
+
+      // Per-node Resource Cards
+      const nodeCards =
+        nodes.length === 0
+          ? [el('p', { className: 'page-subtitle', text: 'No enrolled nodes yet.' })]
+          : nodes.map((n) => {
+              const stale = n.has_report && isResourceStale(n.reported_at, 60);
+              const hw = n.hardware;
+              const hwText = hw
+                ? `${hw.os || ''}/${hw.arch || ''} · ${hw.cpus || '?'} CPUs · ${hw.ram_gb || '?'} GB RAM` +
+                  (Array.isArray(hw.gpus) && hw.gpus.length > 0
+                    ? ` · GPUs: ${hw.gpus.map((g) => `${g.name}${g.vram_gb ? ` (${g.vram_gb}GB)` : ''}`).join(', ')}`
+                    : '')
+                : 'No probe snapshot yet — run `cote resources scan --push` on this machine.';
+
+              const refreshBtn = el('button', {
+                type: 'button',
+                className: 'btn btn--sm',
+                text: n.mode_cap === 'control' && n.active_session_id ? 'Request refresh' : 'Copy scan cmd',
+                onClick: async () => {
+                  if (n.mode_cap === 'control' && n.active_session_id) {
+                    refreshBtn.disabled = true;
+                    try {
+                      await pb.send('/api/cote/message', {
+                        method: 'POST',
+                        body: {
+                          session_id: n.active_session_id,
+                          kind: 'instruct',
+                          body: 'Please run `cote resources scan --push` and report any known session quotas or cloud credits via `cote resources quota` / `cote resources add` (never include API keys or secrets).',
+                        },
+                      });
+                      showAlert(msgBox, 'success', `Queued resource refresh request for ${n.machine}.`);
+                    } catch (err) {
+                      showAlert(msgBox, 'error', `Refresh request failed: ${errorMessage(err)}`);
+                    }
+                    refreshBtn.disabled = false;
+                  } else {
+                    try {
+                      await navigator.clipboard.writeText('cote resources scan --push');
+                      showAlert(msgBox, 'success', 'Copied `cote resources scan --push` to clipboard.');
+                    } catch (_) {
+                      showAlert(msgBox, 'info', 'Run `cote resources scan --push` on that machine.');
+                    }
+                  }
+                },
+              });
+
+              return el('article', { className: 'card' }, [
+                el('div', { className: 'card__header' }, [
+                  el('div', { className: 'card__badges' }, [
+                    el('span', { className: 'badge badge--ws', text: n.workspace_name || 'Workspace' }),
+                    el('span', { className: 'badge badge--harness', text: n.harness }),
+                    el('span', {
+                      className: n.share_with_peers ? 'badge badge--control' : 'badge badge--monitor',
+                      text: n.share_with_peers ? 'Shared with peers' : 'Owner only',
+                    }),
+                    stale ? el('span', { className: 'badge badge--warn', text: 'Stale (>1h)' }) : null,
+                  ]),
+                  el('span', { className: 'card__age', text: n.reported_at ? ageLabel(n.reported_at) : 'Never' }),
+                ]),
+                el('h3', { className: 'card__title', text: n.machine }),
+                el('p', { className: 'card__goal', text: hwText }),
+                n.local_models.length > 0
+                  ? el('div', { className: 'field' }, [
+                      el('span', { className: 'field__label', text: 'Local LLM models (Ollama / LM Studio)' }),
+                      el(
+                        'div',
+                        { className: 'res-chips' },
+                        n.local_models.map((m) =>
+                          el('span', {
+                            className: m.loaded ? 'badge badge--control' : 'tag-chip',
+                            text: `${m.runtime}: ${m.name}${m.loaded ? ' · in use' : ''}`,
+                          })
+                        )
+                      ),
+                    ])
+                  : null,
+                n.cloud_tools.length > 0
+                  ? el('div', { className: 'field' }, [
+                      el('span', { className: 'field__label', text: 'Cloud & compute CLIs' }),
+                      el(
+                        'div',
+                        { className: 'res-chips' },
+                        n.cloud_tools.map((t) => el('span', { className: 'tag-chip', text: t.name }))
+                      ),
+                    ])
+                  : null,
+                n.api_access.length > 0
+                  ? el('div', { className: 'field' }, [
+                      el('span', { className: 'field__label', text: 'API access (presence only — keys stay on machine)' }),
+                      el(
+                        'div',
+                        { className: 'res-chips' },
+                        n.api_access.map((a) => el('span', { className: 'badge badge--monitor', text: a.provider }))
+                      ),
+                    ])
+                  : null,
+                n.session_items.length > 0
+                  ? el('div', { className: 'field' }, [
+                      el('span', { className: 'field__label', text: 'Cloud credits & session-reported resources' }),
+                      el(
+                        'div',
+                        { className: 'res-chips' },
+                        n.session_items.map((it) => {
+                          const itStale = isResourceStale(it.updated_at, it.refresh_interval_min || 60);
+                          return el('span', {
+                            className: it.in_use ? 'badge badge--control' : itStale ? 'badge badge--warn' : 'tag-chip',
+                            text: `${it.name}${it.credits ? ` (${it.credits})` : ''}${it.in_use ? ' · in use' : ''}${itStale ? ' · stale' : ''}`,
+                          });
+                        })
+                      ),
+                    ])
+                  : null,
+                el('div', { className: 'actions' }, [refreshBtn]),
+              ]);
+            });
+
+      nodesHost.replaceChildren(
+        el('section', { className: 'panel panel--wide' }, [
+          el('h2', { className: 'panel__title', text: 'Machine Compute, Local LLMs, Cloud CLIs & API Access' }),
+          el('div', { className: 'res-grid' }, nodeCards),
+        ])
+      );
+    } catch (err) {
+      showAlert(msgBox, 'error', `Failed to load resources: ${errorMessage(err)}`);
+    }
+  }
+
+  appEl.replaceChildren(
+    subnav,
+    el('div', { className: 'page-header' }, [
+      el('div', {}, [
+        el('h1', { className: 'page-title', text: 'Resource & Quota Hub (Beta)' }),
+        el('p', {
+          className: 'page-subtitle',
+          text: 'Big-picture view of hardware, local LLMs, cloud CLIs, Colab/Kaggle credits, and harness subscription quotas. API keys and secrets stay strictly on your machines.',
+        }),
+      ]),
+      el('button', { type: 'button', className: 'btn btn--sm', text: 'Refresh', onClick: () => loadResources() }),
+    ]),
+    msgBox,
+    summaryHost,
+    quotasHost,
+    nodesHost
+  );
+
+  loadResources();
+  return () => {
+    disposed = true;
   };
 }
 
@@ -6614,6 +7266,8 @@ function renderRoute() {
     renderNodes();
   } else if (route.name === 'chat') {
     activeCleanup = renderChat(route.query && route.query.room ? route.query.room : '');
+  } else if (route.name === 'resources') {
+    activeCleanup = renderResources();
   } else if (route.name === 'workspaces') {
     renderWorkspaces();
   } else if (route.name === 'doctor') {
@@ -7000,6 +7654,7 @@ document.addEventListener('keydown', (ev) => {
       b: '#/',
       c: '#/chat',
       f: '#/nodes',
+      r: '#/resources',
       s: '#/doctor',
       h: '#/help',
       a: '#/account',

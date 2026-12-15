@@ -171,14 +171,18 @@ routerAdd("POST", "/api/cote/chat/send", (e) => {
   const projectKey = String(body.project_key || "").trim();
   const sessionID = String(body.session_id || "").trim();
   const kind = String(body.kind || "note").trim();
-  const allowedKinds = ["note", "ask", "answer"];
+  const allowedKinds = ["note", "ask", "answer", "handoff", "review", "action"];
   if (!allowedKinds.includes(kind)) {
     return e.json(400, { error: "invalid_kind" });
   }
+  const isActionKind = kind === "handoff" || kind === "review" || kind === "action";
 
   const rawText = String(body.body || "").trim();
   if (!rawText) {
     return e.json(400, { error: "body_required" });
+  }
+  if (h.util.hasSecretPattern(rawText)) {
+    return e.json(400, { error: "secret_rejected" });
   }
   const clippedBody = h.util.sliceUTF8(rawText, 4000);
 
@@ -210,6 +214,13 @@ routerAdd("POST", "/api/cote/chat/send", (e) => {
       return;
     }
 
+    const mentionRes = h.validateMentions(txApp, room.id, body.mentions);
+    if (!mentionRes.ok) {
+      status = 400;
+      resp = { error: mentionRes.error };
+      return;
+    }
+
     const rl = h.checkChatRateLimit($app, node.id, room.id);
     if (!rl.ok) {
       status = 429;
@@ -231,7 +242,8 @@ routerAdd("POST", "/api/cote/chat/send", (e) => {
     let msgStatus = "pending";
     let autoPaused = false;
 
-    if (policy === "open") {
+    // Action/handoff/review cards ALWAYS require owner approval during beta (even in open rooms).
+    if (policy === "open" && !isActionKind) {
       if (turnsUsed >= budget) {
         room.set("policy", "paused");
         txApp.save(room);
@@ -260,9 +272,22 @@ routerAdd("POST", "/api/cote/chat/send", (e) => {
     msg.set("sender_session", sess.id);
     msg.set("sender_project", proj.id);
     msg.set("sender_label", h.computeSenderLabel(node, proj));
+    if (mentionRes.ids.length > 0) {
+      msg.set("mentions", mentionRes.ids);
+    }
     msg.set("kind", kind);
     msg.set("body", clippedBody);
     msg.set("status", msgStatus);
+    if (isActionKind) {
+      msg.set("action_status", "open");
+    }
+    // Never accept node-submitted signature fields.
+    msg.set("sig_version", "");
+    msg.set("sig_key_id", "");
+    msg.set("sig_nonce", "");
+    msg.set("sig_at", 0);
+    msg.set("sig_expires", 0);
+    msg.set("signature", "");
     msg.set("at", now);
     txApp.save(msg);
 
@@ -280,6 +305,149 @@ routerAdd("POST", "/api/cote/chat/send", (e) => {
   }
   if (status === 200 && auditTarget) {
     h.util.writeAudit($app, "chat.send", h.util.actorLabel(e), auditTarget, auditDetail);
+  }
+  return e.json(status, resp);
+});
+
+routerAdd("GET", "/api/cote/chat/members", (e) => {
+  const h = require(`${__hooks}/lib/collab.js`);
+  let isOwner = false;
+  let authNode = null;
+  if (e && e.auth) {
+    const cn = e.auth.collection().name;
+    if (cn === "users") isOwner = true;
+    else if (cn === "nodes" && !e.auth.getBool("revoked")) authNode = e.auth;
+  }
+  if (!isOwner && !authNode) {
+    try {
+      authNode = h.util.resolveNodeFromToken(e);
+    } catch (_) {
+      return e.json(401, { error: "node_revoked" });
+    }
+  }
+  if (!isOwner && !authNode) {
+    return e.json(401, { error: "unauthorized" });
+  }
+
+  const q = e.request.url.query();
+  const roomRef = String(q.get("room") || "").trim();
+  const projectKey = String(q.get("project_key") || "").trim();
+  const sessionID = String(q.get("session_id") || "").trim();
+  if (!roomRef) {
+    return e.json(400, { error: "room_required" });
+  }
+
+  let status = 200;
+  let resp = {};
+
+  $app.runInTransaction((txApp) => {
+    let room = null;
+    if (isOwner) {
+      try {
+        room = txApp.findRecordById("rooms", roomRef);
+      } catch (_) {
+        room = null;
+      }
+      if (!room) {
+        status = 404;
+        resp = { error: "room_not_found" };
+        return;
+      }
+    } else {
+      const resolved = h.resolveLiveStandardSession(txApp, authNode, sessionID, projectKey);
+      if (resolved.status !== 200) {
+        status = resolved.status;
+        resp = { error: resolved.error };
+        return;
+      }
+      room = h.findRoomForWorkspace(txApp, authNode.getString("workspace"), roomRef);
+      if (!room || !h.canAccessRoom(txApp, room, authNode, resolved.proj, resolved.sess)) {
+        status = 404;
+        resp = { error: "room_not_found" };
+        return;
+      }
+    }
+    resp = { room_id: room.id, members: h.listRoomMembers(txApp, room.id) };
+  });
+
+  return e.json(status, resp);
+});
+
+routerAdd("POST", "/api/cote/chat/action", (e) => {
+  const h = require(`${__hooks}/lib/collab.js`);
+  const node = h.util.nodeOrDeny(e);
+
+  const body = e.requestInfo().body || {};
+  const msgID = String(body.message_id || "").trim();
+  const projectKey = String(body.project_key || "").trim();
+  const sessionID = String(body.session_id || "").trim();
+  const act = String(body.action || "").trim();
+  if (!msgID || !["claim", "done", "cancel"].includes(act)) {
+    return e.json(400, { error: "invalid_action_request" });
+  }
+
+  let status = 200;
+  let resp = {};
+
+  $app.runInTransaction((txApp) => {
+    const resolved = h.resolveLiveStandardSession(txApp, node, sessionID, projectKey);
+    if (resolved.status !== 200) {
+      status = resolved.status;
+      resp = { error: resolved.error };
+      return;
+    }
+    let msg;
+    try {
+      msg = txApp.findRecordById("room_messages", msgID);
+    } catch (_) {
+      status = 404;
+      resp = { error: "message_not_found" };
+      return;
+    }
+    if (msg.getString("status") !== "published") {
+      status = 409;
+      resp = { error: "message_not_published" };
+      return;
+    }
+    const kind = msg.getString("kind");
+    if (!["handoff", "review", "action"].includes(kind)) {
+      status = 400;
+      resp = { error: "not_an_action_card" };
+      return;
+    }
+    const room = txApp.findRecordById("rooms", msg.getString("room"));
+    if (!room || !h.canAccessRoom(txApp, room, node, resolved.proj, resolved.sess)) {
+      status = 404;
+      resp = { error: "room_not_found" };
+      return;
+    }
+
+    const curStatus = msg.getString("action_status") || "open";
+    const curClaimer = msg.getString("claimed_by_session");
+    if (act === "claim") {
+      if (curStatus !== "open") {
+        status = 409;
+        resp = { error: "already_claimed", action_status: curStatus, claimed_by_label: msg.getString("claimed_by_label") };
+        return;
+      }
+      msg.set("action_status", "claimed");
+      msg.set("claimed_by_session", resolved.sess.id);
+      msg.set("claimed_by_label", h.computeSenderLabel(node, resolved.proj));
+      txApp.save(msg);
+    } else {
+      if (curStatus === "claimed" && curClaimer && curClaimer !== resolved.sess.id) {
+        status = 409;
+        resp = { error: "claimed_by_another_session" };
+        return;
+      }
+      msg.set("action_status", act === "done" ? "done" : "cancelled");
+      txApp.save(msg);
+    }
+    resp = { ok: true, message: h.serializeMessage(msg) };
+  });
+
+  if (status === 200) {
+    h.util.writeAudit($app, "chat.action", h.util.actorLabel(e), msgID, `action=${act}`);
   }
   return e.json(status, resp);
 });
@@ -338,13 +506,45 @@ routerAdd("GET", "/api/cote/peers", (e) => {
       0
     ) || [];
 
+    const resByNode = {};
+    try {
+      const resRecs = txApp.findRecordsByFilter(
+        "node_resources",
+        "workspace = {:ws} && share_with_peers = true",
+        "",
+        500,
+        0,
+        { ws: wsID }
+      ) || [];
+      for (let i = 0; i < resRecs.length; i++) {
+        const r = resRecs[i];
+        const parseF = (name, fb) => {
+          try {
+            const raw = r.getString(name);
+            return raw ? JSON.parse(raw) : fb;
+          } catch (_) {
+            return fb;
+          }
+        };
+        resByNode[r.getString("node")] = {
+          hardware: parseF("hardware", null),
+          local_models: parseF("local_models", []),
+          cloud_tools: parseF("cloud_tools", []),
+          session_items: parseF("session_items", []),
+          reported_at: r.getString("reported_at"),
+        };
+      }
+    } catch (_) {
+      // ignore if node_resources not migrated yet
+    }
+
     const peers = [];
     for (let i = 0; i < activeSessions.length; i++) {
       const s = activeSessions[i];
       const p = projByID[s.getString("project")];
       const n = nodeByID[s.getString("node")];
       if (!p || !n) continue;
-      peers.push({
+      const peerObj = {
         session_id: s.id,
         project_id: p.id,
         project_key: p.getString("key"),
@@ -356,7 +556,11 @@ routerAdd("GET", "/api/cote/peers", (e) => {
         last_status: s.getString("last_status"),
         last_event_at: s.getString("last_event_at"),
         is_self: s.id === resolved.sess.id,
-      });
+      };
+      if (resByNode[n.id]) {
+        peerObj.resources = resByNode[n.id];
+      }
+      peers.push(peerObj);
     }
 
     resp = { peers: peers };
@@ -436,6 +640,7 @@ routerAdd("GET", "/api/cote/chat/overview", (e) => {
     }
 
     const messages = [];
+    let members = [];
     if (activeRoomID) {
       const recs = txApp.findRecordsByFilter(
         "room_messages",
@@ -448,17 +653,250 @@ routerAdd("GET", "/api/cote/chat/overview", (e) => {
       for (let i = 0; i < recs.length; i++) {
         messages.push(h.serializeMessage(recs[i]));
       }
+      members = h.listRoomMembers(txApp, activeRoomID);
+    }
+
+    const stdProjs = txApp.findRecordsByFilter(
+      "projects",
+      'archived = false && sensitivity = "standard"',
+      "title",
+      500,
+      0
+    ) || [];
+    const standardProjects = [];
+    for (let i = 0; i < stdProjs.length; i++) {
+      const sp = stdProjs[i];
+      standardProjects.push({
+        id: sp.id,
+        workspace_id: sp.getString("workspace"),
+        title: sp.getString("title"),
+        key: sp.getString("key"),
+      });
     }
 
     resp = {
       rooms: roomList,
       active_room_id: activeRoomID,
       messages: messages,
+      members: members,
+      standard_projects: standardProjects,
       total_pending: pendingMsgs.length,
     };
   });
 
   return e.json(200, resp);
+});
+
+routerAdd("POST", "/api/cote/chat/room/create", (e) => {
+  const h = require(`${__hooks}/lib/collab.js`);
+  h.util.ownerOrDeny(e);
+
+  const body = e.requestInfo().body || {};
+  const wsID = String(body.workspace_id || "").trim();
+  const kind = String(body.kind || "group").trim();
+  const policy = String(body.policy || "moderated").trim();
+  const rawMembers = Array.isArray(body.members) ? body.members : [];
+  let turnBudget = parseInt(String(body.turn_budget || "15"), 10);
+  if (isNaN(turnBudget) || turnBudget < 1 || turnBudget > 100) turnBudget = 15;
+
+  if (!wsID || (kind !== "dm" && kind !== "group")) {
+    return e.json(400, { error: "invalid_room_kind_or_workspace" });
+  }
+  if (!["moderated", "open", "paused"].includes(policy)) {
+    return e.json(400, { error: "invalid_policy" });
+  }
+  if (kind === "dm" && rawMembers.length !== 2) {
+    return e.json(400, { error: "dm_requires_two_members" });
+  }
+  if (kind === "group" && rawMembers.length < 2) {
+    return e.json(400, { error: "group_requires_at_least_two_members" });
+  }
+
+  const allowedHarnesses = ["any", "claude-code", "codex", "antigravity", "opencode", "cowork"];
+  let status = 200;
+  let resp = {};
+  let roomID = "";
+  let roomNameOut = "";
+
+  $app.runInTransaction((txApp) => {
+    try {
+      txApp.findRecordById("workspaces", wsID);
+    } catch (_) {
+      status = 404;
+      resp = { error: "workspace_not_found" };
+      return;
+    }
+
+    const validatedMembers = [];
+    const nameParts = [];
+    for (let i = 0; i < rawMembers.length; i++) {
+      const rm = rawMembers[i] || {};
+      const pid = String(rm.project_id || "").trim();
+      const harness = String(rm.harness || "any").trim();
+      const sessID = String(rm.session_id || "").trim();
+      if (!pid || !allowedHarnesses.includes(harness)) {
+        status = 400;
+        resp = { error: "invalid_member" };
+        return;
+      }
+      let proj;
+      try {
+        proj = txApp.findRecordById("projects", pid);
+      } catch (_) {
+        status = 404;
+        resp = { error: "project_not_found" };
+        return;
+      }
+      if (proj.getString("workspace") !== wsID) {
+        status = 400;
+        resp = { error: "cross_workspace_member_forbidden" };
+        return;
+      }
+      if (proj.getString("sensitivity") !== "standard") {
+        status = 403;
+        resp = { error: "project_isolated" };
+        return;
+      }
+      validatedMembers.push({ project_id: pid, harness: harness, session_id: sessID });
+      nameParts.push(proj.getString("title") || pid);
+    }
+
+    let name = String(body.name || "").trim().replace(/^#/, "");
+    if (!name) {
+      name = `dm-${nameParts.join("-").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50)}-${Date.now().toString(36).slice(-4)}`;
+    }
+    name = h.util.sliceUTF8(name, 80);
+
+    const roomCol = txApp.findCollectionByNameOrId("rooms");
+    const roomRec = new Record(roomCol);
+    roomRec.set("workspace", wsID);
+    roomRec.set("kind", kind);
+    roomRec.set("name", name);
+    roomRec.set("policy", policy);
+    roomRec.set("last_seq", 0);
+    roomRec.set("turn_budget", turnBudget);
+    roomRec.set("turns_used", 0);
+    roomRec.set("archived", false);
+    txApp.save(roomRec);
+
+    const memCol = txApp.findCollectionByNameOrId("room_members");
+    for (let i = 0; i < validatedMembers.length; i++) {
+      const vm = validatedMembers[i];
+      const mRec = new Record(memCol);
+      mRec.set("room", roomRec.id);
+      mRec.set("project", vm.project_id);
+      mRec.set("harness", vm.harness);
+      if (vm.session_id) mRec.set("session", vm.session_id);
+      txApp.save(mRec);
+    }
+
+    roomID = roomRec.id;
+    roomNameOut = name;
+    resp = {
+      ok: true,
+      room: {
+        id: roomRec.id,
+        workspace_id: wsID,
+        kind: kind,
+        name: name,
+        policy: policy,
+        turn_budget: turnBudget,
+        turns_used: 0,
+        last_seq: 0,
+      },
+      members: h.listRoomMembers(txApp, roomRec.id),
+    };
+  });
+
+  if (status === 200 && roomID) {
+    h.util.writeAudit($app, "chat.room_create", h.util.actorLabel(e), roomID, `kind=${kind} name=${roomNameOut}`);
+  }
+  return e.json(status, resp);
+});
+
+routerAdd("POST", "/api/cote/chat/room/members", (e) => {
+  const h = require(`${__hooks}/lib/collab.js`);
+  h.util.ownerOrDeny(e);
+
+  const body = e.requestInfo().body || {};
+  const roomID = String(body.room_id || "").trim();
+  const toAdd = Array.isArray(body.add) ? body.add : [];
+  const toRemove = Array.isArray(body.remove) ? body.remove : [];
+  const allowedHarnesses = ["any", "claude-code", "codex", "antigravity", "opencode", "cowork"];
+
+  if (!roomID) return e.json(400, { error: "room_id_required" });
+
+  let status = 200;
+  let resp = {};
+
+  $app.runInTransaction((txApp) => {
+    let room;
+    try {
+      room = txApp.findRecordById("rooms", roomID);
+    } catch (_) {
+      status = 404;
+      resp = { error: "room_not_found" };
+      return;
+    }
+    if (room.getString("kind") === "general") {
+      status = 400;
+      resp = { error: "general_membership_is_implicit" };
+      return;
+    }
+    const wsID = room.getString("workspace");
+
+    for (let i = 0; i < toRemove.length; i++) {
+      const mid = String(toRemove[i] || "").trim();
+      if (!mid) continue;
+      try {
+        const mr = txApp.findRecordById("room_members", mid);
+        if (mr && mr.getString("room") === roomID) txApp.delete(mr);
+      } catch (_) {
+        // ignore missing
+      }
+    }
+
+    const memCol = txApp.findCollectionByNameOrId("room_members");
+    for (let i = 0; i < toAdd.length; i++) {
+      const rm = toAdd[i] || {};
+      const pid = String(rm.project_id || "").trim();
+      const harness = String(rm.harness || "any").trim();
+      const sessID = String(rm.session_id || "").trim();
+      if (!pid || !allowedHarnesses.includes(harness)) {
+        status = 400;
+        resp = { error: "invalid_member" };
+        return;
+      }
+      let proj;
+      try {
+        proj = txApp.findRecordById("projects", pid);
+      } catch (_) {
+        status = 404;
+        resp = { error: "project_not_found" };
+        return;
+      }
+      if (proj.getString("workspace") !== wsID) {
+        status = 400;
+        resp = { error: "cross_workspace_member_forbidden" };
+        return;
+      }
+      if (proj.getString("sensitivity") !== "standard") {
+        status = 403;
+        resp = { error: "project_isolated" };
+        return;
+      }
+      const mRec = new Record(memCol);
+      mRec.set("room", roomID);
+      mRec.set("project", pid);
+      mRec.set("harness", harness);
+      if (sessID) mRec.set("session", sessID);
+      txApp.save(mRec);
+    }
+
+    resp = { ok: true, members: h.listRoomMembers(txApp, roomID) };
+  });
+
+  return e.json(status, resp);
 });
 
 routerAdd("POST", "/api/cote/chat/room", (e) => {
@@ -588,6 +1026,14 @@ routerAdd("POST", "/api/cote/chat/moderate", (e) => {
 
       msg.set("seq", nextSeq);
       msg.set("status", "published");
+      if (body.sig_version === "cote-room-sig-v1" && body.signature) {
+        msg.set("sig_version", "cote-room-sig-v1");
+        msg.set("sig_key_id", String(body.sig_key_id || "").slice(0, 32));
+        msg.set("sig_nonce", String(body.sig_nonce || "").slice(0, 64));
+        msg.set("sig_at", parseInt(String(body.sig_at || "0"), 10) || 0);
+        msg.set("sig_expires", parseInt(String(body.sig_expires || "0"), 10) || 0);
+        msg.set("signature", String(body.signature || "").slice(0, 128));
+      }
       txApp.save(msg);
       auditDetail = `decision=approve room=${room.getString("name")} seq=${nextSeq}`;
     } else {
@@ -620,7 +1066,7 @@ routerAdd("POST", "/api/cote/chat/owner-send", (e) => {
   if (!roomID || !rawText) {
     return e.json(400, { error: "room_id_and_body_required" });
   }
-  if (!["note", "ask", "answer"].includes(kind)) {
+  if (!["note", "ask", "answer", "handoff", "review", "action"].includes(kind)) {
     return e.json(400, { error: "invalid_kind" });
   }
   const clippedBody = h.util.sliceUTF8(rawText, 4000);
@@ -639,6 +1085,13 @@ routerAdd("POST", "/api/cote/chat/owner-send", (e) => {
       return;
     }
 
+    const mentionRes = h.validateMentions(txApp, room.id, body.mentions);
+    if (!mentionRes.ok) {
+      status = 400;
+      resp = { error: mentionRes.error };
+      return;
+    }
+
     const nextSeq = room.getInt("last_seq") + 1;
     room.set("last_seq", nextSeq);
     room.set("turns_used", 0);
@@ -654,7 +1107,13 @@ routerAdd("POST", "/api/cote/chat/owner-send", (e) => {
     msg.set("seq", nextSeq);
     msg.set("sender_type", "owner");
     msg.set("sender_label", "Owner");
+    if (mentionRes.ids.length > 0) {
+      msg.set("mentions", mentionRes.ids);
+    }
     msg.set("kind", kind);
+    if (["handoff", "review", "action"].includes(kind)) {
+      msg.set("action_status", "open");
+    }
     msg.set("body", clippedBody);
     msg.set("status", "published");
     msg.set("at", new DateTime());
@@ -717,6 +1176,14 @@ routerAdd("POST", "/api/cote/project/sensitivity", (e) => {
       for (let i = 0; i < cursors.length; i++) {
         txApp.delete(cursors[i]);
         removedCursors++;
+      }
+      try {
+        const projClaims = txApp.findRecordsByFilter("claims", "project = {:p}", "", 500, 0, { p: projectID }) || [];
+        for (let i = 0; i < projClaims.length; i++) {
+          txApp.delete(projClaims[i]);
+        }
+      } catch (_) {
+        // ignore if claims does not exist yet
       }
       if (redactHistory) {
         const msgs = txApp.findRecordsByFilter("room_messages", "sender_project = {:p}", "", 500, 0, { p: projectID }) || [];

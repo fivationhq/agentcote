@@ -311,6 +311,23 @@ routerAdd("POST", "/api/cote/event", (e) => {
         openReqs[i].set("status", "closed");
         txApp.save(openReqs[i]);
       }
+      if (nextState === "ended") {
+        try {
+          const heldClaims = txApp.findRecordsByFilter(
+            "claims",
+            "session = {:sid}",
+            "",
+            100,
+            0,
+            { sid: sess.id }
+          ) || [];
+          for (let j = 0; j < heldClaims.length; j++) {
+            txApp.delete(heldClaims[j]);
+          }
+        } catch (_) {
+          // ignore if claims collection does not exist yet
+        }
+      }
     }
   });
 

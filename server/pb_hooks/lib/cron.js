@@ -61,6 +61,14 @@ function runStaleAndMaintenance(app, util) {
           machine: machine,
           summary: "Session became stale",
         });
+        try {
+          const staleClaims = txApp.findRecordsByFilter("claims", "session = {:sid}", "", 100, 0, { sid: s.id }) || [];
+          for (let k = 0; k < staleClaims.length; k++) {
+            txApp.delete(staleClaims[k]);
+          }
+        } catch (_) {
+          // ignore if claims collection does not exist yet
+        }
       } catch (_) {
         // ignore alert metadata lookup errors
       }
@@ -107,6 +115,22 @@ function runStaleAndMaintenance(app, util) {
     for (let i = 0; i < ambiguousMsgs.length; i++) {
       ambiguousMsgs[i].set("status", "ambiguous");
       txApp.save(ambiguousMsgs[i]);
+    }
+
+    try {
+      const expiredClaims = txApp.findRecordsByFilter(
+        "claims",
+        'expires_at != "" && expires_at <= {:now}',
+        "",
+        500,
+        0,
+        { now: nowStr }
+      ) || [];
+      for (let i = 0; i < expiredClaims.length; i++) {
+        txApp.delete(expiredClaims[i]);
+      }
+    } catch (_) {
+      // ignore if claims collection does not exist yet
     }
   });
 

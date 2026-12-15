@@ -45,6 +45,9 @@ func printRootHelp(w io.Writer) {
 	fmt.Fprintln(w, "  collab         Inspect or set local opt-in collaboration level (Beta: off|info|act)")
 	fmt.Fprintln(w, "  chat           Read or post in workspace collaboration chatrooms (Beta)")
 	fmt.Fprintln(w, "  peers          List non-isolated peer sessions in the current workspace (Beta)")
+	fmt.Fprintln(w, "  memory         List or propose curated shared workspace memory entries (Beta)")
+	fmt.Fprintln(w, "  claim          Acquire, list, or release advisory TTL branch/file claims (Beta)")
+	fmt.Fprintln(w, "  resources      Probe/report non-secret compute, credits, and subscription quotas (Beta)")
 	fmt.Fprintln(w, "  trust          Pin owner Ed25519 control signing key and enforcement")
 	fmt.Fprintln(w, "  inbox          Lease and acknowledge queued owner messages (control mode)")
 	fmt.Fprintln(w, "  listen         Subscribe to SSE wake-up events for queued messages (control mode)")
@@ -141,6 +144,12 @@ func dispatch(sub string, subArgs []string, stdin io.Reader, stdout, stderr io.W
 		return cmd.RunChat(subArgs, stdout, stderr)
 	case "peers":
 		return cmd.RunPeers(subArgs, stdout, stderr)
+	case "memory":
+		return cmd.RunMemory(subArgs, stdout, stderr)
+	case "claim":
+		return cmd.RunClaim(subArgs, stdout, stderr)
+	case "resources":
+		return cmd.RunResources(subArgs, stdout, stderr)
 	case "trust":
 		return cmd.RunTrust(subArgs, stdin, stdout, stderr)
 	case "inbox":
