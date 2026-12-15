@@ -42,6 +42,9 @@ func printRootHelp(w io.Writer) {
 	fmt.Fprintln(w, "  scan           Discover local git repos and optionally register them")
 	fmt.Fprintln(w, "  status         Emit a short status update for the current session")
 	fmt.Fprintln(w, "  mode           Inspect or set local mode (monitor or control)")
+	fmt.Fprintln(w, "  collab         Inspect or set local opt-in collaboration level (Beta: off|info|act)")
+	fmt.Fprintln(w, "  chat           Read or post in workspace collaboration chatrooms (Beta)")
+	fmt.Fprintln(w, "  peers          List non-isolated peer sessions in the current workspace (Beta)")
 	fmt.Fprintln(w, "  trust          Pin owner Ed25519 control signing key and enforcement")
 	fmt.Fprintln(w, "  inbox          Lease and acknowledge queued owner messages (control mode)")
 	fmt.Fprintln(w, "  listen         Subscribe to SSE wake-up events for queued messages (control mode)")
@@ -132,6 +135,12 @@ func dispatch(sub string, subArgs []string, stdin io.Reader, stdout, stderr io.W
 		return cmd.RunStatus(subArgs, stdout, stderr)
 	case "mode":
 		return cmd.RunMode(subArgs, stdout, stderr)
+	case "collab":
+		return cmd.RunCollab(subArgs, stdin, stdout, stderr)
+	case "chat":
+		return cmd.RunChat(subArgs, stdout, stderr)
+	case "peers":
+		return cmd.RunPeers(subArgs, stdout, stderr)
 	case "trust":
 		return cmd.RunTrust(subArgs, stdin, stdout, stderr)
 	case "inbox":

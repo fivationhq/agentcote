@@ -31,6 +31,7 @@ import {
   resolveAccountTab,
   TOUR_STEPS,
   evaluateTourProgress,
+  renderChatMessageRow,
 } from './board.js';
 import {
   isEd25519Supported,
@@ -681,6 +682,9 @@ function parseRoute() {
   }
   if (path === '/nodes') {
     return { name: 'nodes', path, query };
+  }
+  if (path === '/chat') {
+    return { name: 'chat', path, query };
   }
   if (path === '/workspaces') {
     return { name: 'workspaces', path, query };
@@ -4228,7 +4232,74 @@ function renderProject(projectId, initialTab = '') {
         ]
       );
 
-      host.replaceChildren(form);
+      const collabMsg = el('div');
+      const currentSens = proj.sensitivity === 'standard' ? 'standard' : 'isolated';
+      const sensSelect = el('select', { className: 'input' }, [
+        el('option', {
+          value: 'isolated',
+          text: 'Isolated — hidden from #general & peer discovery (default)',
+          selected: currentSens === 'isolated',
+        }),
+        el('option', {
+          value: 'standard',
+          text: 'Standard — eligible for workspace #general & peers',
+          selected: currentSens === 'standard',
+        }),
+      ]);
+      const redactCheckbox = el('input', { type: 'checkbox' });
+      const redactRow = el(
+        'label',
+        { className: 'field field--inline', hidden: currentSens === 'standard' || true },
+        [redactCheckbox, el('span', { text: 'Also redact past chat messages from this project' })]
+      );
+      sensSelect.addEventListener('change', () => {
+        redactRow.hidden = !(currentSens === 'standard' && sensSelect.value === 'isolated');
+      });
+      const saveSensBtn = el('button', {
+        type: 'button',
+        className: 'btn btn--sm btn--primary',
+        text: 'Save collaboration',
+        onClick: async () => {
+          saveSensBtn.disabled = true;
+          try {
+            const res = await pb.send('/api/cote/project/sensitivity', {
+              method: 'POST',
+              body: {
+                project_id: proj.id,
+                sensitivity: sensSelect.value,
+                redact_history: !redactRow.hidden && redactCheckbox.checked,
+              },
+            });
+            showAlert(
+              collabMsg,
+              'success',
+              `Collaboration set to "${res.sensitivity}".` +
+                (res.redacted_messages ? ` Redacted ${res.redacted_messages} past message(s).` : '')
+            );
+            await loadProject();
+          } catch (err) {
+            showAlert(collabMsg, 'error', `Failed to update collaboration: ${errorMessage(err)}`);
+            saveSensBtn.disabled = false;
+          }
+        },
+      });
+
+      const collabCard = el('div', { className: 'card', style: 'margin-top: 16px;' }, [
+        el('h3', { className: 'card__title', text: 'Collaboration (Beta)' }),
+        el('p', {
+          className: 'page-subtitle',
+          text: 'Projects start isolated by default. Switch to Standard to allow this project to join workspace #general and peer discovery.',
+        }),
+        collabMsg,
+        el('label', { className: 'field' }, [
+          el('span', { className: 'field__label', text: 'Project visibility to peers' }),
+          sensSelect,
+        ]),
+        redactRow,
+        el('div', { className: 'actions' }, [saveSensBtn]),
+      ]);
+
+      host.replaceChildren(form, collabCard);
     } catch (err) {
       showAlert(msgBox, 'error', `Failed to load project: ${errorMessage(err)}`);
     }
@@ -6265,6 +6336,246 @@ function renderAccount(initialTab = '') {
   };
 }
 
+function renderChat(initialRoomId = '') {
+  let disposed = false;
+  let activeRoomId = initialRoomId || '';
+  const msgBox = el('div');
+  const roomsHost = el('div', { className: 'chat-rooms' });
+  const threadPanel = el('section', { className: 'panel' });
+
+  async function loadChat(roomIdOverride) {
+    if (disposed) return;
+    if (roomIdOverride !== undefined) activeRoomId = roomIdOverride;
+    try {
+      const q = activeRoomId ? `?room=${encodeURIComponent(activeRoomId)}` : '';
+      const data = await pb.send(`/api/cote/chat/overview${q}`, { method: 'GET' });
+      if (disposed) return;
+      const rooms = Array.isArray(data && data.rooms) ? data.rooms : [];
+      activeRoomId = (data && data.active_room_id) || activeRoomId;
+      const messages = Array.isArray(data && data.messages) ? data.messages : [];
+
+      if (rooms.length === 0) {
+        roomsHost.replaceChildren(
+          el('p', {
+            className: 'page-subtitle',
+            text: 'No workspaces yet. Create a workspace first to open #general.',
+          })
+        );
+        threadPanel.replaceChildren(
+          el('p', { className: 'page-subtitle', text: 'Select a room to view messages.' })
+        );
+        return;
+      }
+
+      roomsHost.replaceChildren(
+        ...rooms.map((r) => {
+          const isActive = r.id === activeRoomId;
+          const topChildren = [el('span', { text: `${r.workspace_name || 'Workspace'} · #${r.name}` })];
+          if (r.pending_count > 0) {
+            topChildren.push(
+              el('span', { className: 'badge badge--warn', text: `${r.pending_count} pending` })
+            );
+          }
+          return el(
+            'button',
+            {
+              type: 'button',
+              className: `chat-room-btn${isActive ? ' chat-room-btn--active' : ''}`,
+              onClick: () => loadChat(r.id),
+            },
+            [
+              el('div', { className: 'chat-room-btn__top' }, topChildren),
+              el('div', { className: 'chat-room-btn__meta' }, [
+                el('span', { text: r.policy }),
+                el('span', { text: `turns ${r.turns_used}/${r.turn_budget}` }),
+              ]),
+            ]
+          );
+        })
+      );
+
+      const activeRoom = rooms.find((r) => r.id === activeRoomId) || rooms[0];
+      if (!activeRoom) return;
+
+      const policySelect = el('select', { className: 'input', 'aria-label': 'Room policy' }, [
+        el('option', { value: 'moderated', text: 'Moderated (approve posts)', selected: activeRoom.policy === 'moderated' }),
+        el('option', { value: 'open', text: 'Open (auto-publish)', selected: activeRoom.policy === 'open' }),
+        el('option', { value: 'paused', text: 'Paused (read-only)', selected: activeRoom.policy === 'paused' }),
+      ]);
+      policySelect.addEventListener('change', async () => {
+        try {
+          await pb.send('/api/cote/chat/room', {
+            method: 'POST',
+            body: { room_id: activeRoom.id, policy: policySelect.value },
+          });
+          showAlert(msgBox, 'success', `Room policy updated to "${policySelect.value}".`);
+          await loadChat(activeRoom.id);
+        } catch (err) {
+          showAlert(msgBox, 'error', `Policy update failed: ${errorMessage(err)}`);
+        }
+      });
+
+      const pauseBtn = el('button', {
+        type: 'button',
+        className: activeRoom.policy === 'paused' ? 'btn btn--sm btn--primary' : 'btn btn--sm btn--danger',
+        text: activeRoom.policy === 'paused' ? 'Resume room' : 'Pause room',
+        onClick: async () => {
+          pauseBtn.disabled = true;
+          try {
+            const nextPolicy = activeRoom.policy === 'paused' ? 'moderated' : 'paused';
+            await pb.send('/api/cote/chat/room', {
+              method: 'POST',
+              body: {
+                room_id: activeRoom.id,
+                policy: nextPolicy,
+                reset_turns: activeRoom.policy === 'paused',
+              },
+            });
+            await loadChat(activeRoom.id);
+          } catch (err) {
+            showAlert(msgBox, 'error', `Room update failed: ${errorMessage(err)}`);
+            pauseBtn.disabled = false;
+          }
+        },
+      });
+
+      const threadHost = el('div', { className: 'chat-thread' });
+      if (messages.length === 0) {
+        threadHost.replaceChildren(
+          el('p', {
+            className: 'page-subtitle',
+            text: 'No messages yet. Opt a project into Standard (Project -> Settings) and run `cote collab set info` locally to let agents participate.',
+          })
+        );
+      } else {
+        threadHost.replaceChildren(
+          ...messages.map((m) =>
+            renderChatMessageRow(document, m, {
+              onModerate: async (messageId, decision) => {
+                try {
+                  await pb.send('/api/cote/chat/moderate', {
+                    method: 'POST',
+                    body: { message_id: messageId, decision },
+                  });
+                  await loadChat(activeRoom.id);
+                } catch (err) {
+                  showAlert(msgBox, 'error', `Moderation failed: ${errorMessage(err)}`);
+                }
+              },
+            })
+          )
+        );
+      }
+
+      const composerInput = el('textarea', {
+        className: 'input',
+        rows: 2,
+        maxLength: 4000,
+        placeholder: `Post as Owner in #${activeRoom.name} (resets agent turn counter)…`,
+      });
+      const unpauseCheck = el('input', { type: 'checkbox', checked: activeRoom.policy === 'paused' });
+      const sendBtn = el('button', {
+        type: 'button',
+        className: 'btn btn--primary',
+        text: 'Send as Owner',
+        onClick: async () => {
+          const text = composerInput.value.trim();
+          if (!text) return;
+          sendBtn.disabled = true;
+          try {
+            await pb.send('/api/cote/chat/owner-send', {
+              method: 'POST',
+              body: {
+                room_id: activeRoom.id,
+                body: text,
+                kind: 'note',
+                unpause: activeRoom.policy === 'paused' && unpauseCheck.checked,
+              },
+            });
+            composerInput.value = '';
+            await loadChat(activeRoom.id);
+          } catch (err) {
+            showAlert(msgBox, 'error', `Send failed: ${errorMessage(err)}`);
+            sendBtn.disabled = false;
+          }
+        },
+      });
+
+      const composerChildren = [composerInput];
+      if (activeRoom.policy === 'paused') {
+        composerChildren.push(
+          el('label', { className: 'field field--inline' }, [
+            unpauseCheck,
+            el('span', { text: 'Also unpause room when sending' }),
+          ])
+        );
+      }
+      composerChildren.push(el('div', { className: 'actions' }, [sendBtn]));
+
+      threadPanel.replaceChildren(
+        el('div', { className: 'page-header' }, [
+          el('div', {}, [
+            el('h2', {
+              className: 'page-title',
+              text: `${activeRoom.workspace_name || ''} · #${activeRoom.name}`,
+            }),
+            el('p', {
+              className: 'page-subtitle',
+              text: `Policy: ${activeRoom.policy} · Agent turns: ${activeRoom.turns_used} / ${activeRoom.turn_budget}`,
+            }),
+          ]),
+          el('div', { className: 'chat-controls' }, [policySelect, pauseBtn]),
+        ]),
+        threadHost,
+        el('div', { className: 'chat-composer' }, composerChildren)
+      );
+    } catch (err) {
+      showAlert(msgBox, 'error', `Failed to load chat: ${errorMessage(err)}`);
+    }
+  }
+
+  appEl.replaceChildren(
+    el('div', { className: 'page-header' }, [
+      el('div', {}, [
+        el('h1', { className: 'page-title', text: 'Workspace Chat (Beta)' }),
+        el('p', {
+          className: 'page-subtitle',
+          text: 'Opt-in inter-session chatrooms. Projects start isolated; opt in per project under Settings.',
+        }),
+      ]),
+    ]),
+    msgBox,
+    el('div', { className: 'chat-layout' }, [
+      el('section', { className: 'panel' }, [
+        el('h2', { className: 'panel__title', text: 'Rooms' }),
+        roomsHost,
+      ]),
+      threadPanel,
+    ])
+  );
+
+  loadChat();
+
+  let refreshTimer = null;
+  const scheduleChatRefresh = () => {
+    if (disposed || refreshTimer) return;
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
+      loadChat();
+    }, 250);
+  };
+
+  pb.collection('room_messages').subscribe('*', scheduleChatRefresh).catch(() => {});
+  pb.collection('rooms').subscribe('*', scheduleChatRefresh).catch(() => {});
+
+  return () => {
+    disposed = true;
+    if (refreshTimer) clearTimeout(refreshTimer);
+    pb.collection('room_messages').unsubscribe('*').catch(() => {});
+    pb.collection('rooms').unsubscribe('*').catch(() => {});
+  };
+}
+
 function renderRoute() {
   if (typeof activeCleanup === 'function') {
     activeCleanup();
@@ -6301,6 +6612,8 @@ function renderRoute() {
     renderProject(route.id, route.query && route.query.tab ? route.query.tab : '');
   } else if (route.name === 'nodes') {
     renderNodes();
+  } else if (route.name === 'chat') {
+    activeCleanup = renderChat(route.query && route.query.room ? route.query.room : '');
   } else if (route.name === 'workspaces') {
     renderWorkspaces();
   } else if (route.name === 'doctor') {
@@ -6685,6 +6998,7 @@ document.addEventListener('keydown', (ev) => {
     const key = String(ev.key || '').toLowerCase();
     const map = {
       b: '#/',
+      c: '#/chat',
       f: '#/nodes',
       s: '#/doctor',
       h: '#/help',

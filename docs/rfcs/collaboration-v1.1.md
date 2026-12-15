@@ -106,7 +106,7 @@ To keep the first beta small, auditable, and easy to soak-test, `v1.1.0-beta` ro
 
 *(The companion multi-harness board polish — prominent harness badge + per-session `last_status` — will ship as an independent `v1.0.x` UX PR rather than coupling it to the collaboration migration.)*
 
-### 4.1 Schema (`server/pb_migrations/10_collaboration.js`)
+### 4.1 Schema (`server/pb_migrations/a02_collaboration.js`)
 
 1. **`workspaces` (additive field):**
    - `default_sensitivity`: select `["isolated", "standard"]` (default `"isolated"`).

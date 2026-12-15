@@ -18,10 +18,20 @@ routerAdd("POST", "/api/cote/project", (e) => {
   };
 
   let projectID = "";
+  let sensitivityOut = "isolated";
 
   $app.runInTransaction((txApp) => {
     const now = new DateTime();
     const wsID = node.getString("workspace");
+    let defaultSens = "isolated";
+    try {
+      const wsRec = txApp.findRecordById("workspaces", wsID);
+      if (wsRec && wsRec.getString("default_sensitivity") === "standard") {
+        defaultSens = "standard";
+      }
+    } catch (_) {
+      defaultSens = "isolated";
+    }
 
     const existing = txApp.findRecordsByFilter(
       "projects",
@@ -47,6 +57,7 @@ routerAdd("POST", "/api/cote/project", (e) => {
         txApp.save(proj);
       }
       projectID = proj.id;
+      sensitivityOut = proj.getString("sensitivity") || "isolated";
     const piv = proj.getInt("status_interval_min");
     if (piv >= 5 && piv <= 60) {
       effectiveIntervalMin = piv;
@@ -64,8 +75,10 @@ routerAdd("POST", "/api/cote/project", (e) => {
       proj.set("status", clipStr(body.status, 1000));
       proj.set("env", "dev");
       proj.set("archived", false);
+      proj.set("sensitivity", defaultSens);
       txApp.save(proj);
       projectID = proj.id;
+      sensitivityOut = defaultSens;
     const piv = proj.getInt("status_interval_min");
     if (piv >= 5 && piv <= 60) {
       effectiveIntervalMin = piv;
@@ -77,7 +90,7 @@ routerAdd("POST", "/api/cote/project", (e) => {
     txApp.save(freshNode);
   });
 
-  return e.json(200, { project_id: projectID });
+  return e.json(200, { project_id: projectID, sensitivity: sensitivityOut });
 });
 
 routerAdd("POST", "/api/cote/event", (e) => {
@@ -122,12 +135,14 @@ routerAdd("POST", "/api/cote/event", (e) => {
   let wsIDOut = node.getString("workspace");
   let wsNameOut = "";
   let projTitleOut = "";
+  let projSensitivityOut = "isolated";
   const nodeMachineOut = node.getString("machine");
 
   $app.runInTransaction((txApp) => {
     const now = new DateTime();
     const wsID = node.getString("workspace");
     wsIDOut = wsID;
+    let defaultSens = "isolated";
     try {
       const wsRec = txApp.findRecordById("workspaces", wsID);
       if (wsRec) {
@@ -136,9 +151,12 @@ routerAdd("POST", "/api/cote/event", (e) => {
         if (wiv >= 5 && wiv <= 60) {
           effectiveIntervalMin = wiv;
         }
+        if (wsRec.getString("default_sensitivity") === "standard") {
+          defaultSens = "standard";
+        }
       }
     } catch (_) {
-      // default 5
+      // default 5 / isolated
     }
 
     // 1. Find or create project in node's workspace
@@ -155,6 +173,7 @@ routerAdd("POST", "/api/cote/event", (e) => {
       proj = projMatches[0];
       if (proj.getBool("archived")) {
         projectID = proj.id;
+        projSensitivityOut = proj.getString("sensitivity") || "isolated";
         const piv = proj.getInt("status_interval_min");
         if (piv >= 5 && piv <= 60) {
           effectiveIntervalMin = piv;
@@ -174,10 +193,12 @@ routerAdd("POST", "/api/cote/event", (e) => {
       proj.set("title", clipStr(lastSegment(projectKey), 200));
       proj.set("env", "dev");
       proj.set("archived", false);
+      proj.set("sensitivity", defaultSens);
       txApp.save(proj);
     }
     projectID = proj.id;
     projTitleOut = proj.getString("title");
+    projSensitivityOut = proj.getString("sensitivity") || "isolated";
     const piv = proj.getInt("status_interval_min");
     if (piv >= 5 && piv <= 60) {
       effectiveIntervalMin = piv;
@@ -335,6 +356,7 @@ routerAdd("POST", "/api/cote/event", (e) => {
     event_id: eventID,
     session_id: sessionID,
     project_id: projectID,
+    sensitivity: projSensitivityOut,
     truncated: trunc.truncated,
     status_interval_min: effectiveIntervalMin,
   });
@@ -837,6 +859,11 @@ routerAdd("GET", "/api/cote/sessions", (e) => {
     const wsID = proj ? proj.getString("workspace") : (n ? n.getString("workspace") : "");
     if (filterWorkspaceID && wsID !== filterWorkspaceID) {
       continue;
+    }
+    if (authNode && nid !== authNode.id) {
+      if (proj && proj.getString("sensitivity") === "isolated") {
+        continue;
+      }
     }
     out.push({
       id: s.id,

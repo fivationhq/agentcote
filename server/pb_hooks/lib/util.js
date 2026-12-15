@@ -411,6 +411,8 @@ module.exports = {
   ALPHABET,
   randomCode,
   sha256hex,
+  utf8ByteLength,
+  sliceUTF8,
   truncateJSON,
   resolveNodeFromToken,
   nodeOrDeny,

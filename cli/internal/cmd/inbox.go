@@ -271,9 +271,14 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	if len(delivered) == 0 {
 		fmt.Fprintln(stdout, "No pending messages.")
-		return 0
+	} else {
+		fmt.Fprintln(stdout, formatLeasedMessages(delivered))
 	}
-	fmt.Fprintln(stdout, formatLeasedMessages(delivered))
+	if !hl.Active && profile != nil && profile.CollabCap != "" && profile.CollabCap != config.CollabOff {
+		if ctx, code, _ := resolveCollabSessionContext(*profileFlag, *harnessFlag, sessionID); code == 0 {
+			printCollabUnreadHint(stdout, ctx.Client, ctx.Token, ctx.ProjectKey, ctx.SessionID, ctx.CollabCap)
+		}
+	}
 	return 0
 }
 

@@ -32,6 +32,7 @@ import {
   resolveAccountTab,
   TOUR_STEPS,
   evaluateTourProgress,
+  renderChatMessageRow,
 } from './board.js';
 import {
   hexToBytes,
@@ -1255,4 +1256,53 @@ test('renderCard shows harness badge in header and isolates per-session status o
   );
   assert.equal(ccCard.querySelector('.card__header .badge--harness').textContent, 'claude-code');
   assert.equal(ccCard.querySelector('.card__status'), null);
+});
+
+test('resolveNavSection handles /chat and renderChatMessageRow renders safely with moderation buttons', () => {
+  assert.equal(resolveNavSection('/chat'), 'chat');
+  assert.equal(resolveNavSection('#/chat?room=r1'), 'chat');
+  assert.ok(NAV_SECTIONS.chat);
+
+  const { document: doc } = parseHTML('<!doctype html><html><body></body></html>');
+  const decisions = [];
+
+  const pendingRow = renderChatMessageRow(
+    doc,
+    {
+      id: 'rm-1',
+      sender_type: 'agent',
+      sender_label: '<script>alert(1)</script> claude-code@mbp',
+      kind: 'ask',
+      body: '<img src=x onerror=alert(1)> hello',
+      status: 'pending',
+      seq: 0,
+      at: new Date().toISOString(),
+    },
+    { onModerate: (id, dec) => decisions.push([id, dec]) }
+  );
+  assert.ok(pendingRow.className.includes('chat-msg--pending'));
+  assert.equal(pendingRow.querySelector('script'), null);
+  assert.equal(pendingRow.querySelector('img'), null);
+  assert.ok(pendingRow.textContent.includes('<img src=x onerror=alert(1)> hello'));
+
+  const approveBtn = Array.from(pendingRow.querySelectorAll('button')).find((b) =>
+    b.textContent.includes('Approve')
+  );
+  assert.ok(approveBtn);
+  approveBtn.click();
+  assert.deepEqual(decisions, [['rm-1', 'approve']]);
+
+  const ownerRow = renderChatMessageRow(doc, {
+    id: 'rm-2',
+    sender_type: 'owner',
+    sender_label: 'Owner',
+    kind: 'note',
+    body: 'Carry on',
+    status: 'published',
+    seq: 4,
+    at: new Date().toISOString(),
+  });
+  assert.ok(ownerRow.className.includes('chat-msg--owner'));
+  assert.equal(ownerRow.querySelectorAll('button').length, 0);
+  assert.ok(ownerRow.textContent.includes('#4'));
 });

@@ -13,6 +13,10 @@ import (
 const (
 	ModeMonitor = "monitor"
 	ModeControl = "control"
+
+	CollabOff  = "off"
+	CollabInfo = "info"
+	CollabAct  = "act"
 )
 
 // Config holds all CLI profiles and the default profile name.
@@ -36,6 +40,7 @@ func IsDebugEnabled(cfg *Config) bool {
 type Profile struct {
 	HubURL               string             `json:"hub_url"`
 	ModeCap              string             `json:"mode_cap"`
+	CollabCap            string             `json:"collab_cap,omitempty"`
 	OwnerPubKey          string             `json:"owner_pub_key,omitempty"`
 	OwnerKeyID           string             `json:"owner_key_id,omitempty"`
 	RequireSignedControl bool               `json:"require_signed_control,omitempty"`
@@ -115,6 +120,19 @@ func normalizeModeCap(mode string) (string, error) {
 	}
 }
 
+func normalizeCollabCap(level string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "", CollabOff:
+		return CollabOff, nil
+	case CollabInfo:
+		return CollabInfo, nil
+	case CollabAct:
+		return CollabAct, nil
+	default:
+		return "", fmt.Errorf("invalid collab_cap %q: expected %q, %q, or %q", level, CollabOff, CollabInfo, CollabAct)
+	}
+}
+
 // Load reads config.json from ConfigDir. If the file does not exist, an empty
 // Config is returned. Any profile with a ModeCap other than "" or "monitor" is rejected.
 func Load() (*Config, error) {
@@ -140,6 +158,11 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("profile %q: %w", name, err)
 		}
 		p.ModeCap = mode
+		collab, err := normalizeCollabCap(p.CollabCap)
+		if err != nil {
+			return nil, fmt.Errorf("profile %q: %w", name, err)
+		}
+		p.CollabCap = collab
 		if p.Nodes == nil {
 			p.Nodes = map[string]NodeRef{}
 		}
@@ -159,6 +182,11 @@ func (c *Config) Save() error {
 			return fmt.Errorf("profile %q: %w", name, err)
 		}
 		p.ModeCap = mode
+		collab, err := normalizeCollabCap(p.CollabCap)
+		if err != nil {
+			return fmt.Errorf("profile %q: %w", name, err)
+		}
+		p.CollabCap = collab
 		c.Profiles[name] = p
 	}
 

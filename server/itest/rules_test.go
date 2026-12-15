@@ -31,8 +31,12 @@ type seededFixture struct {
 	setupTokID   string
 	totpSecID    string
 	signingKeyID string
-	webhookID    string
-	auditLogID   string
+	webhookID     string
+	auditLogID    string
+	roomID        string
+	roomMemberID  string
+	roomCursorID  string
+	roomMessageID string
 }
 
 func mustCreate(t *testing.T, c *Client, col string, body map[string]any) string {
@@ -168,6 +172,38 @@ func seedRulesFixture(t *testing.T, hub *Hub) *seededFixture {
 		"actor":  "owner@example.com",
 		"target": f.nodeA1ID,
 		"detail": "enrolled node",
+	})
+
+	f.roomID = mustCreate(t, hub.Super, "rooms", map[string]any{
+		"workspace":   f.wsAcmeID,
+		"kind":        "general",
+		"name":        "general",
+		"policy":      "moderated",
+		"last_seq":    1,
+		"turn_budget": 15,
+		"turns_used":  0,
+		"archived":    false,
+	})
+	f.roomMemberID = mustCreate(t, hub.Super, "room_members", map[string]any{
+		"room":    f.roomID,
+		"project": f.projAcmeID,
+		"harness": "claude-code",
+	})
+	f.roomCursorID = mustCreate(t, hub.Super, "room_cursors", map[string]any{
+		"room":          f.roomID,
+		"node":          f.nodeA1ID,
+		"project":       f.projAcmeID,
+		"last_read_seq": 0,
+	})
+	f.roomMessageID = mustCreate(t, hub.Super, "room_messages", map[string]any{
+		"room":         f.roomID,
+		"seq":          1,
+		"sender_type":  "owner",
+		"sender_label": "Owner",
+		"kind":         "note",
+		"body":         "Welcome to #general",
+		"status":       "published",
+		"at":           "2026-12-15 08:00:00.000Z",
 	})
 
 	return f
@@ -466,6 +502,10 @@ func TestSecRuleMatrix(t *testing.T) {
 		"signing_keys",
 		"alert_webhooks",
 		"audit_logs",
+		"rooms",
+		"room_members",
+		"room_cursors",
+		"room_messages",
 	}
 
 	// Target record IDs to test view/update/delete against (scoped to A1 where applicable).
@@ -514,6 +554,14 @@ func TestSecRuleMatrix(t *testing.T) {
 			return f.webhookID
 		case "audit_logs":
 			return f.auditLogID
+		case "rooms":
+			return f.roomID
+		case "room_members":
+			return f.roomMemberID
+		case "room_cursors":
+			return f.roomCursorID
+		case "room_messages":
+			return f.roomMessageID
 		default:
 			return ""
 		}
@@ -670,6 +718,41 @@ func TestSecRuleMatrix(t *testing.T) {
 				"target": "target-1",
 				"detail": "test detail",
 			}
+		case "rooms":
+			return map[string]any{
+				"workspace":   f.wsAcmeID,
+				"kind":        "group",
+				"name":        fmt.Sprintf("room-%d", createSeq),
+				"policy":      "moderated",
+				"last_seq":    0,
+				"turn_budget": 15,
+				"turns_used":  0,
+				"archived":    false,
+			}
+		case "room_members":
+			return map[string]any{
+				"room":    f.roomID,
+				"project": f.projAcmeID,
+				"harness": "any",
+			}
+		case "room_cursors":
+			return map[string]any{
+				"room":          f.roomID,
+				"node":          f.nodeA2ID,
+				"project":       f.projAcmeID,
+				"last_read_seq": 0,
+			}
+		case "room_messages":
+			return map[string]any{
+				"room":         f.roomID,
+				"seq":          0,
+				"sender_type":  "agent",
+				"sender_label": "claude-code@mbp",
+				"kind":         "note",
+				"body":         fmt.Sprintf("msg-%d", createSeq),
+				"status":       "pending",
+				"at":           "2026-12-15 08:01:00.000Z",
+			}
 		default:
 			return nil
 		}
@@ -705,6 +788,14 @@ func TestSecRuleMatrix(t *testing.T) {
 			return map[string]any{"name": "Updated Hook"}
 		case "audit_logs":
 			return map[string]any{"detail": "tampered"}
+		case "rooms":
+			return map[string]any{"policy": "open"}
+		case "room_members":
+			return map[string]any{"harness": "codex"}
+		case "room_cursors":
+			return map[string]any{"last_read_seq": 2}
+		case "room_messages":
+			return map[string]any{"body": "Updated note"}
 		default:
 			return map[string]any{}
 		}

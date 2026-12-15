@@ -129,11 +129,11 @@ function runRetention(app) {
     }
   }
   if (days <= 0) {
-    return { events: 0, messages: 0, audit_logs: 0 };
+    return { events: 0, messages: 0, audit_logs: 0, room_messages: 0 };
   }
 
   const cutoffStr = new DateTime(new Date(Date.now() - days * 24 * 3600 * 1000).toISOString()).string();
-  const pruned = { events: 0, messages: 0, audit_logs: 0 };
+  const pruned = { events: 0, messages: 0, audit_logs: 0, room_messages: 0 };
 
   app.runInTransaction((txApp) => {
     const pruneCol = (colName, filter, key) => {
@@ -154,6 +154,11 @@ function runRetention(app) {
       "messages"
     );
     pruneCol("audit_logs", 'at != "" && at < {:cutoff}', "audit_logs");
+    try {
+      pruneCol("room_messages", 'at != "" && at < {:cutoff}', "room_messages");
+    } catch (_) {
+      // ignore if room_messages collection does not exist yet
+    }
   });
 
   return pruned;

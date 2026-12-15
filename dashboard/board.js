@@ -2090,6 +2090,7 @@ export function formatDebugReport({
 
 export const NAV_SECTIONS = {
   board: { id: 'board', label: 'Board', defaultRoute: '#/' },
+  chat: { id: 'chat', label: 'Chat', defaultRoute: '#/chat' },
   fleet: {
     id: 'fleet',
     label: 'Fleet',
@@ -2120,6 +2121,7 @@ export function resolveNavSection(routePath) {
   if (!raw || raw === '/') return 'board';
   if (!raw.startsWith('/')) raw = '/' + raw;
   if (raw === '/login' || raw.startsWith('/setup/')) return '';
+  if (raw === '/chat') return 'chat';
   if (raw === '/nodes' || raw === '/enroll' || raw === '/workspaces') return 'fleet';
   if (raw === '/doctor' || raw === '/help') return 'system';
   if (raw === '/account') return 'account';
@@ -2158,4 +2160,71 @@ export function evaluateTourProgress(status, signingEnabled = false) {
     totalRequired: 3,
     isReadyForBoard: hasWorkspaces && hasNodes && hasProjects,
   };
+}
+
+export function renderChatMessageRow(doc, msg, actions = {}) {
+  const isOwner = msg && msg.sender_type === 'owner';
+  const isPending = msg && msg.status === 'pending';
+
+  const row = doc.createElement('article');
+  row.className = `chat-msg${isOwner ? ' chat-msg--owner' : ''}${isPending ? ' chat-msg--pending' : ''}`;
+  if (msg && msg.id) row.setAttribute('data-msg-id', String(msg.id));
+
+  const head = doc.createElement('div');
+  head.className = 'chat-msg__head';
+
+  const sender = doc.createElement('span');
+  sender.className = 'chat-msg__sender';
+  sender.textContent = isOwner ? 'Owner' : String((msg && msg.sender_label) || 'Agent');
+  head.appendChild(sender);
+
+  const metaParts = [];
+  if (msg && msg.kind) metaParts.push(String(msg.kind));
+  if (isPending) {
+    metaParts.push('Pending approval');
+  } else if (msg && msg.seq) {
+    metaParts.push(`#${msg.seq}`);
+  }
+  if (msg && msg.at) metaParts.push(ageLabel(msg.at));
+
+  const meta = doc.createElement('span');
+  meta.textContent = metaParts.join(' · ');
+  head.appendChild(meta);
+  row.appendChild(head);
+
+  const body = doc.createElement('p');
+  body.className = 'chat-msg__body';
+  body.textContent = String((msg && msg.body) || '');
+  row.appendChild(body);
+
+  if (isPending && msg && msg.id && typeof actions.onModerate === 'function') {
+    const btnRow = doc.createElement('div');
+    btnRow.className = 'actions';
+
+    const approveBtn = doc.createElement('button');
+    approveBtn.setAttribute('type', 'button');
+    approveBtn.className = 'btn btn--sm btn--primary';
+    approveBtn.textContent = 'Approve & publish';
+    approveBtn.addEventListener('click', () => {
+      approveBtn.disabled = true;
+      rejectBtn.disabled = true;
+      actions.onModerate(String(msg.id), 'approve');
+    });
+
+    const rejectBtn = doc.createElement('button');
+    rejectBtn.setAttribute('type', 'button');
+    rejectBtn.className = 'btn btn--sm btn--danger';
+    rejectBtn.textContent = 'Reject';
+    rejectBtn.addEventListener('click', () => {
+      approveBtn.disabled = true;
+      rejectBtn.disabled = true;
+      actions.onModerate(String(msg.id), 'reject');
+    });
+
+    btnRow.appendChild(approveBtn);
+    btnRow.appendChild(rejectBtn);
+    row.appendChild(btnRow);
+  }
+
+  return row;
 }
