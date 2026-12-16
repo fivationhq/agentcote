@@ -339,3 +339,45 @@ func TestAccessIsPerSectionPresentInReport(t *testing.T) {
 		t.Fatalf("hardware access changed: %d", n)
 	}
 }
+
+func TestQuotasAndCreditsAreAdditive(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	n1, id1 := hub.NewNode(t, ws)
+	n2, id2 := hub.NewNode(t, ws)
+	q := func(h string) map[string]any { return map[string]any{"harness": h, "plan": "Max", "account_fingerprint": "0123456789abcdef"} }
+	c := func(n string) map[string]any { return map[string]any{"category": "credit", "name": n, "credits": "5 CU", "account_fingerprint": "fedcba9876543210"} }
+	for _, n := range []*Client{n1, n2} {
+		report(n, instA, map[string]any{"quotas": []any{q("claude-code"), q("codex")}, "session_items": []any{c("Demo Colab"), c("Demo Kaggle")}})
+	}
+	pb := oneRes(t, hub, "account:codex:0123456789abcdef")
+	cb := oneRes(t, hub, "account:demo kaggle:fedcba9876543210")
+	rowsOf := func(id string) map[string]string {
+		m := map[string]string{}
+		for _, r := range listRecs(t, hub, "resource_access", "resource='"+id+"'") {
+			m[r["node"].(string)] = r["last_reported"].(string)
+		}
+		return m
+	}
+	pBefore, cBefore := rowsOf(pb["id"].(string)), rowsOf(cb["id"].(string))
+	time.Sleep(20 * time.Millisecond)
+	report(n1, instA, map[string]any{"quotas": []any{q("claude-code")}, "session_items": []any{c("Demo Colab")}})
+	for id, before := range map[string]map[string]string{pb["id"].(string): pBefore, cb["id"].(string): cBefore} {
+		after := rowsOf(id)
+		for node, ts := range before {
+			if after[node] != ts {
+				t.Fatalf("access for unlisted item changed (%s): %v -> %v", id, before, after)
+			}
+		}
+	}
+	// Explicit removal drops only this node's credit row.
+	report(n1, instA, map[string]any{"remove_session_item": map[string]any{"category": "credit", "name": "Demo Kaggle"}})
+	got := rowsOf(cb["id"].(string))
+	if _, has1 := got[id1]; has1 || len(got) != 1 {
+		t.Fatalf("want only node2's row left, got %v (n1=%s n2=%s)", got, id1, id2)
+	}
+	if _, has2 := got[id2]; !has2 {
+		t.Fatalf("node2 row missing: %v", got)
+	}
+}

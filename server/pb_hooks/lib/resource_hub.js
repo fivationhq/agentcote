@@ -186,6 +186,8 @@ function upsertFromReport(txApp, node, merged, body, machinePolicy, nowIso) {
 
   // This node's own evidence only, per section present in the body: refresh listed items,
   // drop this node's rows for that section's items no longer listed. Omitted sections are untouched.
+  const rmItem = body.remove_session_item;
+  const rm = rmItem && typeof rmItem === "object" ? cap(String(rmItem.name || "").toLowerCase()) : "";
   const have = txApp.findRecordsByFilter("resource_access", "node = {:n}", "", 2000, 0, { n: node.id }) || [];
   const haveByRes = {};
   for (const a of have) haveByRes[a.getString("resource")] = a;
@@ -206,7 +208,11 @@ function upsertFromReport(txApp, node, merged, body, machinePolicy, nowIso) {
     if (wantedIds[rid]) continue;
     let r = null;
     try { r = txApp.findRecordById("resources", rid); } catch (_) { /* gone */ }
-    if (r && plan.present[r.getString("kind")]) {
+    // quotas/session_items are additive (the route merges them): only an explicit removal drops those rows.
+    const k = r ? r.getString("kind") : "";
+    const replaced = k === "hardware" || k === "local_model" || k === "cloud_cli" || k === "api";
+    const removedCredit = k === "credit" && rm && r.getString("name") === rm;
+    if (r && ((replaced && plan.present[k]) || removedCredit)) {
       txApp.delete(a);
       accessRemoved++;
     }
