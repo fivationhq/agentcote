@@ -220,11 +220,13 @@ function extractNodeTelemetry(e, body) {
   let rawMode = "";
   let rawVer = "";
   let rawSigned = "";
+  let rawInstall = "";
   try {
     if (e && e.request && e.request.header) {
       rawMode = String(e.request.header.get("X-Cote-Mode") || "").trim();
       rawVer = String(e.request.header.get("X-Cote-Version") || "").trim();
       rawSigned = String(e.request.header.get("X-Cote-Signed") || "").trim();
+      rawInstall = String(e.request.header.get("X-Cote-Install") || "").trim();
     }
   } catch (_) {
     // ignore
@@ -244,7 +246,8 @@ function extractNodeTelemetry(e, body) {
   const lowerSigned = rawSigned.toLowerCase();
   const signingPolicy =
     lowerSigned === "required" || lowerSigned === "pinned" || lowerSigned === "off" ? lowerSigned : "";
-  return { modeCap: modeCap, cliVersion: cliVersion, signingPolicy: signingPolicy };
+  const installation = /^[0-9a-f]{32}$/.test(rawInstall) ? rawInstall : "";
+  return { modeCap: modeCap, cliVersion: cliVersion, signingPolicy: signingPolicy, installation: installation };
 }
 
 function applyNodeTelemetry(nodeRec, telemetry) {
@@ -260,6 +263,10 @@ function applyNodeTelemetry(nodeRec, telemetry) {
   }
   if (telemetry.signingPolicy && nodeRec.getString("signing_policy") !== telemetry.signingPolicy) {
     nodeRec.set("signing_policy", telemetry.signingPolicy);
+    dirty = true;
+  }
+  if (telemetry.installation && nodeRec.getString("installation") !== telemetry.installation) {
+    nodeRec.set("installation", telemetry.installation);
     dirty = true;
   }
   return dirty;

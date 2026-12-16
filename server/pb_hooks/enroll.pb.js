@@ -546,7 +546,7 @@ routerAdd("GET", "/api/cote/me", (e) => {
   const node = util.nodeOrDeny(e);
 
   const telemetry = util.extractNodeTelemetry(e, null);
-  if (telemetry.modeCap || telemetry.cliVersion || telemetry.signingPolicy) {
+  if (telemetry.modeCap || telemetry.cliVersion || telemetry.signingPolicy || telemetry.installation) {
     try {
       const freshNode = $app.findRecordById("nodes", node.id);
       if (util.applyNodeTelemetry(freshNode, telemetry)) {
