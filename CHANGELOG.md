@@ -6,8 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Fixed
+## [1.0.3] - 2026-12-16
 
+### Fixed
 - The status-update reminder printed by the Claude Code PostToolUse hook and the Antigravity PreInvocation hook was not valid JSON (unescaped quotes), so Claude Code reported "Hook output looks like a JSON object but is not valid JSON". A test now checks both reminders parse.
 
 ## [1.0.2] - 2026-12-14
