@@ -2301,8 +2301,9 @@ export async function buildModerationPayload({ messageId, decision, msg, room, s
 const RESOURCE_FILTER_KEYS = ['kind', 'machine', 'workspace', 'harness', 'status', 'q', 'gone'];
 
 export function parseResourceFilters(query) {
+  const q = query && query.query ? query.query : query; // accepts parseHashQuery's {path, query} or the bare query
   const f = {};
-  for (const k of RESOURCE_FILTER_KEYS) f[k] = String((query && query[k]) || '');
+  for (const k of RESOURCE_FILTER_KEYS) f[k] = String((q && q[k]) || '');
   return f;
 }
 

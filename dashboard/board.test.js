@@ -1460,6 +1460,8 @@ test('resource filters round-trip through the hash query', () => {
   assert.equal(f.kind, 'local_model');
   assert.equal(f.machine, '');
   assert.equal(resourceFiltersToQuery(f), 'kind=local_model&q=demo');
+  const whole = parseResourceFilters(parseHashQuery('#/resources?kind=local_model&q=demo'));
+  assert.equal(resourceFiltersToQuery(whole), 'kind=local_model&q=demo');
   assert.equal(resourceFiltersToQuery(parseResourceFilters({ gone: '1', status: 'idle' })), 'status=idle&gone=1');
   assert.equal(resourceFiltersToQuery(parseResourceFilters({})), '');
 });
