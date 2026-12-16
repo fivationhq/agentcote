@@ -723,7 +723,7 @@ func TestResourcesNonDestructiveMergeSecretRejectionAndPeerSharing(t *testing.T)
 	// 3. Second report (partial session-memory update): adds Colab credit + Antigravity quota WITHOUT wiping hardware!
 	st, r2 := nodeA.Do(http.MethodPost, "/api/cote/resources/report", map[string]any{
 		"session_items": []map[string]any{{
-			"category": "cloud", "name": "Google Colab", "credits": "84 CU", "in_use": true, "refresh_interval_min": 60, "source": "session",
+			"category": "credit", "name": "Google Colab", "credits": "84 CU", "in_use": true, "refresh_interval_min": 60, "source": "session",
 		}},
 		"quotas": []map[string]any{{
 			"harness": "antigravity", "plan": "Pro", "remaining_pct": 85, "reset_at": "2026-12-15T15:00:00Z", "refresh_interval_min": 60, "source": "session",
@@ -739,11 +739,23 @@ func TestResourcesNonDestructiveMergeSecretRejectionAndPeerSharing(t *testing.T)
 		t.Fatalf("owner GET /api/cote/resources failed: %d %v", st, ownRes)
 	}
 	summary := ownRes["summary"].(map[string]any)
-	if int(summary["total_gpus"].(float64)) != 1 || int(summary["local_models_count"].(float64)) != 1 || int(summary["session_items_count"].(float64)) != 1 {
-		t.Fatalf("expected non-destructive merge preserving hardware+models+session_items, got summary=%v", summary)
+	if summary["gpus"] != float64(1) || summary["local_models"] != float64(1) || summary["plans"] != float64(1) || summary["machines_reporting"] != float64(1) {
+		t.Fatalf("expected non-destructive merge preserving hardware+models+plan, got summary=%v", summary)
 	}
-	if int(summary["in_use_count"].(float64)) != 2 {
-		t.Fatalf("expected in_use_count=2 (1 loaded ollama model + 1 in_use Colab), got %v", summary["in_use_count"])
+	if summary["in_use"] != float64(2) {
+		t.Fatalf("expected in_use=2 (1 loaded ollama model + 1 in_use Colab credit), got %v", summary["in_use"])
+	}
+	kinds := map[string]int{}
+	for _, raw := range ownRes["accounts"].([]any) {
+		kinds[raw.(map[string]any)["kind"].(string)]++
+	}
+	for _, g := range ownRes["machines"].([]any) {
+		for _, raw := range g.(map[string]any)["items"].([]any) {
+			kinds[raw.(map[string]any)["kind"].(string)]++
+		}
+	}
+	if kinds["hardware"] != 1 || kinds["cloud_cli"] != 2 || kinds["api"] != 1 || kinds["credit"] != 1 || kinds["plan"] != 1 {
+		t.Fatalf("expected all report sections kept, got %v", kinds)
 	}
 
 	// Peer B does NOT see nodeA's resources while share_with_peers=false.
@@ -780,61 +792,58 @@ func TestResourcesNonDestructiveMergeSecretRejectionAndPeerSharing(t *testing.T)
 }
 
 // One machine enrols a node per harness x workspace; the resources view must show it once.
+// A machine is identified by its installation id, never by hostname.
 func TestResourcesGroupsNodesByMachine(t *testing.T) {
 	hub := startHub(t)
 	owner := hub.NewUser(t)
 	wsA := mustCreate(t, hub.Super, "workspaces", map[string]any{"name": "Acme", "color": "#2563eb", "status_interval_min": 5, "default_sensitivity": "standard"})
 	wsB := mustCreate(t, hub.Super, "workspaces", map[string]any{"name": "Globex", "color": "#16a34a", "status_interval_min": 5, "default_sensitivity": "standard"})
-	nodeA, idA := hub.NewNode(t, wsA)
+	nodeA, _ := hub.NewNode(t, wsA)
 	nodeB, idB := hub.NewNode(t, wsB)
-	hub.NewNode(t, wsA) // a second, separate machine
-
-	// Make node B the same machine as node A, under another harness.
-	st, a := hub.Super.Do(http.MethodGet, "/api/collections/nodes/records/"+idA, nil)
-	machineA, _ := a["machine"].(string)
-	if st != http.StatusOK || machineA == "" {
-		t.Fatalf("read node A failed: %d %v", st, a)
-	}
-	if st, body := hub.Super.Do(http.MethodPatch, "/api/collections/nodes/records/"+idB, map[string]any{"machine": machineA, "harness": "codex"}); st != http.StatusOK {
+	nodeC, _ := hub.NewNode(t, wsA) // a second, separate machine
+	if st, body := hub.Super.Do(http.MethodPatch, "/api/collections/nodes/records/"+idB, map[string]any{"harness": "codex"}); st != http.StatusOK {
 		t.Fatalf("patch node B failed: %d %v", st, body)
 	}
 
-	if st, body := nodeA.Do(http.MethodPost, "/api/cote/resources/report", map[string]any{
+	if st, body := report(nodeA, instA, map[string]any{
 		"hardware": map[string]any{"os": "darwin", "arch": "arm64", "cpus": 10, "ram_gb": 32},
 		"quotas":   []map[string]any{{"harness": "claude-code", "remaining_pct": 80}},
 	}); st != http.StatusOK {
 		t.Fatalf("report A failed: %d %v", st, body)
 	}
-	if st, body := nodeB.Do(http.MethodPost, "/api/cote/resources/report", map[string]any{
+	if st, body := report(nodeB, instA, map[string]any{
 		"quotas": []map[string]any{{"harness": "codex", "remaining_pct": 40}},
 	}); st != http.StatusOK {
 		t.Fatalf("report B failed: %d %v", st, body)
+	}
+	if st, body := report(nodeC, instB, map[string]any{"hardware": map[string]any{"os": "linux", "cpus": 4}}); st != http.StatusOK {
+		t.Fatalf("report C failed: %d %v", st, body)
 	}
 
 	st, res := owner.Do(http.MethodGet, "/api/cote/resources", nil)
 	if st != http.StatusOK {
 		t.Fatalf("GET resources failed: %d %v", st, res)
 	}
-	nodes := res["nodes"].([]any)
-	if len(nodes) != 2 { // machine A (2 nodes) + the other machine
-		t.Fatalf("expected 2 machine entries, got %d: %v", len(nodes), nodes)
+	machines := res["machines"].([]any)
+	if len(machines) != 2 { // machine A (2 nodes) + the other machine
+		t.Fatalf("expected 2 machine groups, got %d: %v", len(machines), machines)
 	}
-	var shared map[string]any
-	for _, raw := range nodes {
-		m := raw.(map[string]any)
-		if m["machine"] == machineA {
-			shared = m
+	shared := machineByInst(t, res, instA)
+	if len(shared["harnesses"].([]any)) != 2 || len(shared["workspaces"].([]any)) != 2 {
+		t.Fatalf("expected machine A grouped from 2 harnesses and 2 workspaces, got %v", shared)
+	}
+	hw := 0
+	for _, it := range shared["items"].([]any) {
+		if it.(map[string]any)["kind"] == "hardware" {
+			hw++
 		}
 	}
-	if shared == nil || int(shared["node_count"].(float64)) != 2 {
-		t.Fatalf("expected machine %s grouped from 2 nodes, got %v", machineA, shared)
+	if hw != 1 {
+		t.Fatalf("expected one hardware row for machine A, got %d: %v", hw, shared["items"])
 	}
-	if shared["hardware"] == nil || len(shared["quotas"].([]any)) != 2 || len(shared["workspace_names"].([]any)) != 2 {
-		t.Fatalf("expected merged hardware, 2 quotas and 2 workspaces, got %v", shared)
-	}
-	sum := res["summary"].(map[string]any)
-	if int(sum["total_nodes"].(float64)) != 2 || int(sum["enrolled_nodes"].(float64)) != 3 || len(sum["quotas"].([]any)) != 2 {
-		t.Fatalf("unexpected summary %v", sum)
+	// Per-node plans carry no verifiable account id, so they stay separate rows (display only).
+	if plans := res["summary"].(map[string]any)["plans"]; plans != float64(2) {
+		t.Fatalf("expected 2 plan rows, got %v", plans)
 	}
 }
 

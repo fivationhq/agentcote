@@ -14,6 +14,7 @@ function runStaleAndMaintenance(app, util) {
 
   let staled = 0;
   let cleaned = 0;
+  let archived = 0;
   const staleAlerts = [];
 
   app.runInTransaction((txApp) => {
@@ -73,6 +74,8 @@ function runStaleAndMaintenance(app, util) {
         // ignore alert metadata lookup errors
       }
     }
+
+    archived = require(`${__hooks}/lib/resource_hub.js`).archiveStale(txApp, nowMs);
 
     const expired = txApp.findRecordsByFilter(
       "enrollments",
@@ -140,7 +143,7 @@ function runStaleAndMaintenance(app, util) {
     util.dispatchWebhooks(app, "stale", a.workspace_id, a);
   }
 
-  return { staled: staled, cleaned: cleaned };
+  return { staled: staled, cleaned: cleaned, archived: archived };
 }
 
 function runRetention(app) {

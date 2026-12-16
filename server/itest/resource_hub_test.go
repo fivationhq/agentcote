@@ -3,6 +3,7 @@ package itest
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -346,8 +347,12 @@ func TestQuotasAndCreditsAreAdditive(t *testing.T) {
 	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
 	n1, id1 := hub.NewNode(t, ws)
 	n2, id2 := hub.NewNode(t, ws)
-	q := func(h string) map[string]any { return map[string]any{"harness": h, "plan": "Max", "account_fingerprint": "0123456789abcdef"} }
-	c := func(n string) map[string]any { return map[string]any{"category": "credit", "name": n, "credits": "5 CU", "account_fingerprint": "fedcba9876543210"} }
+	q := func(h string) map[string]any {
+		return map[string]any{"harness": h, "plan": "Max", "account_fingerprint": "0123456789abcdef"}
+	}
+	c := func(n string) map[string]any {
+		return map[string]any{"category": "credit", "name": n, "credits": "5 CU", "account_fingerprint": "fedcba9876543210"}
+	}
 	for _, n := range []*Client{n1, n2} {
 		report(n, instA, map[string]any{"quotas": []any{q("claude-code"), q("codex")}, "session_items": []any{c("Demo Colab"), c("Demo Kaggle")}})
 	}
@@ -379,5 +384,286 @@ func TestQuotasAndCreditsAreAdditive(t *testing.T) {
 	}
 	if _, has2 := got[id2]; !has2 {
 		t.Fatalf("node2 row missing: %v", got)
+	}
+}
+
+func getRes(t *testing.T, c *Client, query string) map[string]any {
+	t.Helper()
+	st, body := c.Do(http.MethodGet, "/api/cote/resources"+query, nil)
+	if st != http.StatusOK {
+		t.Fatalf("GET resources%s: %d %v", query, st, body)
+	}
+	return body
+}
+
+func machineByInst(t *testing.T, res map[string]any, inst string) map[string]any {
+	t.Helper()
+	for _, m := range res["machines"].([]any) {
+		if mm := m.(map[string]any); mm["installation"] == inst {
+			return mm
+		}
+	}
+	t.Fatalf("no machine group %s in %v", inst, res["machines"])
+	return nil
+}
+
+func itemByKey(items []any, key string) map[string]any {
+	for _, it := range items {
+		if m := it.(map[string]any); m["key"] == key {
+			return m
+		}
+	}
+	return nil
+}
+
+func TestResourcesGetGroupsAndFilters(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	for _, h := range []string{"claude-code", "codex", "antigravity"} {
+		n, id := hub.NewNode(t, ws)
+		if st, b := hub.Super.Do(http.MethodPatch, "/api/collections/nodes/records/"+id, map[string]any{"harness": h}); st != 200 {
+			t.Fatalf("patch harness: %d %v", st, b)
+		}
+		if st, b := report(n, instA, hwModelReport()); st != 200 {
+			t.Fatalf("report: %d %v", st, b)
+		}
+	}
+	nb, _ := hub.NewNode(t, ws)
+	if st, b := report(nb, instB, map[string]any{
+		"local_models": []any{map[string]any{"runtime": "ollama", "name": "other-model"}},
+		"hardware":     map[string]any{"gpus": []any{map[string]any{"name": "demo-gpu"}}},
+	}); st != 200 {
+		t.Fatalf("report B: %d %v", st, b)
+	}
+
+	res := getRes(t, owner, "")
+	if len(res["machines"].([]any)) != 2 {
+		t.Fatalf("want 2 machine groups: %v", res["machines"])
+	}
+	a := machineByInst(t, res, instA)
+	if len(a["harnesses"].([]any)) != 3 || len(a["workspaces"].([]any)) != 1 {
+		t.Fatalf("group A harnesses/workspaces: %v", a)
+	}
+	sum := res["summary"].(map[string]any)
+	if sum["machines_reporting"] != float64(2) || sum["local_models"] != float64(2) || sum["gpus"] != float64(1) || sum["in_use"] != float64(1) {
+		t.Fatalf("summary: %v", sum)
+	}
+
+	res = getRes(t, owner, "?kind=local_model&q=demo")
+	ms := res["machines"].([]any)
+	if len(ms) != 1 {
+		t.Fatalf("filtered groups: %v", ms)
+	}
+	items := ms[0].(map[string]any)["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["name"] != "demo-model" {
+		t.Fatalf("filtered items: %v", items)
+	}
+	sum = res["summary"].(map[string]any)
+	if sum["machines_reporting"] != float64(1) || sum["local_models"] != float64(1) || sum["gpus"] != float64(0) {
+		t.Fatalf("filtered summary: %v", sum)
+	}
+	if got := getRes(t, owner, "?harness=codex")["machines"].([]any); len(got) != 1 {
+		t.Fatalf("harness filter: %v", got)
+	}
+	if got := getRes(t, owner, "?machine="+instB)["machines"].([]any); len(got) != 1 {
+		t.Fatalf("machine filter: %v", got)
+	}
+
+	for _, p := range []struct{ m, path string }{{"GET", ""}, {"POST", "/edit"}, {"POST", "/merge"}} {
+		if st, _ := nb.Do(p.m, "/api/cote/resources"+p.path, map[string]any{}); st != 401 && st != 403 {
+			t.Fatalf("node %s %s: want 401/403, got %d", p.m, p.path, st)
+		}
+	}
+}
+
+func startSession(t *testing.T, hub *Hub, nodeID, projID, hsid, state string) {
+	t.Helper()
+	mustCreate(t, hub.Super, "sessions", map[string]any{"node": nodeID, "project": projID, "harness_session_id": hsid, "state": state})
+}
+
+func TestResourcesGetSessionsAreLiveOnly(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	proj := mustCreate(t, hub.Super, "projects", map[string]any{"workspace": ws, "key": "github.com/acme/demo-res", "title": "Demo Res", "env": "dev"})
+	n, nodeID := hub.NewNode(t, ws)
+	if st, b := report(n, instA, hwModelReport()); st != 200 {
+		t.Fatalf("report: %d %v", st, b)
+	}
+	startSession(t, hub, nodeID, proj, "live-1", "working")
+	startSession(t, hub, nodeID, proj, "gone-1", "ended")
+
+	item := itemByKey(machineByInst(t, getRes(t, owner, ""), instA)["items"].([]any), "machine:"+instA+"/hardware")
+	ss := item["sessions"].([]any)
+	if len(ss) != 1 {
+		t.Fatalf("want 1 live session, got %v", ss)
+	}
+	s := ss[0].(map[string]any)
+	if s["state"] != "working" || s["project_title"] != "Demo Res" || s["workspace_name"] != "Acme" || s["harness"] != "claude-code" || s["session_id"] == "" {
+		t.Fatalf("session fields: %v", s)
+	}
+}
+
+func TestEditOwnerValueAndClear(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	n, _ := hub.NewNode(t, ws)
+	if st, b := report(n, "", map[string]any{"quotas": []any{map[string]any{"harness": "claude-code", "plan": "Pro", "remaining_pct": 70}}}); st != 200 {
+		t.Fatalf("report: %d %v", st, b)
+	}
+	recs := listRecs(t, hub, "resources", "kind='plan'")
+	id := recs[0]["id"].(string)
+	edit := func(b map[string]any) (int, map[string]any) {
+		b["id"] = id
+		return owner.Do(http.MethodPost, "/api/cote/resources/edit", b)
+	}
+	if st, b := edit(map[string]any{"label": "Acme Pro", "limit_text": "5h window", "remaining_pct": 25, "credits": "12 CU", "reset_at": "2026-12-20T10:00:00Z"}); st != 200 {
+		t.Fatalf("edit: %d %v", st, b)
+	}
+	r := listRecs(t, hub, "resources", "id='"+id+"'")[0]
+	if r["label"] != "Acme Pro" || r["remaining_pct"] != float64(25) || r["remaining_known"] != true || r["value_source"] != "owner" ||
+		r["value_updated_by"] != "owner" || r["value_updated_at"] == "" || r["limit_text"] != "5h window" || r["credits"] != "12 CU" || r["status"] != "available" {
+		t.Fatalf("after edit: %v", r)
+	}
+	if st, _ := edit(map[string]any{"remaining_pct": nil}); st != 200 {
+		t.Fatalf("clear failed")
+	}
+	r = listRecs(t, hub, "resources", "id='"+id+"'")[0]
+	if r["remaining_known"] != false || r["status"] != "unknown" {
+		t.Fatalf("after clear: %v", r)
+	}
+	if st, _ := edit(map[string]any{"remaining_pct": 0}); st != 200 {
+		t.Fatalf("zero failed")
+	}
+	if r = listRecs(t, hub, "resources", "id='"+id+"'")[0]; r["status"] != "exhausted" || r["remaining_known"] != true {
+		t.Fatalf("after zero: %v", r)
+	}
+	// Rejections leave the record untouched.
+	if st, b := edit(map[string]any{"label": "hf_secretvalue123456789"}); st != 400 || b["error"] != "secret_rejected" {
+		t.Fatalf("secret: %d %v", st, b)
+	}
+	for _, bad := range []any{101, -1, "50"} {
+		if st, b := edit(map[string]any{"remaining_pct": bad}); st != 400 {
+			t.Fatalf("remaining_pct %v: %d %v", bad, st, b)
+		}
+	}
+	if st, _ := edit(map[string]any{"label": strings.Repeat("a", 4001)}); st != 400 {
+		t.Fatalf("oversize label accepted")
+	}
+	if st, _ := owner.Do(http.MethodPost, "/api/cote/resources/edit", map[string]any{"id": "nope", "label": "x"}); st != 404 {
+		t.Fatalf("missing id: %d", st)
+	}
+	if r = listRecs(t, hub, "resources", "id='"+id+"'")[0]; r["label"] != "Acme Pro" {
+		t.Fatalf("rejected edit changed label: %v", r["label"])
+	}
+}
+
+func TestMergeIsDisplayOnly(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	proj := mustCreate(t, hub.Super, "projects", map[string]any{"workspace": ws, "key": "github.com/acme/demo-merge", "title": "Demo Merge", "env": "dev"})
+	n1, node1 := hub.NewNode(t, ws)
+	n2, node2 := hub.NewNode(t, ws)
+	// No verifiable account id: one separate plan row per node.
+	if st, b := report(n1, "", map[string]any{"quotas": []any{map[string]any{"harness": "claude-code", "plan": "Pro", "remaining_pct": 70}}}); st != 200 {
+		t.Fatalf("report1: %d %v", st, b)
+	}
+	if st, b := report(n2, "", map[string]any{"quotas": []any{map[string]any{"harness": "claude-code", "plan": "Pro", "remaining_pct": 40}}}); st != 200 {
+		t.Fatalf("report2: %d %v", st, b)
+	}
+	startSession(t, hub, node1, proj, "m-1", "working")
+	startSession(t, hub, node2, proj, "m-2", "idle")
+	a := oneRes(t, hub, "node:"+node1+"/plan:claude-code")
+	b := oneRes(t, hub, "node:"+node2+"/plan:claude-code")
+	aID, bID := a["id"].(string), b["id"].(string)
+	accessBefore := len(listRecs(t, hub, "resource_access", "resource='"+aID+"'"))
+
+	planCount := func() (int, map[string]any) {
+		res := getRes(t, owner, "?kind=plan")
+		n := 0
+		var row map[string]any
+		for _, m := range res["machines"].([]any) {
+			for _, it := range m.(map[string]any)["items"].([]any) {
+				n++
+				row = it.(map[string]any)
+			}
+		}
+		for _, it := range res["accounts"].([]any) {
+			n++
+			row = it.(map[string]any)
+		}
+		return n, row
+	}
+	if n, _ := planCount(); n != 2 {
+		t.Fatalf("want 2 plan rows before merge, got %d", n)
+	}
+	merge := func(from, into string) (int, map[string]any) {
+		return owner.Do(http.MethodPost, "/api/cote/resources/merge", map[string]any{"from": from, "into": into})
+	}
+	if st, r := merge(aID, bID); st != 200 {
+		t.Fatalf("merge: %d %v", st, r)
+	}
+	n, row := planCount()
+	if n != 1 || row["id"] != bID || len(row["sessions"].([]any)) != 2 {
+		t.Fatalf("after merge want one row with 2 sessions, got n=%d %v", n, row)
+	}
+	if got := len(listRecs(t, hub, "resource_access", "resource='"+aID+"'")); got != accessBefore {
+		t.Fatalf("merge changed resource_access: %d -> %d", accessBefore, got)
+	}
+	if st, r := merge(aID, aID); st != 400 {
+		t.Fatalf("self merge: %d %v", st, r)
+	}
+	if st, r := merge(bID, aID); st != 400 || r["error"] != "merge_cycle" {
+		t.Fatalf("cycle: %d %v", st, r)
+	}
+	if st, r := merge(aID, ""); st != 200 {
+		t.Fatalf("undo: %d %v", st, r)
+	}
+	if n, _ := planCount(); n != 2 {
+		t.Fatalf("want 2 rows after undo, got %d", n)
+	}
+	hw := mustCreate(t, hub.Super, "resources", map[string]any{"key": "demo-hw", "kind": "hardware", "scope": "machine", "name": "workstation-a"})
+	if st, r := merge(aID, hw); st != 400 || r["error"] != "merge_kind_mismatch" {
+		t.Fatalf("kind mismatch: %d %v", st, r)
+	}
+	m1 := mustCreate(t, hub.Super, "resources", map[string]any{"key": "demo-m1", "kind": "local_model", "scope": "machine", "name": "m1"})
+	m2 := mustCreate(t, hub.Super, "resources", map[string]any{"key": "demo-m2", "kind": "local_model", "scope": "machine", "name": "m2"})
+	if st, r := merge(m1, m2); st != 400 || r["error"] != "merge_kind_mismatch" {
+		t.Fatalf("machine-scope merge: %d %v", st, r)
+	}
+}
+
+func TestArchiveAfter30Days(t *testing.T) {
+	hub := startHubWithEnv(t, map[string]string{"COTE_TEST": "1"})
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	n, _ := hub.NewNode(t, ws)
+	if st, b := report(n, instA, hwModelReport()); st != 200 {
+		t.Fatalf("report: %d %v", st, b)
+	}
+	old := oneRes(t, hub, "machine:"+instA+"/model:ollama:demo-model")
+	hub.Super.Do(http.MethodPatch, "/api/collections/resources/records/"+old["id"].(string), map[string]any{
+		"last_seen": time.Now().UTC().Add(-31 * 24 * time.Hour).Format("2006-01-02 15:04:05.000Z"),
+	})
+	if st, b := hub.Anon.Do(http.MethodPost, "/api/cote/test/run-cron", nil); st != 200 {
+		t.Fatalf("cron: %d %v", st, b)
+	}
+	if r := oneRes(t, hub, "machine:"+instA+"/model:ollama:demo-model"); r["archived"] != true {
+		t.Fatalf("old resource not archived: %v", r)
+	}
+	if r := oneRes(t, hub, "machine:"+instA+"/hardware"); r["archived"] != false {
+		t.Fatalf("fresh resource archived: %v", r)
+	}
+	key := "machine:" + instA + "/model:ollama:demo-model"
+	items := machineByInst(t, getRes(t, owner, ""), instA)["items"].([]any)
+	if itemByKey(items, key) != nil {
+		t.Fatalf("archived item shown without gone=1")
+	}
+	items = machineByInst(t, getRes(t, owner, "?gone=1"), instA)["items"].([]any)
+	if itemByKey(items, key) == nil {
+		t.Fatalf("archived item missing with gone=1")
 	}
 }

@@ -203,238 +203,29 @@ routerAdd("POST", "/api/cote/resources/report", (e) => {
 routerAdd("GET", "/api/cote/resources", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
   util.ownerOrDeny(e);
+  const qs = e.request.url.query();
+  const q = {};
+  for (const k of ["workspace", "harness", "machine", "kind", "status", "q"]) q[k] = String(qs.get(k) || "").trim();
+  q.gone = qs.get("gone") === "1";
+  return e.json(200, require(`${__hooks}/lib/resource_hub.js`).buildInventory($app, q));
+});
 
-  const filterWs = String(e.request.url.query().get("workspace") || "").trim();
+routerAdd("POST", "/api/cote/resources/edit", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  util.ownerOrDeny(e);
+  const body = e.requestInfo().body || {};
+  const r = require(`${__hooks}/lib/resource_hub.js`).editResource($app, util, body);
+  if (r.status === 200) util.writeAudit($app, "resources.edit", util.actorLabel(e), String(body.id), "owner value");
+  return e.json(r.status, r.body);
+});
 
-  const parseJsonField = (rec, name, fallback) => {
-    if (!rec) return fallback;
-    try {
-      const raw = rec.getString(name);
-      if (!raw) return fallback;
-      const parsed = JSON.parse(raw);
-      return parsed !== null && parsed !== undefined ? parsed : fallback;
-    } catch (_) {
-      return fallback;
-    }
-  };
-
-  const wsList = $app.findRecordsByFilter("workspaces", "id != ''", "name", 200, 0) || [];
-  const wsByID = {};
-  for (let i = 0; i < wsList.length; i++) {
-    wsByID[wsList[i].id] = { name: wsList[i].getString("name"), color: wsList[i].getString("color") };
-  }
-
-  const nodeFilter = filterWs ? "revoked = false && workspace = {:ws}" : "revoked = false";
-  const nodes = $app.findRecordsByFilter(
-    "nodes",
-    nodeFilter,
-    "machine",
-    500,
-    0,
-    filterWs ? { ws: filterWs } : {}
-  ) || [];
-
-  const resRecs = $app.findRecordsByFilter("node_resources", "id != ''", "", 500, 0) || [];
-  const resByNode = {};
-  for (let i = 0; i < resRecs.length; i++) {
-    resByNode[resRecs[i].getString("node")] = resRecs[i];
-  }
-
-  // Active sessions per node (so dashboard can offer 1-click refresh steering on control-mode nodes)
-  const activeSessions = $app.findRecordsByFilter("sessions", 'state != "ended"', "-last_event_at", 500, 0) || [];
-  const latestSessByNode = {};
-  for (let i = 0; i < activeSessions.length; i++) {
-    const s = activeSessions[i];
-    const nid = s.getString("node");
-    if (!latestSessByNode[nid]) {
-      latestSessByNode[nid] = s.id;
-    }
-  }
-
-  // Hardware, models and tools belong to a machine, but one machine enrols a node per
-  // harness x workspace (3 harnesses x 4 workspaces = 12 nodes). Group nodes by their
-  // machine hostname so the dashboard shows one card per machine.
-  const groups = {};
-  const groupOrder = [];
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i];
-    const key = n.getString("machine") || n.id;
-    if (!groups[key]) {
-      groups[key] = [];
-      groupOrder.push(key);
-    }
-    groups[key].push(n);
-  }
-
-  const outNodes = [];
-  let reportedCount = 0;
-  let totalGPUs = 0;
-  let localModelsCount = 0;
-  let sessionItemsCount = 0;
-  let inUseCount = 0;
-  const cloudToolSet = {};
-  const apiSet = {};
-  const allQuotas = [];
-
-  for (let g = 0; g < groupOrder.length; g++) {
-    const members = groups[groupOrder[g]];
-
-    // Newest report from any node on this machine supplies the hardware/models/tools snapshot.
-    let rep = members[0];
-    let r = null;
-    for (let i = 0; i < members.length; i++) {
-      const cand = resByNode[members[i].id] || null;
-      // Prefer reports that carry a hardware snapshot; a quota-only report must not hide it.
-      const candHw = cand && Boolean(parseJsonField(cand, "hardware", null));
-      const curHw = r && Boolean(parseJsonField(r, "hardware", null));
-      if (cand && (!r || (candHw && !curHw) || (candHw === curHw && cand.getString("reported_at") > r.getString("reported_at")))) {
-        r = cand;
-        rep = members[i];
-      }
-    }
-    const machine = rep.getString("label") || rep.getString("machine");
-    const hardware = parseJsonField(r, "hardware", null);
-    const localModels = parseJsonField(r, "local_models", []);
-    const cloudTools = parseJsonField(r, "cloud_tools", []);
-    const apiAccess = parseJsonField(r, "api_access", []);
-
-    // Quotas and session items are reported per harness/node: merge them across the machine.
-    const quotaByHarness = {};
-    const itemByKey = {};
-    const wsNames = [];
-    const wsSeen = {};
-    const harnessSeen = {};
-    const harnesses = [];
-    let modeCap = "monitor";
-    let activeSession = "";
-    for (let i = 0; i < members.length; i++) {
-      const m = members[i];
-      const mr = resByNode[m.id] || null;
-      const ws = wsByID[m.getString("workspace")] || { name: "", color: "" };
-      if (ws.name && !wsSeen[ws.name]) {
-        wsSeen[ws.name] = true;
-        wsNames.push(ws.name);
-      }
-      const h = m.getString("harness");
-      if (h && !harnessSeen[h]) {
-        harnessSeen[h] = true;
-        harnesses.push(h);
-      }
-      const mc = m.getString("mode_cap") || "monitor";
-      if (mc === "control" && latestSessByNode[m.id] && !activeSession) {
-        modeCap = "control";
-        activeSession = latestSessByNode[m.id];
-      }
-      const q = parseJsonField(mr, "quotas", []);
-      if (Array.isArray(q)) {
-        for (let j = 0; j < q.length; j++) {
-          const qq = q[j];
-          if (!qq || !qq.harness) continue;
-          const upd = qq.updated_at || (mr ? mr.getString("reported_at") : "");
-          const prev = quotaByHarness[qq.harness];
-          if (!prev || upd > prev.updated_at) {
-            quotaByHarness[qq.harness] = { q: qq, updated_at: upd, ws: ws.name, node: m.id };
-          }
-        }
-      }
-      const si = parseJsonField(mr, "session_items", []);
-      if (Array.isArray(si)) {
-        for (let j = 0; j < si.length; j++) {
-          if (!si[j]) continue;
-          const k = String(si[j].category || "") + "|" + String(si[j].name || JSON.stringify(si[j]));
-          itemByKey[k] = si[j];
-        }
-      }
-    }
-    const sessionItems = Object.keys(itemByKey).map((k) => itemByKey[k]);
-    const quotas = Object.keys(quotaByHarness).sort().map((h) => quotaByHarness[h].q);
-
-    if (r) reportedCount++;
-    if (hardware && Array.isArray(hardware.gpus)) totalGPUs += hardware.gpus.length;
-    if (Array.isArray(localModels)) {
-      localModelsCount += localModels.length;
-      for (let j = 0; j < localModels.length; j++) {
-        if (localModels[j] && localModels[j].loaded) inUseCount++;
-      }
-    }
-    sessionItemsCount += sessionItems.length;
-    for (let j = 0; j < sessionItems.length; j++) {
-      if (sessionItems[j].in_use || sessionItems[j].status === "in_use") inUseCount++;
-    }
-    if (Array.isArray(cloudTools)) {
-      for (let j = 0; j < cloudTools.length; j++) {
-        const ct = cloudTools[j];
-        if (ct && ct.name) cloudToolSet[ct.name] = true;
-      }
-    }
-    if (Array.isArray(apiAccess)) {
-      for (let j = 0; j < apiAccess.length; j++) {
-        const ap = apiAccess[j];
-        if (ap && ap.provider && ap.configured) apiSet[ap.provider] = true;
-      }
-    }
-    const qKeys = Object.keys(quotaByHarness).sort();
-    for (let j = 0; j < qKeys.length; j++) {
-      const e2 = quotaByHarness[qKeys[j]];
-      const q = e2.q;
-      allQuotas.push({
-        node_id: e2.node,
-        machine: machine,
-        workspace_name: e2.ws,
-        harness: q.harness,
-        plan: q.plan || "",
-        credits: q.credits || "",
-        used_pct: q.used_pct,
-        remaining_pct: q.remaining_pct,
-        reset_at: q.reset_at || "",
-        refresh_interval_min: q.refresh_interval_min || 60,
-        note: q.note || "",
-        source: q.source || "manual",
-        updated_at: e2.updated_at,
-      });
-    }
-
-    const repWs = wsByID[rep.getString("workspace")] || { name: "", color: "" };
-    outNodes.push({
-      node_id: rep.id,
-      node_ids: members.map((m) => m.id),
-      node_count: members.length,
-      machine: machine,
-      harness: harnesses.join(", "),
-      harnesses: harnesses,
-      mode_cap: modeCap,
-      workspace_id: rep.getString("workspace"),
-      workspace_name: wsNames.join(", "),
-      workspace_names: wsNames,
-      workspace_color: repWs.color,
-      active_session_id: activeSession,
-      has_report: Boolean(r),
-      share_with_peers: r ? r.getBool("share_with_peers") : false,
-      reported_at: r ? r.getString("reported_at") : "",
-      hardware: hardware,
-      local_models: Array.isArray(localModels) ? localModels : [],
-      cloud_tools: Array.isArray(cloudTools) ? cloudTools : [],
-      api_access: Array.isArray(apiAccess) ? apiAccess : [],
-      session_items: sessionItems,
-      quotas: quotas,
-    });
-  }
-
-  return e.json(200, {
-    nodes: outNodes,
-    summary: {
-      total_nodes: outNodes.length,
-      reported_nodes: reportedCount,
-      enrolled_nodes: nodes.length,
-      total_gpus: totalGPUs,
-      local_models_count: localModelsCount,
-      session_items_count: sessionItemsCount,
-      in_use_count: inUseCount,
-      cloud_tools: Object.keys(cloudToolSet).sort(),
-      apis: Object.keys(apiSet).sort(),
-      quotas: allQuotas,
-    },
-  });
+routerAdd("POST", "/api/cote/resources/merge", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  util.ownerOrDeny(e);
+  const body = e.requestInfo().body || {};
+  const r = require(`${__hooks}/lib/resource_hub.js`).mergeResources($app, body);
+  if (r.status === 200) util.writeAudit($app, "resources.merge", util.actorLabel(e), String(body.from), `into=${String(body.into || "")}`);
+  return e.json(r.status, r.body);
 });
 
 routerAdd("POST", "/api/cote/resources/quota", (e) => {

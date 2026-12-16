@@ -222,4 +222,223 @@ function upsertFromReport(txApp, node, merged, body, machinePolicy, nowIso) {
   return { upserted, accessKept: Object.keys(wanted).length, accessRemoved };
 }
 
-module.exports = { upsertFromReport, resourceKey };
+const PAGE = 500;
+
+// Every record matching a filter, paged so no read is silently truncated.
+function findAll(app, coll, filter, sort, params) {
+  const out = [];
+  for (let off = 0; ; off += PAGE) {
+    const rows = app.findRecordsByFilter(coll, filter, sort, PAGE, off, params || {}) || [];
+    for (const r of rows) out.push(r);
+    if (rows.length < PAGE) return out;
+  }
+}
+
+function jsonField(rec, name) {
+  try {
+    const raw = rec.getString(name);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+const VALUE_FIELDS = ["remaining_pct", "remaining_known", "reset_at", "limit_text", "credits", "status",
+  "value_source", "value_updated_at", "value_updated_by", "refresh_interval_min"];
+
+// Read model for GET /api/cote/resources. Display only: grouping and merging never grant access.
+function buildInventory(app, q) {
+  const now = Date.now();
+  const wsName = {};
+  for (const w of findAll(app, "workspaces", "id != ''", "name")) wsName[w.id] = w.getString("name");
+  const nodes = {};
+  for (const n of findAll(app, "nodes", "revoked = false", "machine")) nodes[n.id] = n;
+  const access = {};
+  for (const a of findAll(app, "resource_access", "id != ''", "")) {
+    const nid = a.getString("node");
+    if (!nodes[nid]) continue;
+    (access[a.getString("resource")] = access[a.getString("resource")] || []).push(nid);
+  }
+  const projTitle = {};
+  const sessByNode = {};
+  for (const s of findAll(app, "sessions", 'state != "ended"', "-last_event_at")) {
+    const nid = s.getString("node");
+    if (!nodes[nid]) continue;
+    const pid = s.getString("project");
+    if (!(pid in projTitle)) {
+      try { projTitle[pid] = app.findRecordById("projects", pid).getString("title"); } catch (_) { projTitle[pid] = ""; }
+    }
+    (sessByNode[nid] = sessByNode[nid] || []).push({
+      session_id: s.id,
+      project_title: projTitle[pid],
+      harness: nodes[nid].getString("harness"),
+      workspace_name: wsName[nodes[nid].getString("workspace")] || "",
+      state: s.getString("state"),
+    });
+  }
+
+  const all = findAll(app, "resources", q.gone ? "id != ''" : "archived = false", "kind,label");
+  const byId = {};
+  for (const r of all) byId[r.id] = r;
+  // Follow merged_into to the end of the chain; a loop or a missing target leaves the row standalone.
+  const rootOf = (r) => {
+    let cur = r;
+    for (let i = 0; i < 20; i++) {
+      const t = cur.getString("merged_into");
+      if (!t) return cur;
+      if (!byId[t] || byId[t].id === r.id) return r;
+      cur = byId[t];
+    }
+    return r;
+  };
+  const members = {};
+  for (const r of all) {
+    const root = rootOf(r);
+    (members[root.id] = members[root.id] || []).push(r);
+  }
+
+  const wantWs = q.workspace, wantH = q.harness, wantM = String(q.machine || "").toLowerCase(), wantQ = String(q.q || "").toLowerCase();
+  const nodeLabel = (n) => n.getString("label") || n.getString("machine");
+  const groups = {};
+  const accounts = [];
+  for (const id of Object.keys(members)) {
+    const target = byId[id];
+    const recs = members[id];
+    const nodeIds = {};
+    for (const m of recs) for (const nid of access[m.id] || []) nodeIds[nid] = true;
+    const nids = Object.keys(nodeIds);
+    let win = target;
+    for (const m of recs) if (parseTime(m.getString("value_updated_at"), 0) > parseTime(win.getString("value_updated_at"), 0)) win = m;
+
+    const kind = target.getString("kind");
+    const scope = target.getString("scope");
+    let gKey = "";
+    if (scope === "machine") gKey = target.getString("installation");
+    else if (scope === "node") {
+      const nid = (target.getString("key").match(/^node:([^/]+)\//) || [])[1] || "";
+      gKey = nodes[nid] && nodes[nid].getString("installation") ? nodes[nid].getString("installation") : `node:${nid}`;
+    }
+    const gNodes = gKey ? Object.values(nodes).filter((n) => (gKey.startsWith("node:") ? `node:${n.id}` === gKey : n.getString("installation") === gKey)) : [];
+    const gLabel = gNodes.length ? nodeLabel(gNodes[0]) : gKey.slice(0, 8);
+
+    if (q.kind && kind !== q.kind) continue;
+    if (q.status && win.getString("status") !== q.status) continue;
+    if (wantQ && !(target.getString("name") + "\n" + target.getString("label")).toLowerCase().includes(wantQ)) continue;
+    if (wantWs && !nids.some((n) => nodes[n].getString("workspace") === wantWs || wsName[nodes[n].getString("workspace")] === wantWs)) continue;
+    if (wantH && !nids.some((n) => nodes[n].getString("harness") === wantH)) continue;
+    if (wantM) {
+      const hit = (inst, label) => String(inst).toLowerCase() === wantM || String(label).toLowerCase() === wantM;
+      const ok = gKey ? hit(gKey, gLabel) : nids.some((n) => hit(nodes[n].getString("installation"), nodeLabel(nodes[n])));
+      if (!ok) continue;
+    }
+
+    const item = {
+      id: target.id, key: target.getString("key"), kind, scope,
+      installation: target.getString("installation"), label: target.getString("label"), name: target.getString("name"),
+      details: jsonField(target, "details"), hub_approval: target.getString("hub_approval"),
+      merged_into: target.getString("merged_into"), merged_from: recs.filter((m) => m.id !== target.id).map((m) => m.id),
+      first_seen: target.getString("first_seen"), last_seen: target.getString("last_seen"), archived: target.getBool("archived"),
+    };
+    for (const f of VALUE_FIELDS) {
+      item[f] = f === "remaining_known" ? win.getBool(f) : f === "remaining_pct" || f === "refresh_interval_min" ? win.getFloat(f) : win.getString(f);
+    }
+    const vu = parseTime(item.value_updated_at, 0);
+    item.stale = vu > 0 && now - vu > (item.refresh_interval_min || 60) * 60000;
+    item.sessions = [];
+    for (const nid of nids) for (const s of sessByNode[nid] || []) item.sessions.push(s);
+
+    if (scope === "account" || !gKey) { accounts.push(item); continue; }
+    if (!groups[gKey]) {
+      const uniq = (f) => Array.from(new Set(gNodes.map(f).filter((x) => x))).sort();
+      groups[gKey] = {
+        installation: gKey.startsWith("node:") ? "" : gKey, label: gLabel,
+        workspaces: uniq((n) => wsName[n.getString("workspace")]), harnesses: uniq((n) => n.getString("harness")), items: [],
+      };
+    }
+    groups[gKey].items.push(item);
+  }
+  const machines = Object.keys(groups).map((k) => groups[k]).sort((a, b) => (a.label + a.installation < b.label + b.installation ? -1 : 1));
+
+  const flat = accounts.concat(...machines.map((m) => m.items));
+  const count = (f) => flat.filter(f).length;
+  let gpus = 0;
+  for (const it of flat) if (it.kind === "hardware" && it.details && Array.isArray(it.details.gpus)) gpus += it.details.gpus.length;
+  return {
+    accounts, machines,
+    summary: {
+      machines_reporting: machines.length, gpus,
+      local_models: count((i) => i.kind === "local_model"), in_use: count((i) => i.status === "in_use"),
+      exhausted: count((i) => i.status === "exhausted"), plans: count((i) => i.kind === "plan"),
+    },
+  };
+}
+
+// Owner edit. Returns {status, body}. Only the listed fields change; every text is secret-checked.
+function editResource(app, util, body) {
+  const id = String(body.id || "");
+  let rec;
+  try { rec = app.findRecordById("resources", id); } catch (_) { return { status: 404, body: { error: "not_found" } }; }
+  const texts = {};
+  for (const f of ["label", "limit_text", "credits", "reset_at"]) {
+    if (body[f] === undefined) continue;
+    if (typeof body[f] !== "string") return { status: 400, body: { error: "invalid_" + f } };
+    if (util.utf8ByteLength(body[f]) > MAX_TEXT) return { status: 400, body: { error: "text_too_long" } };
+    texts[f] = body[f].trim();
+  }
+  if (util.hasSecretPattern(texts)) return { status: 400, body: { error: "secret_rejected" } };
+  if (texts.reset_at && isNaN(Date.parse(texts.reset_at))) return { status: 400, body: { error: "invalid_reset_at" } };
+  const p = body.remaining_pct;
+  if (p !== undefined && p !== null && !(typeof p === "number" && p >= 0 && p <= 100)) return { status: 400, body: { error: "invalid_remaining_pct" } };
+
+  for (const f of Object.keys(texts)) rec.set(f, texts[f]);
+  if (p !== undefined) {
+    rec.set("remaining_pct", p === null ? 0 : p);
+    rec.set("remaining_known", p !== null);
+  }
+  rec.set("value_source", "owner");
+  rec.set("value_updated_by", "owner");
+  rec.set("value_updated_at", new Date().toISOString());
+  // in_use is only known from the last report: an edit keeps it unless the value now reads exhausted.
+  const d = jsonField(rec, "details") || {};
+  rec.set("status", computeStatus(rec, { kind: rec.getString("kind"), inUse: rec.getString("status") === "in_use" || Boolean(d.loaded) }));
+  app.save(rec);
+  return { status: 200, body: { ok: true, id } };
+}
+
+// Display-only merge: sets merged_into, never touches resource_access. into="" undoes it.
+function mergeResources(app, body) {
+  const from = String(body.from || ""), into = String(body.into || "");
+  const get = (id) => { try { return app.findRecordById("resources", id); } catch (_) { return null; } };
+  const a = get(from);
+  if (!a) return { status: 404, body: { error: "not_found" } };
+  if (!into) {
+    a.set("merged_into", "");
+    app.save(a);
+    return { status: 200, body: { ok: true } };
+  }
+  if (from === into) return { status: 400, body: { error: "merge_self" } };
+  const b = get(into);
+  if (!b) return { status: 404, body: { error: "not_found" } };
+  const ok = (r) => r.getString("scope") === "account" || r.getString("scope") === "node";
+  if (a.getString("kind") !== b.getString("kind") || !ok(a) || !ok(b)) return { status: 400, body: { error: "merge_kind_mismatch" } };
+  for (let cur = b, i = 0; cur && i < 50; i++) {
+    if (cur.id === from) return { status: 400, body: { error: "merge_cycle" } };
+    cur = cur.getString("merged_into") ? get(cur.getString("merged_into")) : null;
+  }
+  a.set("merged_into", into);
+  app.save(a);
+  return { status: 200, body: { ok: true } };
+}
+
+// Resources not reported for 30 days are archived (kept, hidden unless gone=1).
+function archiveStale(app, nowMs) {
+  const cutoff = new DateTime(new Date(nowMs - 30 * 86400000).toISOString()).string();
+  let n = 0;
+  for (;;) {
+    const rows = app.findRecordsByFilter("resources", 'archived = false && last_seen != "" && last_seen < {:c}', "", PAGE, 0, { c: cutoff }) || [];
+    for (const r of rows) { r.set("archived", true); app.save(r); n++; }
+    if (rows.length < PAGE) return n;
+  }
+}
+
+module.exports = { upsertFromReport, resourceKey, buildInventory, editResource, mergeResources, archiveStale };
