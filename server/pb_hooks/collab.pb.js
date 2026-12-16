@@ -757,6 +757,17 @@ routerAdd("POST", "/api/cote/chat/room/create", (e) => {
         resp = { error: "project_isolated" };
         return;
       }
+      if (sessID) {
+        let sessRec = null;
+        try {
+          sessRec = txApp.findRecordById("sessions", sessID);
+        } catch (_) {}
+        if (!sessRec || sessRec.getString("project") !== pid) {
+          status = 400;
+          resp = { error: "session_project_mismatch" };
+          return;
+        }
+      }
       validatedMembers.push({ project_id: pid, harness: harness, session_id: sessID });
       nameParts.push(proj.getString("title") || pid);
     }
@@ -885,6 +896,17 @@ routerAdd("POST", "/api/cote/chat/room/members", (e) => {
         status = 403;
         resp = { error: "project_isolated" };
         return;
+      }
+      if (sessID) {
+        let sessRec = null;
+        try {
+          sessRec = txApp.findRecordById("sessions", sessID);
+        } catch (_) {}
+        if (!sessRec || sessRec.getString("project") !== pid) {
+          status = 400;
+          resp = { error: "session_project_mismatch" };
+          return;
+        }
       }
       const mRec = new Record(memCol);
       mRec.set("room", roomID);

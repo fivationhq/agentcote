@@ -116,11 +116,11 @@ function canAccessRoom(txApp, room, node, proj, sess) {
   }
   const members = txApp.findRecordsByFilter(
     "room_members",
-    "room = {:room} && project = {:proj}",
+    'room = {:room} && project = {:proj} && (member_kind = "project" || session = {:sess})',
     "",
-    50,
     0,
-    { room: room.id, proj: proj.id }
+    0,
+    { room: room.id, proj: proj.id, sess: sess.id }
   ) || [];
   const nodeHarness = node.getString("harness");
   for (let i = 0; i < members.length; i++) {

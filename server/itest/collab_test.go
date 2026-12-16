@@ -1149,3 +1149,116 @@ func TestRoomApprovalDashboardToGoEndToEnd(t *testing.T) {
 	servedJSON, _ := json.Marshal(served)
 	bridge("verify", string(servedJSON), "")
 }
+
+func TestRoomMemberAddSessionKindAndMismatch(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{
+		"name": "Acme", "color": "#2563eb", "status_interval_min": 5, "default_sensitivity": "standard",
+	})
+	node, _ := hub.NewNode(t, wsID)
+	pk := "git:github.com/acme/demo-api"
+	sess := map[string]string{}
+	var projID string
+	for _, sid := range []string{"s1", "s2"} {
+		_, ev := node.Do(http.MethodPost, "/api/cote/event", map[string]any{
+			"harness_session_id": sid, "project_key": pk, "type": "session.start", "payload": map[string]any{},
+		})
+		projID = ev["project_id"].(string)
+		_, list := hub.Super.Do(http.MethodGet, "/api/collections/sessions/records?filter=(harness_session_id='"+sid+"')", nil)
+		sess[sid] = list["items"].([]any)[0].(map[string]any)["id"].(string)
+	}
+	_, evB := node.Do(http.MethodPost, "/api/cote/event", map[string]any{
+		"harness_session_id": "s-b", "project_key": "git:github.com/acme/demo-web", "type": "session.start", "payload": map[string]any{},
+	})
+	otherProj := evB["project_id"].(string)
+	_, lb := hub.Super.Do(http.MethodGet, "/api/collections/sessions/records?filter=(harness_session_id='s-b')", nil)
+	otherSess := lb["items"].([]any)[0].(map[string]any)["id"].(string)
+
+	// Item 5: a session of another project is refused on create and on add.
+	st, res := owner.Do(http.MethodPost, "/api/cote/chat/room/create", map[string]any{
+		"workspace_id": wsID, "kind": "group", "name": "bad", "policy": "open",
+		"members": []map[string]any{{"project_id": projID, "harness": "any", "session_id": otherSess}, {"project_id": otherProj, "harness": "any"}},
+	})
+	if st != http.StatusBadRequest || res["error"] != "session_project_mismatch" {
+		t.Fatalf("create: expected 400 session_project_mismatch, got %d %v", st, res)
+	}
+	st, res = owner.Do(http.MethodPost, "/api/cote/chat/room/create", map[string]any{
+		"workspace_id": wsID, "kind": "group", "name": "ok", "policy": "open",
+		"members": []map[string]any{{"project_id": otherProj, "harness": "any"}, {"project_id": otherProj, "harness": "any"}},
+	})
+	if st != http.StatusOK {
+		t.Fatalf("create room failed: %d %v", st, res)
+	}
+	roomID := res["room"].(map[string]any)["id"].(string)
+	st, res = owner.Do(http.MethodPost, "/api/cote/chat/room/members", map[string]any{
+		"room_id": roomID, "add": []map[string]any{{"project_id": projID, "harness": "any", "session_id": otherSess}},
+	})
+	if st != http.StatusBadRequest || res["error"] != "session_project_mismatch" {
+		t.Fatalf("members: expected 400 session_project_mismatch, got %d %v", st, res)
+	}
+
+	// Item 3: a session added through members/add is session-kind and excludes sibling sessions.
+	st, res = owner.Do(http.MethodPost, "/api/cote/chat/room/members", map[string]any{
+		"room_id": roomID, "add": []map[string]any{{"project_id": projID, "harness": "any", "session_id": sess["s1"]}},
+	})
+	if st != http.StatusOK {
+		t.Fatalf("add failed: %d %v", st, res)
+	}
+	_, ml := hub.Super.Do(http.MethodGet, "/api/collections/room_members/records?perPage=50&filter=(room='"+roomID+"'%26%26project='"+projID+"')", nil)
+	items := ml["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["member_kind"] != "session" || items[0].(map[string]any)["session"] != sess["s1"] {
+		t.Fatalf("expected one session-kind member, got %v", items)
+	}
+	read := func(sid string) int {
+		st, _ := node.Do(http.MethodGet, "/api/cote/chat/messages?room="+roomID+"&project_key="+pk+"&session_id="+sid, nil)
+		return st
+	}
+	if got := read("s1"); got != http.StatusOK {
+		t.Fatalf("s1 must read, got %d", got)
+	}
+	if got := read("s2"); got == http.StatusOK {
+		t.Fatalf("s2 must be denied")
+	}
+}
+
+func TestProjectMemberNotHiddenBehindManySessionMembers(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{
+		"name": "Acme", "color": "#2563eb", "status_interval_min": 5, "default_sensitivity": "standard",
+	})
+	node, nodeID := hub.NewNode(t, wsID)
+	pk := "git:github.com/acme/demo-api"
+	_, ev := node.Do(http.MethodPost, "/api/cote/event", map[string]any{
+		"harness_session_id": "reader", "project_key": pk, "type": "session.start", "payload": map[string]any{},
+	})
+	projID := ev["project_id"].(string)
+	_, evB := node.Do(http.MethodPost, "/api/cote/event", map[string]any{
+		"harness_session_id": "s-b", "project_key": "git:github.com/acme/demo-web", "type": "session.start", "payload": map[string]any{},
+	})
+	st, res := owner.Do(http.MethodPost, "/api/cote/chat/room/create", map[string]any{
+		"workspace_id": wsID, "kind": "group", "name": "many", "policy": "open",
+		"members": []map[string]any{{"project_id": evB["project_id"].(string), "harness": "any"}, {"project_id": evB["project_id"].(string), "harness": "any"}},
+	})
+	if st != http.StatusOK {
+		t.Fatalf("create room failed: %d %v", st, res)
+	}
+	roomID := res["room"].(map[string]any)["id"].(string)
+	// 55 other sessions of the project, each a session-scoped member, then one project-wide member.
+	for i := 0; i < 55; i++ {
+		sid := mustCreate(t, hub.Super, "sessions", map[string]any{
+			"node": nodeID, "project": projID, "harness_session_id": fmt.Sprintf("other-%d", i), "state": "idle",
+		})
+		mustCreate(t, hub.Super, "room_members", map[string]any{
+			"room": roomID, "project": projID, "harness": "any", "member_kind": "session", "session": sid,
+		})
+	}
+	mustCreate(t, hub.Super, "room_members", map[string]any{
+		"room": roomID, "project": projID, "harness": "any", "member_kind": "project",
+	})
+	st, _ = node.Do(http.MethodGet, "/api/cote/chat/messages?room="+roomID+"&project_key="+pk+"&session_id=reader", nil)
+	if st != http.StatusOK {
+		t.Fatalf("project-wide member must grant access past 50 session rows, got %d", st)
+	}
+}
