@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 )
 
@@ -144,5 +145,17 @@ func TestConfigAcceptsMonitorAndControlRejectsInvalid(t *testing.T) {
 	}
 	if p.ModeCap != "monitor" {
 		t.Fatalf("expected normalized ModeCap monitor, got %q", p.ModeCap)
+	}
+}
+
+func TestEnsureInstallationIDStable(t *testing.T) {
+	cfg := &Config{}
+	id, changed := cfg.EnsureInstallationID()
+	if !changed || !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(id) {
+		t.Fatalf("first call: id=%q changed=%v", id, changed)
+	}
+	id2, changed2 := cfg.EnsureInstallationID()
+	if id2 != id || changed2 {
+		t.Fatalf("second call: id=%q changed=%v", id2, changed2)
 	}
 }

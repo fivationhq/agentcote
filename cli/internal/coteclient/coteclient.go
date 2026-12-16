@@ -143,6 +143,7 @@ type Client struct {
 	mode          string
 	cliVersion    string
 	signingPolicy string
+	installID     string
 
 	mu        sync.Mutex
 	memTokens map[string]string
@@ -191,6 +192,14 @@ func (c *Client) WithSigningPolicy(policy string) *Client {
 	if p == "required" || p == "pinned" || p == "off" {
 		c.signingPolicy = p
 	}
+	return c
+}
+
+// WithInstallation sets the X-Cote-Install header value (omitted when empty).
+func (c *Client) WithInstallation(id string) *Client {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.installID = strings.TrimSpace(id)
 	return c
 }
 
@@ -860,6 +869,7 @@ func (c *Client) setTelemetryHeaders(req *http.Request) {
 	mode := c.mode
 	ver := c.cliVersion
 	sigPol := c.signingPolicy
+	install := c.installID
 	c.mu.Unlock()
 	if mode != "" {
 		req.Header.Set("X-Cote-Mode", mode)
@@ -869,6 +879,9 @@ func (c *Client) setTelemetryHeaders(req *http.Request) {
 	}
 	if sigPol != "" {
 		req.Header.Set("X-Cote-Signed", sigPol)
+	}
+	if install != "" {
+		req.Header.Set("X-Cote-Install", install)
 	}
 }
 

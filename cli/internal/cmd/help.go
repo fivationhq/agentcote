@@ -16,6 +16,12 @@ import (
 func newCoteClient(baseURL string, timeout time.Duration, mode string) *coteclient.Client {
 	c := coteclient.New(baseURL, timeout).WithTelemetry(mode, CLIVersion)
 	if cfg, err := config.Load(); err == nil {
+		if id, changed := cfg.EnsureInstallationID(); id != "" {
+			if changed {
+				_ = cfg.Save() // a failed save never fails a command
+			}
+			c.WithInstallation(id)
+		}
 		if p, err := cfg.Active(""); err == nil && p != nil {
 			c.WithSigningPolicy(p.SigningPolicy())
 		}

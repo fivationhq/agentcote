@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +27,22 @@ type Config struct {
 	Default    string             `json:"default"`
 	AutoUpdate bool               `json:"auto_update,omitempty"`
 	Debug      bool               `json:"debug,omitempty"`
+
+	InstallationID string `json:"installation_id,omitempty"`
+}
+
+// EnsureInstallationID returns the persistent installation ID, generating one
+// (32 lowercase hex chars) when empty. changed reports whether it was generated.
+func (c *Config) EnsureInstallationID() (id string, changed bool) {
+	if c.InstallationID != "" {
+		return c.InstallationID, false
+	}
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", false
+	}
+	c.InstallationID = hex.EncodeToString(b)
+	return c.InstallationID, true
 }
 
 // IsDebugEnabled reports whether CLI debug logging is active via COTE_DEBUG

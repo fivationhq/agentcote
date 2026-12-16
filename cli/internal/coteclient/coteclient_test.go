@@ -217,3 +217,28 @@ func TestTelemetryHeadersAndGitHubTokenHostGuard(t *testing.T) {
 		t.Fatalf("expected non-GitHub hosts to be rejected")
 	}
 }
+
+func TestClientSendsInstallationHeader(t *testing.T) {
+	var got string
+	var present bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("X-Cote-Install")
+		_, present = r.Header["X-Cote-Install"]
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"node_id":"n1","workspace":"w1"}`))
+	}))
+	defer srv.Close()
+
+	if _, _, err := New(srv.URL, 2*time.Second).WithInstallation("abc123").Me("tok"); err != nil {
+		t.Fatal(err)
+	}
+	if got != "abc123" {
+		t.Fatalf("header = %q", got)
+	}
+	if _, _, err := New(srv.URL, 2*time.Second).WithInstallation("").Me("tok"); err != nil {
+		t.Fatal(err)
+	}
+	if present {
+		t.Fatalf("header should be absent when ID empty")
+	}
+}
