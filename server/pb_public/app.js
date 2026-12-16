@@ -33,7 +33,10 @@ import {
   evaluateTourProgress,
   renderChatMessageRow,
   formatQuotaReset,
-  isResourceStale,
+  parseResourceFilters,
+  resourceFiltersToQuery,
+  renderResourceRow,
+  resourcesEmptyState,
   buildModerationPayload,
 } from './board.js';
 import {
@@ -6930,286 +6933,194 @@ function renderChat(initialRoomId = '') {
   };
 }
 
-function renderResources() {
+const RESOURCE_KINDS = [['hardware', 'Hardware'], ['local_model', 'Local model'], ['cloud_cli', 'Cloud CLI'], ['api', 'API'], ['plan', 'Plan'], ['credit', 'Credit']];
+const RESOURCE_STATUSES = [['available', 'Available'], ['in_use', 'In use'], ['exhausted', 'Exhausted'], ['unknown', 'Unknown']];
+
+function toLocalInput(iso) {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function renderResources(query) {
   let disposed = false;
+  let filters = parseResourceFilters(query || {});
+  const seen = { machine: new Set(), workspace: new Set(), harness: new Set() };
+  const picked = []; // account ids ticked for merge, in tick order
   const msgBox = el('div');
+  const filterHost = el('div');
   const summaryHost = el('div');
-  const quotasHost = el('div');
-  const nodesHost = el('div');
+  const listHost = el('div');
   const subnav = renderSectionSubnav('fleet', '/resources');
+
+  function setFilters(next, redraw = true) {
+    filters = next;
+    const qs = resourceFiltersToQuery(filters);
+    window.history.replaceState(null, '', `#/resources${qs ? `?${qs}` : ''}`);
+    if (redraw) drawFilters();
+    loadResources();
+  }
+
+  function drawFilters() {
+    const select = (key, label, options) => {
+      const opts = [['', label], ...options];
+      if (filters[key] && !opts.some(([v]) => v === filters[key])) opts.push([filters[key], filters[key]]);
+      const s = el('select', { className: 'select input--sm', 'aria-label': label }, opts.map(([v, t]) => el('option', { value: v, text: t })));
+      s.value = filters[key];
+      s.addEventListener('change', () => setFilters({ ...filters, [key]: s.value }));
+      return s;
+    };
+    const names = (set) => [...set].sort().map((v) => [v, v]);
+    const search = el('input', { type: 'search', className: 'input input--sm', 'aria-label': 'Search resources', placeholder: 'Search', value: filters.q });
+    let t = null;
+    search.addEventListener('input', () => {
+      clearTimeout(t);
+      t = setTimeout(() => { if (!disposed) setFilters({ ...filters, q: search.value.trim() }, false); }, 300);
+    });
+    const gone = el('input', { type: 'checkbox', checked: filters.gone === '1' });
+    gone.addEventListener('change', () => setFilters({ ...filters, gone: gone.checked ? '1' : '' }));
+    filterHost.replaceChildren(
+      el('div', { className: 'res-filters' }, [
+        select('kind', 'Type', RESOURCE_KINDS),
+        select('machine', 'Machine', names(seen.machine)),
+        select('workspace', 'Workspace', names(seen.workspace)),
+        select('harness', 'Harness', names(seen.harness)),
+        select('status', 'Status', RESOURCE_STATUSES),
+        search,
+        el('label', { className: 'res-filters__gone' }, [gone, ' Show gone']),
+      ])
+    );
+  }
+
+  function openEditDialog(r) {
+    const err = el('div');
+    const field = (label, input) => el('label', { className: 'field' }, [el('span', { className: 'field__label', text: label }), input]);
+    const label = el('input', { className: 'input', value: r.label || '' });
+    const limit = el('input', { className: 'input', value: r.limit_text || '' });
+    const pct = el('input', { className: 'input', type: 'number', min: '0', max: '100', step: 'any', value: r.remaining_known ? r.remaining_pct : '' });
+    const credits = el('input', { className: 'input', value: r.credits || '' });
+    const reset = el('input', { className: 'input', type: 'datetime-local', value: toLocalInput(r.reset_at) });
+    const body = el('form', { className: 'form' }, [
+      err,
+      field('Label', label),
+      field('Limit', limit),
+      field('Remaining % (leave blank if unknown)', pct),
+      field('Credits', credits),
+      field('Resets at', reset),
+      el('p', { className: 'field__hint', text: 'A newer report from a machine replaces values you enter here.' }),
+    ]);
+    const save = async () => {
+      const p = pct.value.trim();
+      const resetIso = reset.value ? new Date(reset.value).toISOString() : '';
+      try {
+        await pb.send('/api/cote/resources/edit', {
+          method: 'POST',
+          body: { id: r.id, label: label.value, limit_text: limit.value, remaining_pct: p === '' ? null : Number(p), credits: credits.value, reset_at: resetIso },
+        });
+        closeActiveModal();
+        loadResources();
+      } catch (e) {
+        showAlert(err, 'error', errorMessage(e));
+      }
+    };
+    body.addEventListener('submit', (ev) => { ev.preventDefault(); save(); });
+    openModal(`Edit ${r.name || r.label || 'resource'}`, '', body, [
+      el('button', { type: 'button', className: 'btn btn--sm', text: 'Cancel', onClick: closeActiveModal }),
+      el('button', { type: 'button', className: 'btn btn--primary btn--sm', text: 'Save', onClick: save }),
+    ]);
+  }
+
+  async function doMerge(from, into) {
+    try {
+      await pb.send('/api/cote/resources/merge', { method: 'POST', body: { from, into } });
+      picked.length = 0;
+      showAlert(msgBox, '', '');
+      loadResources();
+    } catch (e) {
+      showAlert(msgBox, 'error', errorMessage(e));
+    }
+  }
+
+  function accountRow(r, mergeBtn) {
+    const row = renderResourceRow(document, r, { onEdit: openEditDialog });
+    const tick = el('input', { type: 'checkbox', 'aria-label': `Select ${r.name || r.label} for merge`, checked: picked.includes(r.id) });
+    tick.addEventListener('change', () => {
+      const i = picked.indexOf(r.id);
+      if (tick.checked && i < 0) picked.push(r.id);
+      if (!tick.checked && i >= 0) picked.splice(i, 1);
+      mergeBtn.disabled = picked.length !== 2;
+    });
+    row.prepend(tick);
+    const from = Array.isArray(r.merged_from) ? r.merged_from : [];
+    if (from.length) {
+      row.appendChild(el('button', {
+        type: 'button', className: 'btn btn--sm', text: `Undo merge (${from.length})`,
+        onClick: async () => { for (const id of from) await doMerge(id, ''); },
+      }));
+    }
+    return row;
+  }
+
+  function stat(value, label) {
+    return el('div', { className: 'res-stat' }, [el('div', { className: 'res-stat__value', text: String(value || 0) }), el('div', { className: 'res-stat__label', text: label })]);
+  }
 
   async function loadResources() {
     if (disposed) return;
     try {
-      const data = await pb.send('/api/cote/resources', { method: 'GET' });
+      const qs = resourceFiltersToQuery(filters);
+      const data = await pb.send(`/api/cote/resources${qs ? `?${qs}` : ''}`, { method: 'GET' });
       if (disposed) return;
-      const nodes = Array.isArray(data && data.nodes) ? data.nodes : [];
+      const accounts = Array.isArray(data && data.accounts) ? data.accounts : [];
+      const machines = Array.isArray(data && data.machines) ? data.machines : [];
       const sum = (data && data.summary) || {};
-      const quotas = Array.isArray(sum.quotas) ? sum.quotas : [];
+      let grew = false;
+      const note = (set, v) => { if (v && !set.has(v)) { set.add(v); grew = true; } };
+      for (const m of machines) {
+        note(seen.machine, m.label);
+        (m.workspaces || []).forEach((w) => note(seen.workspace, w));
+        (m.harnesses || []).forEach((h) => note(seen.harness, h));
+      }
+      if (grew) drawFilters();
 
       summaryHost.replaceChildren(
         el('div', { className: 'res-summary-grid' }, [
-          el('div', { className: 'res-stat' }, [
-            el('div', { className: 'res-stat__value', text: `${sum.reported_nodes || 0}/${sum.total_nodes || 0}` }),
-            el('div', { className: 'res-stat__label', text: 'Machines reporting' }),
-          ]),
-          el('div', { className: 'res-stat' }, [
-            el('div', { className: 'res-stat__value', text: String(sum.total_gpus || 0) }),
-            el('div', { className: 'res-stat__label', text: 'GPUs' }),
-          ]),
-          el('div', { className: 'res-stat' }, [
-            el('div', { className: 'res-stat__value', text: String(sum.local_models_count || 0) }),
-            el('div', { className: 'res-stat__label', text: 'Local LLM models' }),
-          ]),
-          el('div', { className: 'res-stat' }, [
-            el('div', { className: 'res-stat__value', text: String(sum.in_use_count || 0) }),
-            el('div', { className: 'res-stat__label', text: 'In use right now' }),
-          ]),
-          el('div', { className: 'res-stat' }, [
-            el('div', { className: 'res-stat__value', text: String((sum.apis || []).length) }),
-            el('div', { className: 'res-stat__label', text: 'APIs available (keys local)' }),
-          ]),
+          stat(sum.machines_reporting, 'Machines reporting'),
+          stat(sum.gpus, 'GPUs'),
+          stat(sum.local_models, 'Local models'),
+          stat(sum.in_use, 'In use'),
+          stat(sum.exhausted, 'Exhausted'),
+          stat(sum.plans, 'Plans'),
         ])
       );
 
-      // Subscription Quotas & Credits panel
-      const nodeOptions = nodes.map((n) =>
-        el('option', { value: n.node_id, text: `${n.machine} (${n.harness} · ${n.workspace_name})` })
-      );
-      const qNodeSel = el('select', { className: 'input' }, nodeOptions);
-      const qHarnessIn = el('input', { className: 'input', type: 'text', placeholder: 'claude-code, antigravity, codex, colab, kaggle' });
-      const qPlanIn = el('input', { className: 'input', type: 'text', placeholder: 'Plan (e.g. Max, Pro)' });
-      const qRemIn = el('input', { className: 'input', type: 'number', min: '0', max: '100', placeholder: '% remaining' });
-      const qCreditsIn = el('input', { className: 'input', type: 'text', placeholder: 'Credits (e.g. 84 CU / 28h GPU)' });
-      const qResetIn = el('input', { className: 'input', type: 'text', placeholder: 'Reset ISO (e.g. 2026-12-15T15:00:00Z)' });
-      const saveQBtn = el('button', {
-        type: 'button',
-        className: 'btn btn--sm btn--primary',
-        text: 'Save quota',
-        onClick: async () => {
-          if (!qNodeSel.value || !qHarnessIn.value.trim()) return;
-          saveQBtn.disabled = true;
-          try {
-            await pb.send('/api/cote/resources/quota', {
-              method: 'POST',
-              body: {
-                node_id: qNodeSel.value,
-                harness: qHarnessIn.value.trim(),
-                plan: qPlanIn.value.trim(),
-                remaining_pct: qRemIn.value === '' ? undefined : Number(qRemIn.value),
-                credits: qCreditsIn.value.trim(),
-                reset_at: qResetIn.value.trim(),
-                refresh_interval_min: 60,
-              },
-            });
-            qHarnessIn.value = '';
-            qPlanIn.value = '';
-            qRemIn.value = '';
-            qCreditsIn.value = '';
-            qResetIn.value = '';
-            await loadResources();
-          } catch (err) {
-            showAlert(msgBox, 'error', `Quota update failed: ${errorMessage(err)}`);
-            saveQBtn.disabled = false;
-          }
-        },
-      });
-
-      const quotaCards =
-        quotas.length === 0
-          ? [
-              el('p', {
-                className: 'page-subtitle',
-                text: 'No subscription quotas reported yet. Run `cote resources quota --harness antigravity --remaining 85 --resets 3h --source session` or enter one below.',
-              }),
-            ]
-          : quotas.map((q) => {
-              const rem = q.remaining_pct !== undefined && q.remaining_pct !== null ? Number(q.remaining_pct) : null;
-              const stale = isResourceStale(q.updated_at, q.refresh_interval_min || 60);
-              const resetText = formatQuotaReset(q.reset_at);
-              const fillClass =
-                rem !== null && rem <= 15
-                  ? 'quota-bar__fill quota-bar__fill--low'
-                  : rem !== null && rem <= 40
-                    ? 'quota-bar__fill quota-bar__fill--warn'
-                    : 'quota-bar__fill';
-              return el('article', { className: 'card' }, [
-                el('div', { className: 'card__header' }, [
-                  el('div', { className: 'card__badges' }, [
-                    el('span', { className: 'badge badge--harness', text: q.harness }),
-                    q.plan ? el('span', { className: 'badge', text: q.plan }) : null,
-                    el('span', { className: 'badge badge--monitor', text: `source: ${q.source || 'manual'}` }),
-                    stale ? el('span', { className: 'badge badge--warn', text: 'Needs refresh (>1h)' }) : null,
-                  ]),
-                  el('span', { className: 'card__age', text: q.updated_at ? ageLabel(q.updated_at) : '' }),
-                ]),
-                el('div', { className: 'card__title', text: `${q.machine}${q.workspace_name ? ` · ${q.workspace_name}` : ''}` }),
-                rem !== null
-                  ? el('div', {}, [
-                      el('div', { className: 'quota-bar' }, [
-                        el('div', { className: fillClass, style: `width: ${Math.max(0, Math.min(100, rem))}%` }),
-                      ]),
-                      el('p', {
-                        className: 'page-subtitle',
-                        text: `${rem}% remaining${q.credits ? ` · ${q.credits}` : ''}${resetText ? ` · ${resetText}` : ''}`,
-                      }),
-                    ])
-                  : el('p', {
-                      className: 'page-subtitle',
-                      text: [q.credits, resetText].filter(Boolean).join(' · ') || 'No usage % reported',
-                    }),
-                q.note ? el('p', { className: 'card__status', text: q.note }) : null,
-              ]);
-            });
-
-      quotasHost.replaceChildren(
-        el('section', { className: 'panel panel--wide', style: 'margin-bottom: 16px;' }, [
-          el('h2', { className: 'panel__title', text: 'Subscription Quotas & Reset Timers' }),
-          el('div', { className: 'res-grid', style: 'margin-bottom: 12px;' }, quotaCards),
-          nodes.length > 0
-            ? el('details', {}, [
-                el('summary', { text: 'Manually record or update a quota / credit' }),
-                el('div', { className: 'chat-controls', style: 'margin-top: 8px;' }, [
-                  qNodeSel,
-                  qHarnessIn,
-                  qPlanIn,
-                  qRemIn,
-                  qCreditsIn,
-                  qResetIn,
-                  saveQBtn,
-                ]),
-              ])
-            : null,
-        ])
-      );
-
-      // Per-node Resource Cards
-      const nodeCards =
-        nodes.length === 0
-          ? [el('p', { className: 'page-subtitle', text: 'No enrolled nodes yet.' })]
-          : nodes.map((n) => {
-              const stale = n.has_report && isResourceStale(n.reported_at, 60);
-              const hw = n.hardware;
-              const hwText = hw
-                ? `${hw.os || ''}/${hw.arch || ''} · ${hw.cpus || '?'} CPUs · ${hw.ram_gb || '?'} GB RAM` +
-                  (Array.isArray(hw.gpus) && hw.gpus.length > 0
-                    ? ` · GPUs: ${hw.gpus.map((g) => `${g.name}${g.vram_gb ? ` (${g.vram_gb}GB)` : ''}`).join(', ')}`
-                    : '')
-                : 'No probe snapshot yet — run `cote resources scan --push` on this machine.';
-
-              const refreshBtn = el('button', {
-                type: 'button',
-                className: 'btn btn--sm',
-                text: n.mode_cap === 'control' && n.active_session_id ? 'Request refresh' : 'Copy scan cmd',
-                onClick: async () => {
-                  if (n.mode_cap === 'control' && n.active_session_id) {
-                    refreshBtn.disabled = true;
-                    try {
-                      await pb.send('/api/cote/message', {
-                        method: 'POST',
-                        body: {
-                          session_id: n.active_session_id,
-                          kind: 'instruct',
-                          body: 'Please run `cote resources scan --push` and report any known session quotas or cloud credits via `cote resources quota` / `cote resources add` (never include API keys or secrets).',
-                        },
-                      });
-                      showAlert(msgBox, 'success', `Queued resource refresh request for ${n.machine}.`);
-                    } catch (err) {
-                      showAlert(msgBox, 'error', `Refresh request failed: ${errorMessage(err)}`);
-                    }
-                    refreshBtn.disabled = false;
-                  } else {
-                    try {
-                      await navigator.clipboard.writeText('cote resources scan --push');
-                      showAlert(msgBox, 'success', 'Copied `cote resources scan --push` to clipboard.');
-                    } catch (_) {
-                      showAlert(msgBox, 'info', 'Run `cote resources scan --push` on that machine.');
-                    }
-                  }
-                },
-              });
-
-              return el('article', { className: 'card' }, [
-                el('div', { className: 'card__header' }, [
-                  el('div', { className: 'card__badges' }, [
-                    ...(n.workspace_names && n.workspace_names.length
-                      ? n.workspace_names
-                      : [n.workspace_name || 'Workspace']
-                    ).map((w) => el('span', { className: 'badge badge--ws', text: w })),
-                    ...(n.harnesses && n.harnesses.length ? n.harnesses : [n.harness]).map((h) =>
-                      el('span', { className: 'badge badge--harness', text: h })
-                    ),
-                    el('span', {
-                      className: n.share_with_peers ? 'badge badge--control' : 'badge badge--monitor',
-                      text: n.share_with_peers ? 'Shared with peers' : 'Owner only',
-                    }),
-                    stale ? el('span', { className: 'badge badge--warn', text: 'Stale (>1h)' }) : null,
-                  ]),
-                  el('span', { className: 'card__age', text: n.reported_at ? ageLabel(n.reported_at) : 'Never' }),
-                ]),
-                el('h3', { className: 'card__title', text: n.machine }),
-                el('p', { className: 'card__goal', text: hwText }),
-                n.local_models.length > 0
-                  ? el('div', { className: 'field' }, [
-                      el('span', { className: 'field__label', text: 'Local LLM models (Ollama / LM Studio)' }),
-                      el(
-                        'div',
-                        { className: 'res-chips' },
-                        n.local_models.map((m) =>
-                          el('span', {
-                            className: m.loaded ? 'badge badge--control' : 'tag-chip',
-                            text: `${m.runtime}: ${m.name}${m.loaded ? ' · in use' : ''}`,
-                          })
-                        )
-                      ),
-                    ])
-                  : null,
-                n.cloud_tools.length > 0
-                  ? el('div', { className: 'field' }, [
-                      el('span', { className: 'field__label', text: 'Cloud & compute CLIs' }),
-                      el(
-                        'div',
-                        { className: 'res-chips' },
-                        n.cloud_tools.map((t) => el('span', { className: 'tag-chip', text: t.name }))
-                      ),
-                    ])
-                  : null,
-                n.api_access.length > 0
-                  ? el('div', { className: 'field' }, [
-                      el('span', { className: 'field__label', text: 'API access (presence only — keys stay on machine)' }),
-                      el(
-                        'div',
-                        { className: 'res-chips' },
-                        n.api_access.map((a) => el('span', { className: 'badge badge--monitor', text: a.provider }))
-                      ),
-                    ])
-                  : null,
-                n.session_items.length > 0
-                  ? el('div', { className: 'field' }, [
-                      el('span', { className: 'field__label', text: 'Cloud credits & session-reported resources' }),
-                      el(
-                        'div',
-                        { className: 'res-chips' },
-                        n.session_items.map((it) => {
-                          const itStale = isResourceStale(it.updated_at, it.refresh_interval_min || 60);
-                          return el('span', {
-                            className: it.in_use ? 'badge badge--control' : itStale ? 'badge badge--warn' : 'tag-chip',
-                            text: `${it.name}${it.credits ? ` (${it.credits})` : ''}${it.in_use ? ' · in use' : ''}${itStale ? ' · stale' : ''}`,
-                          });
-                        })
-                      ),
-                    ])
-                  : null,
-                el('div', { className: 'actions' }, [refreshBtn]),
-              ]);
-            });
-
-      nodesHost.replaceChildren(
-        el('section', { className: 'panel panel--wide' }, [
-          el('h2', { className: 'panel__title', text: 'Machine Compute, Local LLMs, Cloud CLIs & API Access' }),
-          el('div', { className: 'res-grid' }, nodeCards),
-        ])
-      );
+      if (!accounts.length && !machines.length) {
+        listHost.replaceChildren(resourcesEmptyState(document, () => setFilters(parseResourceFilters({}))));
+        return;
+      }
+      const sections = [];
+      if (accounts.length) {
+        const mergeBtn = el('button', { type: 'button', className: 'btn btn--sm', text: 'These are the same plan', disabled: picked.length !== 2 });
+        mergeBtn.addEventListener('click', () => { if (picked.length === 2) doMerge(picked[1], picked[0]); });
+        sections.push(
+          el('section', { className: 'panel panel--wide' }, [
+            el('h2', { className: 'panel__title', text: 'Plans & credits' }),
+            el('div', { className: 'res-merge' }, [mergeBtn, el('span', { className: 'field__hint', text: 'Tick two rows. The first one you tick is kept.' })]),
+            ...accounts.map((r) => accountRow(r, mergeBtn)),
+          ])
+        );
+      }
+      for (const m of machines) {
+        const meta = [(m.workspaces || []).join(', '), (m.harnesses || []).join(', ')].filter(Boolean).join(' · ');
+        sections.push(
+          el('section', { className: 'panel panel--wide' }, [
+            el('h2', { className: 'panel__title', text: meta ? `${m.label} (${meta})` : String(m.label || '') }),
+            ...(m.items || []).map((r) => renderResourceRow(document, r, { onEdit: openEditDialog })),
+          ])
+        );
+      }
+      listHost.replaceChildren(...sections);
     } catch (err) {
       showAlert(msgBox, 'error', `Failed to load resources: ${errorMessage(err)}`);
     }
@@ -7219,20 +7130,18 @@ function renderResources() {
     subnav,
     el('div', { className: 'page-header' }, [
       el('div', {}, [
-        el('h1', { className: 'page-title', text: 'Resource & Quota Hub (Beta)' }),
-        el('p', {
-          className: 'page-subtitle',
-          text: 'Big-picture view of hardware, local LLMs, cloud CLIs, Colab/Kaggle credits, and harness subscription quotas. API keys and secrets stay strictly on your machines.',
-        }),
+        el('h1', { className: 'page-title', text: 'Resources' }),
+        el('p', { className: 'page-subtitle', text: 'Hardware, local models, cloud CLIs, plans and credits across your machines. API keys and secrets stay on your machines.' }),
       ]),
       el('button', { type: 'button', className: 'btn btn--sm', text: 'Refresh', onClick: () => loadResources() }),
     ]),
     msgBox,
+    filterHost,
     summaryHost,
-    quotasHost,
-    nodesHost
+    listHost
   );
 
+  drawFilters();
   loadResources();
   return () => {
     disposed = true;
@@ -7278,7 +7187,7 @@ function renderRoute() {
   } else if (route.name === 'chat') {
     activeCleanup = renderChat(route.query && route.query.room ? route.query.room : '');
   } else if (route.name === 'resources') {
-    activeCleanup = renderResources();
+    activeCleanup = renderResources(route.query);
   } else if (route.name === 'workspaces') {
     renderWorkspaces();
   } else if (route.name === 'doctor') {

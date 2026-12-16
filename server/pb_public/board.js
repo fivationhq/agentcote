@@ -2324,7 +2324,8 @@ export function resourceValueLine(r, nowMs = Date.now()) {
   }
   // value_updated_by only ever holds 'owner'; reported values carry no reporter, so no "by ..." part.
   parts.push(r.value_source === 'owner' ? 'edited by you' : 'reported');
-  if (r.value_updated_at) parts.push(`${ageLabel(r.value_updated_at, nowMs)} ago`);
+  const age = r.value_updated_at ? ageLabel(r.value_updated_at, nowMs) : '';
+  if (age && age !== '\u2014') parts.push(`${age} ago`); // unparseable time renders nothing
   if (r.stale) parts.push('stale');
   return parts.join(' · ');
 }
@@ -2347,4 +2348,18 @@ export function renderResourceRow(doc, r, { onEdit } = {}) {
   btn.type = 'button';
   btn.addEventListener('click', () => onEdit && onEdit(r));
   return row;
+}
+
+export function resourcesEmptyState(doc, onClear) {
+  const box = doc.createElement('div');
+  box.className = 'empty-state';
+  const p = doc.createElement('p');
+  p.textContent = 'No resources match these filters';
+  const btn = doc.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn btn--sm';
+  btn.textContent = 'Clear filters';
+  btn.addEventListener('click', () => onClear && onClear());
+  box.append(p, btn);
+  return box;
 }

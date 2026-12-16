@@ -13,6 +13,7 @@ import {
   resourceFiltersToQuery,
   resourceValueLine,
   renderResourceRow,
+  resourcesEmptyState,
   idleProjects,
   archivedProjects,
   renderIdleProjectCard,
@@ -1498,4 +1499,21 @@ test('renderResourceRow shows name, value line, sessions and calls onEdit', () =
   assert.match(row.textContent, /3 sessions/);
   row.querySelector('button').click();
   assert.equal(got, r);
+});
+
+test('resourcesEmptyState shows the message and a Clear filters button', () => {
+  const { document } = parseHTML('<html><body></body></html>');
+  let cleared = 0;
+  const node = resourcesEmptyState(document, () => { cleared += 1; });
+  assert.match(node.textContent, /No resources match these filters/);
+  const btn = node.querySelector('button');
+  assert.equal(btn.textContent, 'Clear filters');
+  btn.click();
+  assert.equal(cleared, 1);
+});
+
+test('resourceValueLine omits the age when the timestamp is unparseable', () => {
+  const line = resourceValueLine({ remaining_known: false, value_source: 'reported', value_updated_at: 'garbage' }, Date.now());
+  assert.equal(line, 'reported');
+  assert.ok(!line.includes('\u2014'));
 });
