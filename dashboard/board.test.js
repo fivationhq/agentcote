@@ -14,6 +14,7 @@ import {
   resourceValueLine,
   renderResourceRow,
   resourcesEmptyState,
+  renderSecurityOverview,
   idleProjects,
   archivedProjects,
   renderIdleProjectCard,
@@ -1188,7 +1189,8 @@ test('resolveNavSection and resolveAccountTab map all routes and tabs cleanly', 
   assert.equal(resolveNavSection('/unknown-path'), 'board');
 
   assert.equal(NAV_SECTIONS.fleet.tabs.length, 4);
-  assert.equal(NAV_SECTIONS.system.tabs.length, 2);
+  assert.equal(NAV_SECTIONS.system.tabs.length, 3);
+  assert.equal(resolveNavSection('/security'), 'system');
 
   assert.equal(resolveAccountTab(''), 'session');
   assert.equal(resolveAccountTab('session'), 'session');
@@ -1516,4 +1518,29 @@ test('resourceValueLine omits the age when the timestamp is unparseable', () => 
   const line = resourceValueLine({ remaining_known: false, value_source: 'reported', value_updated_at: 'garbage' }, Date.now());
   assert.equal(line, 'reported');
   assert.ok(!line.includes('\u2014'));
+});
+
+test('renderSecurityOverview shows hub and machine layers, one row per machine, read-only', () => {
+  const { document } = parseHTML('<html><body></body></html>');
+  const el = renderSecurityOverview(document, {
+    hub: { default_mode: 'manual', paused: false, signing: { enabled: true, key_id: 'KEY1' } },
+    machines: [
+      { installation: 'aaaa', label: 'workstation-a', collab_ceiling: 'info', remote_collab_change: 'confirm', require_signed: true, auto_allowed: [], reported_at: '2026-12-16T10:00:00Z', nodes: [{ harness: 'codex', workspace_name: 'Acme', cli_version: '1.0.0', mode_cap: 'act' }] },
+      { installation: 'bbbb', label: 'demo-laptop', collab_ceiling: 'off', remote_collab_change: 'never', require_signed: false, auto_allowed: [], nodes: [] },
+    ],
+    projects: [{ title: 'demo-a', workspace_name: 'Acme', sensitivity: 'isolated' }],
+  });
+  const text = el.textContent;
+  assert.match(text, /Hub/);
+  assert.match(text, /Machine \(set on the machine\)/);
+  assert.match(text, /Signed control required: on\. Unsigned steering is ignored on this machine\./);
+  assert.match(text, /Signed control required: off/);
+  assert.equal(el.querySelectorAll('[data-machine]').length, 2);
+  assert.match(el.querySelector('[data-machine="aaaa"]').textContent, /workstation-a/);
+  assert.match(el.querySelector('[data-machine="aaaa"]').textContent, /info/);
+  assert.match(text, /demo-a/);
+  assert.match(text, /isolated/);
+  assert.match(text, /Owner key active/);
+  assert.equal(el.querySelectorAll('input,button,select').length, 0);
+  assert.ok(!text.includes('\u2014'));
 });

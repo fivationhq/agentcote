@@ -244,6 +244,48 @@ function jsonField(rec, name) {
   }
 }
 
+// Read model for GET /api/cote/security/overview. Read-only; mirrors the signing endpoint's "enabled" rule.
+function buildSecurityOverview(app, ownerId) {
+  const wsName = {};
+  for (const w of findAll(app, "workspaces", "id != ''", "name")) wsName[w.id] = w.getString("name");
+  const byInst = {};
+  for (const n of findAll(app, "nodes", "revoked = false", "machine")) {
+    const inst = n.getString("installation");
+    if (!inst) continue;
+    (byInst[inst] = byInst[inst] || []).push({
+      harness: n.getString("harness"),
+      workspace_name: wsName[n.getString("workspace")] || "",
+      cli_version: n.getString("cli_version"),
+      mode_cap: n.getString("mode_cap"),
+    });
+  }
+  const machines = findAll(app, "machine_policy", "id != ''", "label").map((m) => ({
+    installation: m.getString("installation"),
+    label: m.getString("label"),
+    collab_ceiling: m.getString("collab_ceiling"),
+    remote_collab_change: m.getString("remote_collab_change"),
+    require_signed: m.getBool("require_signed"),
+    auto_allowed: jsonField(m, "auto_allowed") || [],
+    reported_at: m.getString("reported_at"),
+    nodes: byInst[m.getString("installation")] || [],
+  }));
+  const hp = findAll(app, "hub_policy", "id != ''", "")[0];
+  const keys = app.findRecordsByFilter("signing_keys", "user = {:uid}", "", 1, 0, { uid: ownerId }) || [];
+  return {
+    hub: {
+      default_mode: hp ? hp.getString("default_mode") || "manual" : "manual",
+      paused: hp ? hp.getBool("paused") : false,
+      signing: { enabled: keys.length > 0, key_id: keys.length > 0 ? keys[0].getString("key_id") : "" },
+    },
+    machines: machines,
+    projects: findAll(app, "projects", "id != ''", "title").map((p) => ({
+      title: p.getString("title"),
+      workspace_name: wsName[p.getString("workspace")] || "",
+      sensitivity: p.getString("sensitivity") || "standard",
+    })),
+  };
+}
+
 const VALUE_FIELDS = ["remaining_pct", "remaining_known", "reset_at", "limit_text", "credits", "status",
   "value_source", "value_updated_at", "value_updated_by", "refresh_interval_min"];
 
@@ -445,4 +487,4 @@ function archiveStale(app, nowMs) {
   }
 }
 
-module.exports = { upsertFromReport, resourceKey, buildInventory, editResource, mergeResources, archiveStale };
+module.exports = { buildSecurityOverview, upsertFromReport, resourceKey, buildInventory, editResource, mergeResources, archiveStale };

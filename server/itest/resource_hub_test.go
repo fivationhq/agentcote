@@ -679,3 +679,44 @@ func TestArchiveAfter30Days(t *testing.T) {
 		t.Fatalf("archived item missing with gone=1")
 	}
 }
+
+func TestSecurityOverviewOwnerOnly(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	n, _ := hub.NewNode(t, ws)
+	body := hwModelReport()
+	body["machine_policy"] = map[string]any{"collab_ceiling": "info", "remote_collab_change": "confirm", "auto_allowed": []any{}, "require_signed": true}
+	if st, b := report(n, instA, body); st != 200 {
+		t.Fatalf("report: %d %v", st, b)
+	}
+	mustCreate(t, owner, "projects", map[string]any{"workspace": ws, "key": "demo-a", "title": "demo-a", "env": "dev", "sensitivity": "isolated"})
+
+	if st, _ := n.Do(http.MethodGet, "/api/cote/security/overview", nil); st != http.StatusUnauthorized && st != http.StatusForbidden {
+		t.Fatalf("node must be denied, got %d", st)
+	}
+	st, res := owner.Do(http.MethodGet, "/api/cote/security/overview", nil)
+	if st != http.StatusOK {
+		t.Fatalf("owner: %d %v", st, res)
+	}
+	hubInfo := res["hub"].(map[string]any)
+	if hubInfo["signing"].(map[string]any)["enabled"] != false {
+		t.Fatalf("signing should be off: %v", hubInfo)
+	}
+	ms := res["machines"].([]any)
+	if len(ms) != 1 {
+		t.Fatalf("machines: %v", ms)
+	}
+	m := ms[0].(map[string]any)
+	if m["installation"] != instA || m["collab_ceiling"] != "info" || m["require_signed"] != true {
+		t.Fatalf("machine: %v", m)
+	}
+	nodes := m["nodes"].([]any)
+	if len(nodes) != 1 || nodes[0].(map[string]any)["workspace_name"] != "Acme" {
+		t.Fatalf("nodes: %v", nodes)
+	}
+	ps := res["projects"].([]any)
+	if len(ps) != 1 || ps[0].(map[string]any)["sensitivity"] != "isolated" || ps[0].(map[string]any)["workspace_name"] != "Acme" {
+		t.Fatalf("projects: %v", ps)
+	}
+}

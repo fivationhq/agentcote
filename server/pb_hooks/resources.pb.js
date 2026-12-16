@@ -200,6 +200,12 @@ routerAdd("POST", "/api/cote/resources/report", (e) => {
   return e.json(200, resp);
 });
 
+routerAdd("GET", "/api/cote/security/overview", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  util.ownerOrDeny(e);
+  return e.json(200, require(`${__hooks}/lib/resource_hub.js`).buildSecurityOverview($app, e.auth.id));
+});
+
 routerAdd("GET", "/api/cote/resources", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
   util.ownerOrDeny(e);

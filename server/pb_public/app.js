@@ -37,6 +37,7 @@ import {
   resourceFiltersToQuery,
   renderResourceRow,
   resourcesEmptyState,
+  renderSecurityOverview,
   buildModerationPayload,
 } from './board.js';
 import {
@@ -695,6 +696,9 @@ function parseRoute() {
   }
   if (path === '/resources') {
     return { name: 'resources', path, query };
+  }
+  if (path === '/security') {
+    return { name: 'security', path, query };
   }
   if (path === '/workspaces') {
     return { name: 'workspaces', path, query };
@@ -3248,6 +3252,28 @@ function renderDoctor() {
     loadDebugData();
   } else {
     renderDebugPanel();
+  }
+}
+
+async function renderSecurity() {
+  const host = el('div');
+  const msgBox = el('div');
+  appEl.replaceChildren(
+    renderSectionSubnav('system', '/security'),
+    el('div', { className: 'page-header' }, [
+      el('div', {}, [
+        el('h1', { className: 'page-title', text: 'Security' }),
+        el('p', { className: 'page-subtitle', text: 'What each switch exposes. Machine settings are read-only here and are changed on the machine.' }),
+      ]),
+    ]),
+    msgBox,
+    host
+  );
+  try {
+    const data = await pb.send('/api/cote/security/overview', { method: 'GET' });
+    host.replaceChildren(renderSecurityOverview(document, data));
+  } catch (err) {
+    showAlert(msgBox, 'error', `Failed to load security overview: ${errorMessage(err)}`);
   }
 }
 
@@ -7191,6 +7217,8 @@ function renderRoute() {
     activeCleanup = renderChat(route.query && route.query.room ? route.query.room : '');
   } else if (route.name === 'resources') {
     activeCleanup = renderResources(route.query);
+  } else if (route.name === 'security') {
+    renderSecurity();
   } else if (route.name === 'workspaces') {
     renderWorkspaces();
   } else if (route.name === 'doctor') {

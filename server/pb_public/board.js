@@ -2108,6 +2108,7 @@ export const NAV_SECTIONS = {
     defaultRoute: '#/doctor',
     tabs: [
       { path: '/doctor', href: '#/doctor', label: 'Status & Debug' },
+      { path: '/security', href: '#/security', label: 'Security' },
       { path: '/help', href: '#/help', label: 'Help & FAQ' },
     ],
   },
@@ -2124,7 +2125,7 @@ export function resolveNavSection(routePath) {
   if (raw === '/login' || raw.startsWith('/setup/')) return '';
   if (raw === '/chat') return 'chat';
   if (raw === '/nodes' || raw === '/enroll' || raw === '/workspaces' || raw === '/resources') return 'fleet';
-  if (raw === '/doctor' || raw === '/help') return 'system';
+  if (raw === '/doctor' || raw === '/help' || raw === '/security') return 'system';
   if (raw === '/account') return 'account';
   if (raw.startsWith('/p/')) return 'board';
   return 'board';
@@ -2362,4 +2363,77 @@ export function resourcesEmptyState(doc, onClear) {
   btn.addEventListener('click', () => onClear && onClear());
   box.append(p, btn);
   return box;
+}
+
+// Read-only security overview (stage 1): Collaboration, Signatures, Machines. Text only, nothing editable.
+export function renderSecurityOverview(doc, data) {
+  const d = data || {};
+  const hub = d.hub || {};
+  const sign = hub.signing || {};
+  const root = doc.createElement('div');
+  root.className = 'security-overview';
+  const add = (parent, tag, cls, text) => {
+    const n = doc.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    parent.appendChild(n);
+    return n;
+  };
+  const section = (title, hubLines, machineEls) => {
+    const sec = add(root, 'section', 'security-section');
+    add(sec, 'h2', '', title);
+    const cols = add(sec, 'div', 'security-cols');
+    const h = add(cols, 'div', 'security-col');
+    add(h, 'h3', '', 'Hub');
+    for (const l of hubLines) add(h, 'p', 'security-line', l);
+    const m = add(cols, 'div', 'security-col');
+    add(m, 'h3', '', 'Machine (set on the machine)');
+    machineEls(m);
+    return sec;
+  };
+  const machines = Array.isArray(d.machines) ? d.machines : [];
+  const projects = Array.isArray(d.projects) ? d.projects : [];
+  const onOff = (b) => (b ? 'on' : 'off');
+  const noMachines = (m) => { if (!machines.length) add(m, 'p', 'security-line', 'No machines have reported yet.'); };
+  const machineRow = (m, mc, line) => add(m, 'p', 'security-line', line(mc));
+
+  section(
+    'Collaboration',
+    projects.length
+      ? projects.map((p) => `${p.title} (${p.workspace_name || 'no workspace'}): ${p.sensitivity}. ${p.sensitivity === 'isolated' ? 'Hidden from other projects in chat and resources.' : 'Visible to linked workspaces.'}`)
+      : ['No projects yet.'],
+    (m) => {
+      noMachines(m);
+      for (const mc of machines) {
+        machineRow(m, mc, (x) => `${x.label || x.installation}: collaboration ceiling ${x.collab_ceiling}. Remote changes: ${x.remote_collab_change}.`);
+      }
+    }
+  );
+  section(
+    'Signatures',
+    [
+      sign.enabled ? `Owner key active (${sign.key_id || 'unknown id'}). Steering can be signed.` : 'No owner key. Steering is not signed.',
+    ],
+    (m) => {
+      noMachines(m);
+      for (const mc of machines) {
+        machineRow(m, mc, (x) => `${x.label || x.installation}: Signed control required: ${onOff(x.require_signed)}.${x.require_signed ? ' Unsigned steering is ignored on this machine.' : ' Unsigned steering is accepted on this machine.'}`);
+      }
+    }
+  );
+  section(
+    'Machines',
+    [`Default task approval: ${hub.default_mode || 'manual'}. ${hub.paused ? 'Paused: nothing is auto-approved.' : 'Not paused.'}`],
+    (m) => {
+      noMachines(m);
+      for (const mc of machines) {
+        const nodes = Array.isArray(mc.nodes) ? mc.nodes : [];
+        const nd = nodes.map((n) => `${n.harness} in ${n.workspace_name || 'no workspace'} (${n.cli_version || 'unknown version'}, cap ${n.mode_cap || 'none'})`).join('; ');
+        const auto = Array.isArray(mc.auto_allowed) ? mc.auto_allowed.length : 0;
+        machineRow(m, mc, (x) => `${x.label || x.installation}: ceiling ${x.collab_ceiling}, ${auto} auto-allowed. ${nd || 'No active nodes.'}`)
+          .setAttribute('data-machine', mc.installation || '');
+      }
+    }
+  );
+  return root;
 }
