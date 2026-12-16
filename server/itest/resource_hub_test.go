@@ -14,6 +14,15 @@ func TestResourceHubCollectionsAreOwnerOnly(t *testing.T) {
 	})
 	node, nodeID := hub.NewNode(t, wsID)
 
+	resID := mustCreate(t, hub.Super, "resources", map[string]any{"key": "demo-key-1", "kind": "hardware", "name": "workstation-a"})
+	_, bare := hub.Super.Do(http.MethodGet, "/api/collections/resources/records/"+resID, nil)
+	// PocketBase select fields have no default; task 3 must set hub_approval="inherit" explicitly.
+	if bare["hub_approval"] != "" {
+		t.Fatalf("unexpected hub_approval default: %v", bare["hub_approval"])
+	}
+	mustCreate(t, hub.Super, "resource_access", map[string]any{"resource": resID, "node": nodeID})
+	mustCreate(t, hub.Super, "machine_policy", map[string]any{"installation": "0123456789abcdef0123456789abcdef"})
+
 	for _, c := range []string{"resources", "resource_access", "machine_policy", "hub_policy"} {
 		st, body := node.Do(http.MethodGet, "/api/collections/"+c+"/records", nil)
 		// PocketBase answers a failed list rule with 200 and no items.
@@ -27,6 +36,9 @@ func TestResourceHubCollectionsAreOwnerOnly(t *testing.T) {
 		st, body = owner.Do(http.MethodGet, "/api/collections/"+c+"/records", nil)
 		if st != http.StatusOK {
 			t.Fatalf("owner list %s: want 200, got %d %v", c, st, body)
+		}
+		if items, _ := body["items"].([]any); len(items) < 1 {
+			t.Fatalf("owner sees no %s records: %v", c, body)
 		}
 		if c == "hub_policy" {
 			items, _ := body["items"].([]any)

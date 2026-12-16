@@ -52,7 +52,6 @@ migrate((app) => {
   // Self-relation needs the collection's own id, so add it after the first save.
   const saved = app.findCollectionByNameOrId("resources");
   saved.fields.add(new RelationField({ name: "merged_into", collectionId: saved.id, maxSelect: 1, cascadeDelete: false }));
-  saved.fields.getByName("hub_approval").defaultValue = "inherit";
   app.save(saved);
 
   app.save(new Collection({
