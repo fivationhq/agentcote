@@ -249,8 +249,8 @@ and the stage 1 row of §12. Its migration is `a05_resource_hub.js`, because sta
     - After merging plan A into B: one row with the union of sessions.
     - `resource_access` for A's node is unchanged.
     - A mismatched kind gives 400.
-  - `TestArchiveAfter30Days`: backdate `last_seen` as superuser, run the cron function through its test
-    hook as `cron_test.go` does, and assert `archived=true` and that it is hidden without `gone=1`.
+  - `TestArchiveAfter30Days`: backdate `last_seen` as superuser, call `POST /api/cote/test/run-cron`
+    as `cron_test.go:61` does, and assert `archived=true` and that it is hidden without `gone=1`.
 - [ ] **Step 2: Run the tests and confirm they fail**
   Run: `cd server && go test ./itest/ -run 'ResourcesGet|EditOwner|MergeIs|ArchiveAfter' -count=1`
   Expected: FAIL
