@@ -249,9 +249,11 @@ function buildSecurityOverview(app, ownerId) {
   const wsName = {};
   for (const w of findAll(app, "workspaces", "id != ''", "name")) wsName[w.id] = w.getString("name");
   const byInst = {};
+  const labelOf = {};
   for (const n of findAll(app, "nodes", "revoked = false", "machine")) {
     const inst = n.getString("installation");
     if (!inst) continue;
+    if (!labelOf[inst]) labelOf[inst] = n.getString("label") || n.getString("machine");
     (byInst[inst] = byInst[inst] || []).push({
       harness: n.getString("harness"),
       workspace_name: wsName[n.getString("workspace")] || "",
@@ -261,7 +263,7 @@ function buildSecurityOverview(app, ownerId) {
   }
   const machines = findAll(app, "machine_policy", "id != ''", "label").map((m) => ({
     installation: m.getString("installation"),
-    label: m.getString("label"),
+    label: labelOf[m.getString("installation")] || m.getString("installation").slice(0, 8),
     collab_ceiling: m.getString("collab_ceiling"),
     remote_collab_change: m.getString("remote_collab_change"),
     require_signed: m.getBool("require_signed"),

@@ -683,7 +683,7 @@ func TestSecurityOverviewOwnerOnly(t *testing.T) {
 	hub := startHub(t)
 	owner := hub.NewUser(t)
 	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
-	n, _ := hub.NewNode(t, ws)
+	n, nodeID := hub.NewNode(t, ws)
 	body := hwModelReport()
 	body["machine_policy"] = map[string]any{"collab_ceiling": "info", "remote_collab_change": "confirm", "auto_allowed": []any{}, "require_signed": true}
 	if st, b := report(n, instA, body); st != 200 {
@@ -718,6 +718,14 @@ func TestSecurityOverviewOwnerOnly(t *testing.T) {
 	m := ms[0].(map[string]any)
 	if m["installation"] != instA || m["collab_ceiling"] != "info" || m["require_signed"] != true {
 		t.Fatalf("machine: %v", m)
+	}
+	_, nrec := hub.Super.Do(http.MethodGet, "/api/collections/nodes/records/"+nodeID, nil)
+	want, _ := nrec["label"].(string)
+	if want == "" {
+		want, _ = nrec["machine"].(string)
+	}
+	if want == "" || m["label"] != want {
+		t.Fatalf("machine label want %q (node label), got %v", want, m["label"])
 	}
 	nodes := m["nodes"].([]any)
 	if len(nodes) != 1 || nodes[0].(map[string]any)["workspace_name"] != "Acme" {
