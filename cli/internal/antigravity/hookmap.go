@@ -15,7 +15,7 @@ import (
 
 // ReminderJSON is the fixed, locally generated PreInvocation stdout reminder
 // matching Antigravity's strict PreInvocationHookResult protojson schema.
-const ReminderJSON = `{"injectSteps":[{"systemMessage":{"systemMessage":"agentcote: a status update is due — run ` + "`cote status \"<≤5 lines>\"`" + `."}}]}`
+const ReminderJSON = `{"injectSteps":[{"systemMessage":{"systemMessage":"agentcote: a status update is due — run ` + "`cote status \\\"<≤5 lines>\\\"`" + `."}}]}`
 
 const (
 	defaultStatusInterval = 5 * time.Minute

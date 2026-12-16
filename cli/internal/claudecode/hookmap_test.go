@@ -10,7 +10,7 @@ import (
 	"agentcote/cli/internal/config"
 )
 
-const expectedReminderJSON = `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"agentcote: a status update is due — run ` + "`cote status \"<≤5 lines>\"`" + `."}}`
+const expectedReminderJSON = `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"agentcote: a status update is due — run ` + "`cote status \\\"<≤5 lines>\\\"`" + `."}}`
 
 func TestMapAskUserQuestion(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
