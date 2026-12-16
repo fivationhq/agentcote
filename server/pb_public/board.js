@@ -2297,3 +2297,53 @@ export async function buildModerationPayload({ messageId, decision, msg, room, s
   });
   return { ...payload, seq, ...sig };
 }
+
+const RESOURCE_FILTER_KEYS = ['kind', 'machine', 'workspace', 'harness', 'status', 'q', 'gone'];
+
+export function parseResourceFilters(query) {
+  const f = {};
+  for (const k of RESOURCE_FILTER_KEYS) f[k] = String((query && query[k]) || '');
+  return f;
+}
+
+export function resourceFiltersToQuery(filters) {
+  const p = new URLSearchParams();
+  for (const k of RESOURCE_FILTER_KEYS) if (filters && filters[k]) p.set(k, String(filters[k]));
+  return p.toString();
+}
+
+export function resourceValueLine(r, nowMs = Date.now()) {
+  const parts = [];
+  if (r.remaining_known) parts.push(Number(r.remaining_pct) <= 0 ? 'exhausted' : `${r.remaining_pct}% left`);
+  if (r.credits) parts.push(String(r.credits));
+  if (r.limit_text) parts.push(String(r.limit_text));
+  const reset = r.reset_at ? new Date(r.reset_at) : null;
+  if (reset && !Number.isNaN(reset.getTime())) {
+    parts.push(`resets ${String(reset.getHours()).padStart(2, '0')}:${String(reset.getMinutes()).padStart(2, '0')}`);
+  }
+  // value_updated_by only ever holds 'owner'; reported values carry no reporter, so no "by ..." part.
+  parts.push(r.value_source === 'owner' ? 'edited by you' : 'reported');
+  if (r.value_updated_at) parts.push(`${ageLabel(r.value_updated_at, nowMs)} ago`);
+  if (r.stale) parts.push('stale');
+  return parts.join(' · ');
+}
+
+export function renderResourceRow(doc, r, { onEdit } = {}) {
+  const row = doc.createElement('div');
+  row.className = 'resource-row';
+  const add = (tag, cls, text) => {
+    const el = doc.createElement(tag);
+    el.className = cls;
+    el.textContent = text;
+    row.appendChild(el);
+    return el;
+  };
+  add('span', 'resource-row__name', String(r.name || r.label || ''));
+  add('span', 'resource-row__value', resourceValueLine(r));
+  const n = Array.isArray(r.sessions) ? r.sessions.length : 0;
+  add('span', 'resource-row__sessions', `${n} session${n === 1 ? '' : 's'}`);
+  const btn = add('button', 'resource-row__edit', 'Edit');
+  btn.type = 'button';
+  btn.addEventListener('click', () => onEdit && onEdit(r));
+  return row;
+}

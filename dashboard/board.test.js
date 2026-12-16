@@ -9,6 +9,10 @@ import {
   enrollCommands,
   renderChecklist,
   parseHashQuery,
+  parseResourceFilters,
+  resourceFiltersToQuery,
+  resourceValueLine,
+  renderResourceRow,
   idleProjects,
   archivedProjects,
   renderIdleProjectCard,
@@ -1449,4 +1453,47 @@ test('buildModerationPayload with the real signer verifies at seq last_seq+1', a
   const env = { ...out, room_id: 'room-1', message_id: 'msg-1', purpose: 'action-approve', body: 'Run integration tests' };
   assert.equal(await verifyRoomApproval(kp.publicKeyB64, kp.keyId, env), true);
   assert.equal(await verifyRoomApproval(kp.publicKeyB64, kp.keyId, { ...env, seq: 4 }), false);
+});
+
+test('resource filters round-trip through the hash query', () => {
+  const f = parseResourceFilters(parseHashQuery('#/resources?kind=local_model&q=demo').query);
+  assert.equal(f.kind, 'local_model');
+  assert.equal(f.machine, '');
+  assert.equal(resourceFiltersToQuery(f), 'kind=local_model&q=demo');
+  assert.equal(resourceFiltersToQuery(parseResourceFilters({ gone: '1', status: 'idle' })), 'status=idle&gone=1');
+  assert.equal(resourceFiltersToQuery(parseResourceFilters({})), '');
+});
+
+test('resourceValueLine covers known, owner edit, unknown and exhausted', () => {
+  const now = Date.parse('2026-12-16T12:00:00Z');
+  const ago = (m) => new Date(now - m * 60000).toISOString();
+  const reset = new Date(2026, 11, 16, 18, 0).toISOString();
+  assert.equal(
+    resourceValueLine({ remaining_known: true, remaining_pct: 62, reset_at: reset, value_source: 'reported', value_updated_at: ago(12) }, now),
+    '62% left · resets 18:00 · reported · 12m ago',
+  );
+  assert.equal(
+    resourceValueLine({ remaining_known: false, credits: '84 CU', value_source: 'owner', value_updated_at: ago(120) }, now),
+    '84 CU · edited by you · 2h ago',
+  );
+  assert.equal(
+    resourceValueLine({ remaining_known: false, remaining_pct: 0, value_source: 'reported', value_updated_at: ago(5), stale: true }, now),
+    'reported · 5m ago · stale',
+  );
+  assert.equal(
+    resourceValueLine({ remaining_known: true, remaining_pct: 0, value_source: 'reported', value_updated_at: ago(5) }, now),
+    'exhausted · reported · 5m ago',
+  );
+});
+
+test('renderResourceRow shows name, value line, sessions and calls onEdit', () => {
+  const { document } = parseHTML('<html><body></body></html>');
+  const r = { name: 'Claude plan', remaining_known: true, remaining_pct: 62, value_source: 'reported', sessions: [{}, {}, {}] };
+  let got = null;
+  const row = renderResourceRow(document, r, { onEdit: (x) => { got = x; } });
+  assert.match(row.textContent, /Claude plan/);
+  assert.match(row.textContent, /62% left/);
+  assert.match(row.textContent, /3 sessions/);
+  row.querySelector('button').click();
+  assert.equal(got, r);
 });
