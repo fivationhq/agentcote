@@ -131,7 +131,8 @@ function canAccessRoom(txApp, room, node, proj, sess) {
     // A session member needs an exact session match; an empty session grants nothing.
     if (m.getString("member_kind") === "session") {
       if (ms !== "" && ms === sess.id) return true;
-    } else {
+    } else if (m.getString("member_kind") === "project" && ms === "") {
+      // Fail closed: only an explicit, session-free project member grants project-wide access.
       return true;
     }
   }

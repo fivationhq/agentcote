@@ -973,6 +973,12 @@ func TestSessionMemberPruneDoesNotWidenAccess(t *testing.T) {
 	if st, res := hub.Super.Do(http.MethodDelete, "/api/collections/sessions/records/"+sessIDs["s1"], nil); st != http.StatusNoContent {
 		t.Fatalf("delete S1 failed: %d %v", st, res)
 	}
+	_, ml := hub.Super.Do(http.MethodGet, "/api/collections/room_members/records?perPage=50&filter=(room='"+sessRoom+"')", nil)
+	for _, it := range ml["items"].([]any) {
+		if it.(map[string]any)["session"] == sessIDs["s1"] {
+			t.Fatalf("S1 member row must be cascade-deleted")
+		}
+	}
 	if got := read(sessRoom, "s2"); got == http.StatusOK {
 		t.Fatalf("S2 must not gain access to a pruned session's room, got %d", got)
 	}
