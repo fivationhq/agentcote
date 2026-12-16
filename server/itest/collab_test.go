@@ -1147,7 +1147,11 @@ func TestRoomApprovalDashboardToGoEndToEnd(t *testing.T) {
 		t.Fatalf("approved card missing or wrong seq: %v", served)
 	}
 	servedJSON, _ := json.Marshal(served)
-	bridge("verify", string(servedJSON), "")
+	verifiedPath := filepath.Join(tmp, "verified.txt")
+	bridge("verify", string(servedJSON), verifiedPath)
+	if b, err := os.ReadFile(verifiedPath); err != nil || string(b) != "verified" {
+		t.Fatalf("bridge verify did not run (skipped or no test matched): %q %v", b, err)
+	}
 }
 
 func TestRoomMemberAddSessionKindAndMismatch(t *testing.T) {
@@ -1219,6 +1223,20 @@ func TestRoomMemberAddSessionKindAndMismatch(t *testing.T) {
 	}
 	if got := read("s2"); got == http.StatusOK {
 		t.Fatalf("s2 must be denied")
+	}
+
+	// A rejected batch writes nothing: the removal and the valid add must not be committed.
+	s1Member := items[0].(map[string]any)["id"].(string)
+	st, res = owner.Do(http.MethodPost, "/api/cote/chat/room/members", map[string]any{
+		"room_id": roomID, "remove": []string{s1Member},
+		"add": []map[string]any{{"project_id": projID, "harness": "any"}, {"project_id": projID, "harness": "any", "session_id": otherSess}},
+	})
+	if st != http.StatusBadRequest || res["error"] != "session_project_mismatch" {
+		t.Fatalf("batch: expected 400 session_project_mismatch, got %d %v", st, res)
+	}
+	_, ml = hub.Super.Do(http.MethodGet, "/api/collections/room_members/records?perPage=50&filter=(room='"+roomID+"'%26%26project='"+projID+"')", nil)
+	if items = ml["items"].([]any); len(items) != 1 || items[0].(map[string]any)["id"] != s1Member {
+		t.Fatalf("rejected batch must leave members unchanged, got %v", items)
 	}
 }
 

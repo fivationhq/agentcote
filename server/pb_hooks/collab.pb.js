@@ -857,18 +857,8 @@ routerAdd("POST", "/api/cote/chat/room/members", (e) => {
     }
     const wsID = room.getString("workspace");
 
-    for (let i = 0; i < toRemove.length; i++) {
-      const mid = String(toRemove[i] || "").trim();
-      if (!mid) continue;
-      try {
-        const mr = txApp.findRecordById("room_members", mid);
-        if (mr && mr.getString("room") === roomID) txApp.delete(mr);
-      } catch (_) {
-        // ignore missing
-      }
-    }
-
-    const memCol = txApp.findCollectionByNameOrId("room_members");
+    // Validate every add before any write: an early return commits the transaction.
+    const adds = [];
     for (let i = 0; i < toAdd.length; i++) {
       const rm = toAdd[i] || {};
       const pid = String(rm.project_id || "").trim();
@@ -908,12 +898,28 @@ routerAdd("POST", "/api/cote/chat/room/members", (e) => {
           return;
         }
       }
+      adds.push({ pid, harness, sessID });
+    }
+
+    for (let i = 0; i < toRemove.length; i++) {
+      const mid = String(toRemove[i] || "").trim();
+      if (!mid) continue;
+      try {
+        const mr = txApp.findRecordById("room_members", mid);
+        if (mr && mr.getString("room") === roomID) txApp.delete(mr);
+      } catch (_) {
+        // ignore missing
+      }
+    }
+
+    const memCol = txApp.findCollectionByNameOrId("room_members");
+    for (const a of adds) {
       const mRec = new Record(memCol);
       mRec.set("room", roomID);
-      mRec.set("project", pid);
-      mRec.set("harness", harness);
-      mRec.set("member_kind", sessID ? "session" : "project");
-      if (sessID) mRec.set("session", sessID);
+      mRec.set("project", a.pid);
+      mRec.set("harness", a.harness);
+      mRec.set("member_kind", a.sessID ? "session" : "project");
+      if (a.sessID) mRec.set("session", a.sessID);
       txApp.save(mRec);
     }
 

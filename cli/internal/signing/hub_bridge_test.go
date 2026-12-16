@@ -70,6 +70,10 @@ func TestHubBridge(t *testing.T) {
 		if err := VerifyRoomApproval(base64.RawURLEncoding.EncodeToString(pub), KeyID(pub), env, time.Now()); err != nil {
 			t.Fatalf("verify failed: %v", err)
 		}
+		// The itest checks this marker, so a skipped or unmatched run cannot pass silently.
+		if err := os.WriteFile(os.Getenv("COTE_BRIDGE_OUT"), []byte("verified"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	default:
 		t.Fatalf("unknown mode %q", mode)
 	}
