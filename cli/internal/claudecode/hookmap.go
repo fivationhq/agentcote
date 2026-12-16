@@ -14,7 +14,7 @@ import (
 
 // ReminderJSON is the fixed, locally generated PostToolUse stdout reminder.
 // It never includes server-sourced or tool-sourced text.
-const ReminderJSON = `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"agentcote: a status update is due — run ` + "`cote status \"<≤5 lines>\"`" + `."}}`
+const ReminderJSON = `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"agentcote: a status update is due — run ` + "`cote status \\\"<≤5 lines>\\\"`" + `."}}`
 
 const (
 	defaultStatusInterval = 5 * time.Minute
