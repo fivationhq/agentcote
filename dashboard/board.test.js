@@ -14,6 +14,7 @@ import {
   resourceValueLine,
   renderResourceRow,
   resourcesEmptyState,
+  resourceEditBody,
   renderSecurityOverview,
   idleProjects,
   archivedProjects,
@@ -1503,10 +1504,45 @@ test('renderResourceRow shows name, value line, sessions and calls onEdit', () =
   assert.equal(got, r);
 });
 
+test('resourcesEmptyState tells a new owner to scan when nothing is reported and no filter is set', () => {
+  const { document } = parseHTML('<html><body></body></html>');
+  const node = resourcesEmptyState(document, () => {}, false);
+  assert.match(node.textContent, /Nothing reported yet\. Run cote resources scan --push on each machine\./);
+  assert.equal(node.querySelector('button'), null);
+});
+
+test('renderResourceRow shows hardware specs, model runtime, in-use and gone markers', () => {
+  const { document } = parseHTML('<html><body></body></html>');
+  const hw = renderResourceRow(document, { kind: 'hardware', name: 'workstation-a', details: { os: 'linux', arch: 'amd64', cpus: 10, ram_gb: 32, gpus: [{ name: 'demo-gpu', vram_gb: 24 }] }, sessions: [] });
+  assert.match(hw.textContent, /linux\/amd64 · 10 CPUs · 32 GB RAM · GPUs: demo-gpu \(24GB\)/);
+  const m = renderResourceRow(document, { kind: 'local_model', name: 'demo-model', status: 'in_use', details: { runtime: 'ollama', loaded: true }, sessions: [] });
+  assert.match(m.textContent, /ollama/);
+  assert.match(m.textContent, /in use/);
+  const gone = renderResourceRow(document, { kind: 'cloud_cli', name: 'demo-cli', archived: true, sessions: [] });
+  assert.match(gone.textContent, /gone/);
+  assert.doesNotMatch(renderResourceRow(document, { kind: 'cloud_cli', name: 'x', sessions: [] }).textContent, /gone/);
+});
+
+test('resourceValueLine shows the date when the reset is not today', () => {
+  const now = new Date(2026, 11, 16, 12, 0).getTime();
+  const line = (d) => resourceValueLine({ remaining_known: false, reset_at: d.toISOString(), value_source: 'reported' }, now);
+  assert.match(line(new Date(2026, 11, 16, 18, 0)), /resets 18:00/);
+  assert.match(line(new Date(2026, 11, 21, 18, 0)), /resets 21 Dec 18:00/);
+});
+
+test('resourceEditBody sends only changed fields', () => {
+  const r = { id: 'r1', label: 'Old', limit_text: '5h', remaining_known: true, remaining_pct: 40, credits: '', reset_at: '2026-12-16T18:00:00Z' };
+  const same = { label: 'Old', limit_text: '5h', remaining_pct: '40', credits: '', reset_at: r.reset_at };
+  assert.deepEqual(resourceEditBody(r, { ...same, label: 'New' }), { id: 'r1', label: 'New' });
+  assert.deepEqual(resourceEditBody(r, { ...same, remaining_pct: '' }), { id: 'r1', remaining_pct: null });
+  assert.deepEqual(resourceEditBody(r, { ...same, remaining_pct: '55', credits: '9 USD' }), { id: 'r1', remaining_pct: 55, credits: '9 USD' });
+  assert.deepEqual(resourceEditBody({ ...r, remaining_known: false }, { ...same, remaining_pct: '' }), { id: 'r1' });
+});
+
 test('resourcesEmptyState shows the message and a Clear filters button', () => {
   const { document } = parseHTML('<html><body></body></html>');
   let cleared = 0;
-  const node = resourcesEmptyState(document, () => { cleared += 1; });
+  const node = resourcesEmptyState(document, () => { cleared += 1; }, true);
   assert.match(node.textContent, /No resources match these filters/);
   const btn = node.querySelector('button');
   assert.equal(btn.textContent, 'Clear filters');
@@ -1528,9 +1564,12 @@ test('renderSecurityOverview shows hub and machine layers, one row per machine, 
       { installation: 'aaaa', label: 'workstation-a', collab_ceiling: 'info', remote_collab_change: 'confirm', require_signed: true, auto_allowed: [], reported_at: '2026-12-16T10:00:00Z', nodes: [{ harness: 'codex', workspace_name: 'Acme', cli_version: '1.0.0', mode_cap: 'act' }] },
       { installation: 'bbbb', label: 'demo-laptop', collab_ceiling: 'off', remote_collab_change: 'never', require_signed: false, auto_allowed: [], nodes: [] },
     ],
-    projects: [{ title: 'demo-a', workspace_name: 'Acme', sensitivity: 'isolated' }],
+    projects: [{ title: 'demo-a', workspace_name: 'Acme', sensitivity: 'isolated' }, { title: 'demo-b', workspace_name: 'Acme', sensitivity: 'standard' }],
   });
   const text = el.textContent;
+  assert.match(text, /demo-a \(Acme\): isolated\. Never joins collaboration\./);
+  assert.match(text, /demo-b \(Acme\): standard\. Can join collaboration with other projects in its workspace\./);
+  assert.doesNotMatch(text, /linked workspaces/);
   assert.match(text, /Hub/);
   assert.match(text, /Machine \(set on the machine\)/);
   assert.match(text, /Signed control required: on\. Unsigned steering is ignored on this machine\./);

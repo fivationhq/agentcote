@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Upgrade notes
 
 - Before deploying, snapshot the volume and run the restore rehearsal.
+- Existing entries are not carried over to the new Resources page. After the upgrade, run `cote resources scan --push` on each machine, and re-enter quotas and credits with `cote resources quota ... --push` and `cote resources add ... --push`.
 
 ### Fixed
 

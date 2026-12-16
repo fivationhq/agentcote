@@ -2842,6 +2842,12 @@ body.nav-active .app {
   font-size: 13px;
 }
 
+.resource-row__detail,
+.resource-row__status {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
 .resource-row__sessions {
   font-size: 12px;
   color: var(--text-muted);

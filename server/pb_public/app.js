@@ -37,6 +37,7 @@ import {
   resourceFiltersToQuery,
   renderResourceRow,
   resourcesEmptyState,
+  resourceEditBody,
   renderSecurityOverview,
   buildModerationPayload,
 } from './board.js';
@@ -6983,6 +6984,7 @@ function renderResources(query) {
 
   function setFilters(next, redraw = true) {
     filters = next;
+    picked.length = 0; // ticked rows may be about to disappear
     const qs = resourceFiltersToQuery(filters);
     window.history.replaceState(null, '', `#/resources${qs ? `?${qs}` : ''}`);
     if (redraw) drawFilters();
@@ -7038,12 +7040,13 @@ function renderResources(query) {
       el('p', { className: 'field__hint', text: 'A newer report from a machine replaces values you enter here.' }),
     ]);
     const save = async () => {
-      const p = pct.value.trim();
       const resetIso = reset.value ? new Date(reset.value).toISOString() : '';
+      // An untouched datetime keeps the original string so it is not re-sent as a change.
+      const resetVal = reset.value === toLocalInput(r.reset_at) ? (r.reset_at || '') : resetIso;
       try {
         await pb.send('/api/cote/resources/edit', {
           method: 'POST',
-          body: { id: r.id, label: label.value, limit_text: limit.value, remaining_pct: p === '' ? null : Number(p), credits: credits.value, reset_at: resetIso },
+          body: resourceEditBody(r, { label: label.value, limit_text: limit.value, remaining_pct: pct.value, credits: credits.value, reset_at: resetVal }),
         });
         closeActiveModal();
         loadResources();
@@ -7103,6 +7106,8 @@ function renderResources(query) {
       const accounts = Array.isArray(data && data.accounts) ? data.accounts : [];
       const machines = Array.isArray(data && data.machines) ? data.machines : [];
       const sum = (data && data.summary) || {};
+      const shown = new Set(accounts.map((a) => a.id));
+      for (let i = picked.length - 1; i >= 0; i--) if (!shown.has(picked[i])) picked.splice(i, 1);
       let grew = false;
       const note = (set, v) => { if (v && !set.has(v)) { set.add(v); grew = true; } };
       for (const m of machines) {
@@ -7124,7 +7129,8 @@ function renderResources(query) {
       );
 
       if (!accounts.length && !machines.length) {
-        listHost.replaceChildren(resourcesEmptyState(document, () => setFilters(parseResourceFilters({}))));
+        const filtered = Object.values(filters).some((v) => v);
+        listHost.replaceChildren(resourcesEmptyState(document, () => setFilters(parseResourceFilters({})), filtered));
         return;
       }
       const sections = [];

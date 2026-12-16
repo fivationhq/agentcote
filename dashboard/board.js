@@ -2321,7 +2321,10 @@ export function resourceValueLine(r, nowMs = Date.now()) {
   if (r.limit_text) parts.push(String(r.limit_text));
   const reset = r.reset_at ? new Date(r.reset_at) : null;
   if (reset && !Number.isNaN(reset.getTime())) {
-    parts.push(`resets ${String(reset.getHours()).padStart(2, '0')}:${String(reset.getMinutes()).padStart(2, '0')}`);
+    const hhmm = `${String(reset.getHours()).padStart(2, '0')}:${String(reset.getMinutes()).padStart(2, '0')}`;
+    const today = new Date(nowMs).toDateString() === reset.toDateString();
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    parts.push(`resets ${today ? '' : `${reset.getDate()} ${MON[reset.getMonth()]} `}${hhmm}`);
   }
   // value_updated_by only ever holds 'owner'; reported values carry no reporter, so no "by ..." part.
   parts.push(r.value_source === 'owner' ? 'edited by you' : 'reported');
@@ -2329,6 +2332,34 @@ export function resourceValueLine(r, nowMs = Date.now()) {
   if (age && age !== '\u2014') parts.push(`${age} ago`); // unparseable time renders nothing
   if (r.stale) parts.push('stale');
   return parts.join(' · ');
+}
+
+// One short plain-text line per kind, from what the report stored in details.
+export function resourceDetailLine(r) {
+  const d = r.details && typeof r.details === 'object' ? r.details : {};
+  if (r.kind === 'hardware') {
+    const gpus = Array.isArray(d.gpus) && d.gpus.length ? ` · GPUs: ${d.gpus.map((g) => `${g.name}${g.vram_gb ? ` (${g.vram_gb}GB)` : ''}`).join(', ')}` : '';
+    return `${d.os || ''}/${d.arch || ''} · ${d.cpus || '?'} CPUs · ${d.ram_gb || '?'} GB RAM${gpus}`;
+  }
+  if (r.kind === 'local_model') return [d.runtime, d.loaded ? 'loaded' : 'idle'].filter(Boolean).join(' · ');
+  return '';
+}
+
+// Body for POST /api/cote/resources/edit: only fields the owner changed (label, limit_text, credits,
+// reset_at as shown; remaining_pct as a number, or null only when a known value was cleared).
+export function resourceEditBody(r, v) {
+  const body = { id: r.id };
+  if (v.label !== (r.label || '')) body.label = v.label;
+  if (v.limit_text !== (r.limit_text || '')) body.limit_text = v.limit_text;
+  if (v.credits !== (r.credits || '')) body.credits = v.credits;
+  if (v.reset_at !== (r.reset_at || '')) body.reset_at = v.reset_at;
+  const p = String(v.remaining_pct === undefined || v.remaining_pct === null ? '' : v.remaining_pct).trim();
+  if (p === '') {
+    if (r.remaining_known) body.remaining_pct = null;
+  } else if (!r.remaining_known || Number(p) !== Number(r.remaining_pct)) {
+    body.remaining_pct = Number(p);
+  }
+  return body;
 }
 
 export function renderResourceRow(doc, r, { onEdit } = {}) {
@@ -2342,6 +2373,10 @@ export function renderResourceRow(doc, r, { onEdit } = {}) {
     return el;
   };
   add('span', 'resource-row__name', String(r.name || r.label || ''));
+  const detail = resourceDetailLine(r);
+  if (detail) add('span', 'resource-row__detail', detail);
+  if (r.status === 'in_use') add('span', 'resource-row__status', 'in use');
+  if (r.archived) add('span', 'resource-row__status', 'gone');
   add('span', 'resource-row__value', resourceValueLine(r));
   const n = Array.isArray(r.sessions) ? r.sessions.length : 0;
   add('span', 'resource-row__sessions', `${n} session${n === 1 ? '' : 's'}`);
@@ -2351,10 +2386,15 @@ export function renderResourceRow(doc, r, { onEdit } = {}) {
   return row;
 }
 
-export function resourcesEmptyState(doc, onClear) {
+export function resourcesEmptyState(doc, onClear, filtered = true) {
   const box = doc.createElement('div');
   box.className = 'empty-state';
   const p = doc.createElement('p');
+  if (!filtered) {
+    p.textContent = 'Nothing reported yet. Run cote resources scan --push on each machine.';
+    box.appendChild(p);
+    return box;
+  }
   p.textContent = 'No resources match these filters';
   const btn = doc.createElement('button');
   btn.type = 'button';
@@ -2408,7 +2448,7 @@ export function renderSecurityOverview(doc, data) {
   section(
     'Collaboration',
     projects.length
-      ? projects.map((p) => `${p.title} (${p.workspace_name || 'no workspace'}): ${p.sensitivity}. ${p.sensitivity === 'isolated' ? 'Hidden from other projects in chat and resources.' : 'Visible to linked workspaces.'}`)
+      ? projects.map((p) => `${p.title} (${p.workspace_name || 'no workspace'}): ${p.sensitivity}. ${p.sensitivity === 'standard' ? 'Can join collaboration with other projects in its workspace.' : 'Never joins collaboration.'}`)
       : ['No projects yet.'],
     (m) => {
       noMachines(m);
