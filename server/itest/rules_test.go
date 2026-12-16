@@ -191,6 +191,7 @@ func seedRulesFixture(t *testing.T, hub *Hub) *seededFixture {
 		"room":    f.roomID,
 		"project": f.projAcmeID,
 		"harness": "claude-code",
+		"member_kind": "project",
 	})
 	f.roomCursorID = mustCreate(t, hub.Super, "room_cursors", map[string]any{
 		"room":          f.roomID,
@@ -769,6 +770,7 @@ func TestSecRuleMatrix(t *testing.T) {
 				"room":    f.roomID,
 				"project": f.projAcmeID,
 				"harness": "any",
+				"member_kind": "project",
 			}
 		case "room_cursors":
 			return map[string]any{

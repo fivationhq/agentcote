@@ -786,6 +786,7 @@ routerAdd("POST", "/api/cote/chat/room/create", (e) => {
       mRec.set("room", roomRec.id);
       mRec.set("project", vm.project_id);
       mRec.set("harness", vm.harness);
+      mRec.set("member_kind", vm.session_id ? "session" : "project");
       if (vm.session_id) mRec.set("session", vm.session_id);
       txApp.save(mRec);
     }
@@ -889,6 +890,7 @@ routerAdd("POST", "/api/cote/chat/room/members", (e) => {
       mRec.set("room", roomID);
       mRec.set("project", pid);
       mRec.set("harness", harness);
+      mRec.set("member_kind", sessID ? "session" : "project");
       if (sessID) mRec.set("session", sessID);
       txApp.save(mRec);
     }

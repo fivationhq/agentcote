@@ -127,7 +127,11 @@ function canAccessRoom(txApp, room, node, proj, sess) {
     const m = members[i];
     const mh = m.getString("harness");
     const ms = m.getString("session");
-    if ((mh === "any" || mh === nodeHarness) && (!ms || ms === sess.id)) {
+    if (mh !== "any" && mh !== nodeHarness) continue;
+    // A session member needs an exact session match; an empty session grants nothing.
+    if (m.getString("member_kind") === "session") {
+      if (ms !== "" && ms === sess.id) return true;
+    } else {
       return true;
     }
   }

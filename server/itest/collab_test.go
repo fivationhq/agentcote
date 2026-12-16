@@ -900,3 +900,83 @@ func TestModerateRejectsSignatureForStaleSeq(t *testing.T) {
 		t.Fatalf("unsigned approve must still work: %d %v", st, res)
 	}
 }
+
+func TestSessionMemberPruneDoesNotWidenAccess(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{
+		"name":                "Acme",
+		"color":               "#2563eb",
+		"status_interval_min": 5,
+		"default_sensitivity": "standard",
+	})
+	node, _ := hub.NewNode(t, wsID)
+	pk := "git:github.com/acme/demo-api"
+	var projID string
+	sessIDs := map[string]string{}
+	for _, sid := range []string{"s1", "s2"} {
+		st, ev := node.Do(http.MethodPost, "/api/cote/event", map[string]any{
+			"harness_session_id": sid, "project_key": pk, "type": "session.start", "payload": map[string]any{},
+		})
+		if st != http.StatusOK {
+			t.Fatalf("event %s failed: %d %v", sid, st, ev)
+		}
+		projID = ev["project_id"].(string)
+		st, list := hub.Super.Do(http.MethodGet, "/api/collections/sessions/records?filter=(harness_session_id='"+sid+"')", nil)
+		items, _ := list["items"].([]any)
+		if st != http.StatusOK || len(items) != 1 {
+			t.Fatalf("session lookup %s failed: %d %v", sid, st, list)
+		}
+		sessIDs[sid] = items[0].(map[string]any)["id"].(string)
+	}
+
+	st, evB := node.Do(http.MethodPost, "/api/cote/event", map[string]any{
+		"harness_session_id": "s-b", "project_key": "git:github.com/acme/demo-web", "type": "session.start", "payload": map[string]any{},
+	})
+	if st != http.StatusOK {
+		t.Fatalf("event s-b failed: %d %v", st, evB)
+	}
+	other := map[string]any{"project_id": evB["project_id"].(string), "harness": "any"}
+	mkRoom := func(name string, member map[string]any) string {
+		st, res := owner.Do(http.MethodPost, "/api/cote/chat/room/create", map[string]any{
+			"workspace_id": wsID, "kind": "group", "name": name, "policy": "open",
+			"members": []map[string]any{member, other},
+		})
+		if st != http.StatusOK {
+			t.Fatalf("create room %s failed: %d %v", name, st, res)
+		}
+		return res["room"].(map[string]any)["id"].(string)
+	}
+	sessRoom := mkRoom("only-s1", map[string]any{"project_id": projID, "harness": "any", "session_id": sessIDs["s1"]})
+	projRoom := mkRoom("whole-project", map[string]any{"project_id": projID, "harness": "any"})
+
+	read := func(room, sid string) int {
+		st, _ := node.Do(http.MethodGet, "/api/cote/chat/messages?room="+room+"&project_key="+pk+"&session_id="+sid, nil)
+		return st
+	}
+	if got := read(sessRoom, "s1"); got != http.StatusOK {
+		t.Fatalf("S1 must read its session room, got %d", got)
+	}
+	if got := read(sessRoom, "s2"); got == http.StatusOK {
+		t.Fatalf("S2 must not read S1's room before prune")
+	}
+
+	// Node pruning deletes the session through the superuser API, after its
+	// required-relation children (events, requests) are gone.
+	for _, col := range []string{"events", "requests"} {
+		_, l := hub.Super.Do(http.MethodGet, "/api/collections/"+col+"/records?perPage=200&filter=(session='"+sessIDs["s1"]+"')", nil)
+		items, _ := l["items"].([]any)
+		for _, it := range items {
+			hub.Super.Do(http.MethodDelete, "/api/collections/"+col+"/records/"+it.(map[string]any)["id"].(string), nil)
+		}
+	}
+	if st, res := hub.Super.Do(http.MethodDelete, "/api/collections/sessions/records/"+sessIDs["s1"], nil); st != http.StatusNoContent {
+		t.Fatalf("delete S1 failed: %d %v", st, res)
+	}
+	if got := read(sessRoom, "s2"); got == http.StatusOK {
+		t.Fatalf("S2 must not gain access to a pruned session's room, got %d", got)
+	}
+	if got := read(projRoom, "s2"); got != http.StatusOK {
+		t.Fatalf("project member must still let S2 read, got %d", got)
+	}
+}
