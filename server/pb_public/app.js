@@ -34,6 +34,7 @@ import {
   renderChatMessageRow,
   formatQuotaReset,
   isResourceStale,
+  buildModerationPayload,
 } from './board.js';
 import {
   isEd25519Supported,
@@ -6786,27 +6787,24 @@ function renderChat(initialRoomId = '') {
               memberLabels,
               onModerate: async (messageId, decision) => {
                 try {
-                  const modPayload = { message_id: messageId, decision };
-                  const isAct = m.kind === 'handoff' || m.kind === 'review' || m.kind === 'action';
-                  if (decision === 'approve' && isAct) {
-                    const localKey = loadLocalSigningKey();
-                    if (localKey && localKey.seedB64) {
-                      const sig = await signRoomApproval(localKey.seedB64, {
-                        room_id: activeRoom.id,
-                        message_id: messageId,
-                        seq: Number(activeRoom.last_seq || 0) + 1,
-                        purpose: 'action-approve',
-                        body: m.body || '',
-                      });
-                      Object.assign(modPayload, sig);
-                    }
-                  }
+                  const modPayload = await buildModerationPayload({
+                    messageId,
+                    decision,
+                    msg: m,
+                    room: activeRoom,
+                    signing: { enabled: hubSigningInfo.enabled, hubKeyId: hubSigningInfo.key_id, localKey: localSigningKey },
+                    sign: signRoomApproval,
+                  });
                   await pb.send('/api/cote/chat/moderate', {
                     method: 'POST',
                     body: modPayload,
                   });
                   await loadChat(activeRoom.id);
                 } catch (err) {
+                  if (err && err.message === 'signing_required') {
+                    showAlert(msgBox, 'error', 'Unlock your signing key in Account to approve action cards. Nothing was sent.');
+                    return;
+                  }
                   showAlert(msgBox, 'error', `Moderation failed: ${errorMessage(err)}`);
                 }
               },

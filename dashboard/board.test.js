@@ -35,6 +35,7 @@ import {
   renderChatMessageRow,
   formatQuotaReset,
   isResourceStale,
+  buildModerationPayload,
 } from './board.js';
 import {
   hexToBytes,
@@ -1374,4 +1375,59 @@ test('resolveNavSection handles /resources, formatQuotaReset, isResourceStale, a
   assert.ok(row.textContent.includes('claimed by antigravity@mbp · api'));
   assert.ok(row.textContent.includes('Signed approval'));
   assert.ok(row.textContent.includes('@API (antigravity)'));
+});
+
+test('buildModerationPayload signs action approvals with the loaded key', async () => {
+  const calls = [];
+  const sign = async (seed, args) => {
+    calls.push({ seed, args });
+    return { sig_version: 'cote-room-sig-v1', signature: 'X' };
+  };
+  const out = await buildModerationPayload({
+    messageId: 'm1',
+    decision: 'approve',
+    msg: { kind: 'action', body: 'Run tests' },
+    room: { id: 'r1', last_seq: 4 },
+    signing: { enabled: true, hubKeyId: 'ABCD', localKey: { seedB64: 'S', keyId: 'abcd' } },
+    sign,
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].args.seq, 5);
+  assert.equal(calls[0].args.purpose, 'action-approve');
+  assert.equal(calls[0].args.body, 'Run tests');
+  assert.equal(out.seq, 5);
+  assert.equal(out.signature, 'X');
+  assert.equal(out.decision, 'approve');
+});
+
+test('buildModerationPayload refuses when signing is enabled but no matching key', async () => {
+  let called = 0;
+  const sign = async () => { called++; return {}; };
+  for (const localKey of [null, { seedB64: 'S', keyId: 'OTHER' }]) {
+    await assert.rejects(
+      buildModerationPayload({
+        messageId: 'm1',
+        decision: 'approve',
+        msg: { kind: 'action', body: 'x' },
+        room: { id: 'r1', last_seq: 4 },
+        signing: { enabled: true, hubKeyId: 'ABCD', localKey },
+        sign,
+      }),
+      { message: 'signing_required' }
+    );
+  }
+  assert.equal(called, 0);
+});
+
+test('buildModerationPayload sends unsigned when signing is disabled or not an action', async () => {
+  const sign = async () => { throw new Error('must not sign'); };
+  const key = { seedB64: 'S', keyId: 'abcd' };
+  const base = { messageId: 'm1', decision: 'approve', msg: { kind: 'action', body: 'x' }, room: { last_seq: 1 }, sign };
+  const a = await buildModerationPayload({ ...base, signing: { enabled: false, hubKeyId: '', localKey: null } });
+  assert.equal(a.signature, undefined);
+  assert.equal(a.seq, undefined);
+  const b = await buildModerationPayload({ ...base, msg: { kind: 'note', body: 'x' }, signing: { enabled: true, hubKeyId: 'abcd', localKey: key } });
+  assert.equal(b.signature, undefined);
+  const c = await buildModerationPayload({ ...base, decision: 'reject', signing: { enabled: true, hubKeyId: 'abcd', localKey: key } });
+  assert.equal(c.signature, undefined);
 });

@@ -2274,3 +2274,26 @@ export function isResourceStale(updatedAt, refreshIntervalMin = 60, nowMs = Date
   const mins = Math.max(5, Number(refreshIntervalMin) || 60);
   return nowMs - ts > mins * 60 * 1000;
 }
+
+// Builds the /api/cote/chat/moderate body. Approving a handoff/review/action card
+// must be signed when the hub has signing on; refuse (never send unsigned) if the
+// matching local key is not unlocked.
+export async function buildModerationPayload({ messageId, decision, msg, room, signing, sign }) {
+  const payload = { message_id: messageId, decision };
+  const needsSig =
+    decision === 'approve' && ['handoff', 'review', 'action'].includes(msg && msg.kind) && signing && signing.enabled;
+  if (!needsSig) return payload;
+  const k = signing.localKey;
+  if (!k || !k.seedB64 || String(k.keyId || '').toUpperCase() !== String(signing.hubKeyId || '').toUpperCase()) {
+    throw new Error('signing_required');
+  }
+  const seq = Number(room.last_seq || 0) + 1;
+  const sig = await sign(k.seedB64, {
+    room_id: room.id,
+    message_id: messageId,
+    seq,
+    purpose: 'action-approve',
+    body: msg.body || '',
+  });
+  return { ...payload, seq, ...sig };
+}
