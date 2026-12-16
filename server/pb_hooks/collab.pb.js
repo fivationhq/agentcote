@@ -1014,6 +1014,11 @@ routerAdd("POST", "/api/cote/chat/moderate", (e) => {
 
     if (decision === "approve") {
       const nextSeq = room.getInt("last_seq") + 1;
+      if (body.sig_version === "cote-room-sig-v1" && body.signature && parseInt(String(body.seq), 10) !== nextSeq) {
+        status = 409;
+        resp = { error: "seq_changed", expected_seq: nextSeq };
+        return;
+      }
       const nextTurns = room.getInt("turns_used") + 1;
       const budget = room.getInt("turn_budget") || 15;
       room.set("last_seq", nextSeq);

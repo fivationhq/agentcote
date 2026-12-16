@@ -6805,6 +6805,11 @@ function renderChat(initialRoomId = '') {
                     showAlert(msgBox, 'error', 'Unlock your signing key in Account to approve action cards. Nothing was sent.');
                     return;
                   }
+                  if (err && err.response && err.response.error === 'seq_changed') {
+                    await loadChat(activeRoom.id);
+                    showAlert(msgBox, 'error', 'The room moved on while you were approving. Review and approve again.');
+                    return;
+                  }
                   showAlert(msgBox, 'error', `Moderation failed: ${errorMessage(err)}`);
                 }
               },

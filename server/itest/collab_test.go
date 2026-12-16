@@ -500,6 +500,7 @@ func TestCollabActionCardsRequireApprovalAndSingleClaim(t *testing.T) {
 		"sig_at":      1700000000,
 		"sig_expires": 1700086400,
 		"signature":   "owner-sig-placeholder",
+		"seq":         1,
 	})
 	if st != http.StatusOK {
 		t.Fatalf("approve failed: %d %v", st, modRes)
@@ -825,5 +826,77 @@ func TestResourcesGroupsNodesByMachine(t *testing.T) {
 	sum := res["summary"].(map[string]any)
 	if int(sum["total_nodes"].(float64)) != 2 || int(sum["enrolled_nodes"].(float64)) != 3 || len(sum["quotas"].([]any)) != 2 {
 		t.Fatalf("unexpected summary %v", sum)
+	}
+}
+
+func TestModerateRejectsSignatureForStaleSeq(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{
+		"name":                "Acme",
+		"color":               "#2563eb",
+		"status_interval_min": 5,
+		"default_sensitivity": "standard",
+	})
+	node, _ := hub.NewNode(t, wsID)
+	pk := "git:github.com/acme/team-repo"
+	st, _ := node.Do(http.MethodPost, "/api/cote/event", map[string]any{
+		"harness_session_id": "s1", "project_key": pk, "type": "session.start", "payload": map[string]any{},
+	})
+	if st != http.StatusOK {
+		t.Fatalf("event failed: %d", st)
+	}
+	st, ov := owner.Do(http.MethodGet, "/api/cote/chat/overview", nil)
+	if st != http.StatusOK {
+		t.Fatalf("overview failed: %d", st)
+	}
+	roomID := ov["active_room_id"].(string)
+	owner.Do(http.MethodPost, "/api/cote/chat/room", map[string]any{"room_id": roomID, "policy": "open"})
+
+	send := func(kind, body string) string {
+		st, res := node.Do(http.MethodPost, "/api/cote/chat/send", map[string]any{
+			"room": "general", "project_key": pk, "kind": kind, "body": body,
+		})
+		if st != http.StatusOK {
+			t.Fatalf("send failed: %d %v", st, res)
+		}
+		return res["message"].(map[string]any)["id"].(string)
+	}
+	// Two pending cards, then one published message moves last_seq from 0 to 1.
+	signedID := send("handoff", "Please review commit abc123")
+	unsignedID := send("handoff", "Please review commit def456")
+	send("note", "hello")
+
+	roomSeq := func() int {
+		st, r := hub.Super.Do(http.MethodGet, "/api/collections/rooms/records/"+roomID, nil)
+		if st != http.StatusOK {
+			t.Fatalf("room read failed: %d %v", st, r)
+		}
+		return int(r["last_seq"].(float64))
+	}
+	if got := roomSeq(); got != 1 {
+		t.Fatalf("expected last_seq 1 before approve, got %d", got)
+	}
+
+	st, res := owner.Do(http.MethodPost, "/api/cote/chat/moderate", map[string]any{
+		"message_id": signedID, "decision": "approve",
+		"sig_version": "cote-room-sig-v1", "signature": "x", "seq": 1,
+	})
+	if st != http.StatusConflict || res["error"] != "seq_changed" || res["expected_seq"] != float64(2) {
+		t.Fatalf("expected 409 seq_changed expected_seq=2, got %d %v", st, res)
+	}
+	st, m := hub.Super.Do(http.MethodGet, "/api/collections/room_messages/records/"+signedID, nil)
+	if st != http.StatusOK || m["status"] != "pending" {
+		t.Fatalf("message must stay pending, got %d %v", st, m)
+	}
+	if got := roomSeq(); got != 1 {
+		t.Fatalf("last_seq must stay 1, got %d", got)
+	}
+
+	st, res = owner.Do(http.MethodPost, "/api/cote/chat/moderate", map[string]any{
+		"message_id": unsignedID, "decision": "approve",
+	})
+	if st != http.StatusOK {
+		t.Fatalf("unsigned approve must still work: %d %v", st, res)
 	}
 }
