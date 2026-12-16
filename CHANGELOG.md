@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - The status-update reminder printed by the Claude Code PostToolUse hook and the Antigravity PreInvocation hook was not valid JSON (unescaped quotes), so Claude Code reported "Hook output looks like a JSON object but is not valid JSON". A test now checks both reminders parse.
+- Dashboard approvals of action cards are signed when signing is enabled, and refused when they cannot be signed.
+- Removing a session no longer widens access to rooms that listed that session.
 
 ## [1.0.2] - 2026-12-14
 
