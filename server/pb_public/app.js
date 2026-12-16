@@ -6945,7 +6945,7 @@ function renderResources() {
         el('div', { className: 'res-summary-grid' }, [
           el('div', { className: 'res-stat' }, [
             el('div', { className: 'res-stat__value', text: `${sum.reported_nodes || 0}/${sum.total_nodes || 0}` }),
-            el('div', { className: 'res-stat__label', text: 'Nodes reporting' }),
+            el('div', { className: 'res-stat__label', text: 'Machines reporting' }),
           ]),
           el('div', { className: 'res-stat' }, [
             el('div', { className: 'res-stat__value', text: String(sum.total_gpus || 0) }),
@@ -7126,8 +7126,13 @@ function renderResources() {
               return el('article', { className: 'card' }, [
                 el('div', { className: 'card__header' }, [
                   el('div', { className: 'card__badges' }, [
-                    el('span', { className: 'badge badge--ws', text: n.workspace_name || 'Workspace' }),
-                    el('span', { className: 'badge badge--harness', text: n.harness }),
+                    ...(n.workspace_names && n.workspace_names.length
+                      ? n.workspace_names
+                      : [n.workspace_name || 'Workspace']
+                    ).map((w) => el('span', { className: 'badge badge--ws', text: w })),
+                    ...(n.harnesses && n.harnesses.length ? n.harnesses : [n.harness]).map((h) =>
+                      el('span', { className: 'badge badge--harness', text: h })
+                    ),
                     el('span', {
                       className: n.share_with_peers ? 'badge badge--control' : 'badge badge--monitor',
                       text: n.share_with_peers ? 'Shared with peers' : 'Owner only',
