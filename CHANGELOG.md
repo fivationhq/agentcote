@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Resource inventory (stage 1).** Each resource now appears once. Machine items (hardware, local models, CLIs, API presence) are grouped by installation. An installation is a random id the CLI stores and sends as `X-Cote-Install`. The hostname is only a label, and two installations that share a hostname are not merged. Plans and credits are kept per account fingerprint or per node.
+- **Access evidence comes only from each node's own reports** (`resource_access`). Merging rows in the dashboard is display-only and never grants access.
+- **Limits show their source and age.** The source is "reported" or "owner". A limit is marked stale after `refresh_interval_min` (default 60). An owner edit holds until a newer report for that field. An unknown percentage is shown differently from 0% (exhausted).
+- **Report rules.** Hardware, local model, CLI and API lists replace the old list on each report. Quotas and session items are additive. Every session item now shows as a credit row, and its category is kept.
+- **Archiving.** Items not seen for 30 days are archived and hidden unless "gone" is ticked.
+- **Resources page** (`#/resources`) with filters kept in the URL, a summary, an edit dialog and merge.
+- **Security page**, read-only, with a hub layer and a machine layer (collaboration, signatures, machines).
+- **Machine limits.** `cote resources scan --push` now also reports each machine's own local limits (collaboration ceiling, remote change mode, require signed). The hub shows them read-only.
+- Migration `a05_resource_hub` adds `resources`, `resource_access`, `machine_policy`, `hub_policy` and `nodes.installation`.
+
+### Upgrade notes
+
+- Before deploying, snapshot the volume and run the restore rehearsal.
+
 ### Fixed
 
 - The status-update reminder printed by the Claude Code PostToolUse hook and the Antigravity PreInvocation hook was not valid JSON (unescaped quotes), so Claude Code reported "Hook output looks like a JSON object but is not valid JSON". A test now checks both reminders parse.
