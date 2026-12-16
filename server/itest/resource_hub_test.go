@@ -598,9 +598,8 @@ func TestMergeIsDisplayOnly(t *testing.T) {
 		n := 0
 		var row map[string]any
 		for _, m := range res["machines"].([]any) {
-			for _, it := range m.(map[string]any)["items"].([]any) {
-				n++
-				row = it.(map[string]any)
+			for range m.(map[string]any)["items"].([]any) {
+				t.Fatalf("plan rows must be in accounts, not machine groups: %v", m)
 			}
 		}
 		for _, it := range res["accounts"].([]any) {
@@ -727,5 +726,41 @@ func TestSecurityOverviewOwnerOnly(t *testing.T) {
 	ps := res["projects"].([]any)
 	if len(ps) != 1 || ps[0].(map[string]any)["sensitivity"] != "isolated" || ps[0].(map[string]any)["workspace_name"] != "Acme" {
 		t.Fatalf("projects: %v", ps)
+	}
+}
+
+func TestOwnerLimitTextHoldsUntilReportCarriesPlan(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	n, id := hub.NewNode(t, ws)
+	if st, b := report(n, instA, map[string]any{"quotas": []any{map[string]any{"harness": "claude-code", "plan": "Max"}}}); st != 200 {
+		t.Fatalf("report: %d %v", st, b)
+	}
+	r := oneRes(t, hub, "node:"+id+"/plan:claude-code")
+	if st, b := owner.Do(http.MethodPost, "/api/cote/resources/edit", map[string]any{"id": r["id"], "limit_text": "5h window", "credits": "12 USD"}); st != 200 {
+		t.Fatalf("edit: %d %v", st, b)
+	}
+	report(n, instA, map[string]any{"quotas": []any{map[string]any{"harness": "claude-code", "remaining_pct": 30}}})
+	r = oneRes(t, hub, "node:"+id+"/plan:claude-code")
+	if r["limit_text"] != "5h window" || r["credits"] != "12 USD" {
+		t.Fatalf("owner text wiped by report without those fields: %v", r)
+	}
+	report(n, instA, map[string]any{"quotas": []any{map[string]any{"harness": "claude-code", "plan": "Pro"}}})
+	r = oneRes(t, hub, "node:"+id+"/plan:claude-code")
+	if r["limit_text"] != "Pro" || r["credits"] != "12 USD" {
+		t.Fatalf("report with plan should replace limit_text only: %v", r)
+	}
+}
+
+func TestUnsetSensitivityReportedAsIsolated(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	mustCreate(t, owner, "projects", map[string]any{"workspace": ws, "key": "demo-unset", "title": "demo-unset", "env": "dev"})
+	_, res := owner.Do(http.MethodGet, "/api/cote/security/overview", nil)
+	ps := res["projects"].([]any)
+	if len(ps) != 1 || ps[0].(map[string]any)["sensitivity"] != "isolated" {
+		t.Fatalf("unset sensitivity must read isolated: %v", ps)
 	}
 }

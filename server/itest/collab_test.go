@@ -748,7 +748,11 @@ func TestResourcesNonDestructiveMergeSecretRejectionAndPeerSharing(t *testing.T)
 	kinds := map[string]int{}
 	colabCategory := ""
 	for _, raw := range ownRes["accounts"].([]any) {
-		kinds[raw.(map[string]any)["kind"].(string)]++
+		it := raw.(map[string]any)
+		kinds[it["kind"].(string)]++
+		if it["kind"] == "credit" {
+			colabCategory, _ = it["details"].(map[string]any)["category"].(string)
+		}
 	}
 	for _, g := range ownRes["machines"].([]any) {
 		for _, raw := range g.(map[string]any)["items"].([]any) {

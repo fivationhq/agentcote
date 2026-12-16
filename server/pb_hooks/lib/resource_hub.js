@@ -85,7 +85,7 @@ function planItems(node, merged, body, installation) {
     const fp = q.account_fingerprint || "";
     add("plan", { name: String(q.harness), fingerprint: fp }, `${q.harness}${q.plan ? " " + q.plan : ""}`,
       { plan: q.plan || "", note: q.note || "", source: q.source || "" },
-      { scope: scopeOf(fp), q, limitText: cap(q.plan), credits: cap(q.credits) });
+      { scope: scopeOf(fp), q, limitText: q.plan ? cap(q.plan) : undefined, credits: q.credits ? cap(q.credits) : undefined });
   }
   for (const s of present.credit ? merged.session_items || [] : []) {
     if (!s || !s.name) continue;
@@ -94,7 +94,7 @@ function planItems(node, merged, body, installation) {
     const fp = s.account_fingerprint || "";
     add("credit", { name: String(s.name).toLowerCase(), fingerprint: fp }, String(s.name),
       { category: cat, note: s.note || "", source: s.source || "", status: s.status || "" },
-      { scope: scopeOf(fp), q: s, inUse: Boolean(s.in_use), credits: cap(s.credits) });
+      { scope: scopeOf(fp), q: s, inUse: Boolean(s.in_use), credits: s.credits ? cap(s.credits) : undefined });
   }
   return { items: out, present };
 }
@@ -281,7 +281,7 @@ function buildSecurityOverview(app, ownerId) {
     projects: findAll(app, "projects", "id != ''", "title").map((p) => ({
       title: p.getString("title"),
       workspace_name: wsName[p.getString("workspace")] || "",
-      sensitivity: p.getString("sensitivity") || "standard",
+      sensitivity: p.getString("sensitivity") === "standard" ? "standard" : "isolated",
     })),
   };
 }
@@ -390,7 +390,7 @@ function buildInventory(app, q) {
     item.sessions = [];
     for (const nid of nids) for (const s of sessByNode[nid] || []) item.sessions.push(s);
 
-    if (scope === "account" || !gKey) { accounts.push(item); continue; }
+    if (scope === "account" || kind === "plan" || kind === "credit" || !gKey) { accounts.push(item); continue; }
     if (!groups[gKey]) {
       const uniq = (f) => Array.from(new Set(gNodes.map(f).filter((x) => x))).sort();
       groups[gKey] = {
