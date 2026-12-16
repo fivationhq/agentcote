@@ -7055,7 +7055,7 @@ function renderResources(query) {
       }
     };
     body.addEventListener('submit', (ev) => { ev.preventDefault(); save(); });
-    openModal(`Edit ${r.name || r.label || 'resource'}`, '', body, [
+    openModal(`Edit ${r.label || r.name || 'resource'}`, '', body, [
       el('button', { type: 'button', className: 'btn btn--sm', text: 'Cancel', onClick: closeActiveModal }),
       el('button', { type: 'button', className: 'btn btn--primary btn--sm', text: 'Save', onClick: save }),
     ]);
@@ -7074,7 +7074,7 @@ function renderResources(query) {
 
   function accountRow(r, mergeBtn) {
     const row = renderResourceRow(document, r, { onEdit: openEditDialog });
-    const tick = el('input', { type: 'checkbox', 'aria-label': `Select ${r.name || r.label} for merge`, checked: picked.includes(r.id) });
+    const tick = el('input', { type: 'checkbox', 'aria-label': `Select ${r.label || r.name} for merge`, checked: picked.includes(r.id) });
     tick.addEventListener('change', () => {
       const i = picked.indexOf(r.id);
       if (tick.checked && i < 0) picked.push(r.id);

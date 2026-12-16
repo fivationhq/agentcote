@@ -1586,3 +1586,12 @@ test('renderSecurityOverview shows hub and machine layers, one row per machine, 
   assert.equal(el.querySelectorAll('input,button,select').length, 0);
   assert.ok(!text.includes('\u2014'));
 });
+
+test('renderResourceRow titles with the owner label and tidies the os line', () => {
+  const { document } = parseHTML('<html><body></body></html>');
+  const r = renderResourceRow(document, { kind: 'plan', name: 'codex', label: 'Globex Codex Pro', sessions: [] });
+  assert.equal(r.querySelector('.resource-row__name').textContent, 'Globex Codex Pro');
+  const hw = (d) => renderResourceRow(document, { kind: 'hardware', name: 'w', details: d, sessions: [] }).textContent;
+  assert.match(hw({ os: 'darwin', cpus: 8 }), /darwin · 8 CPUs/);
+  assert.match(hw({ os: 'darwin', arch: 'arm64', cpus: 8 }), /darwin\/arm64 · 8 CPUs/);
+});

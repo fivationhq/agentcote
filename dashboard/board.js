@@ -2339,7 +2339,7 @@ export function resourceDetailLine(r) {
   const d = r.details && typeof r.details === 'object' ? r.details : {};
   if (r.kind === 'hardware') {
     const gpus = Array.isArray(d.gpus) && d.gpus.length ? ` · GPUs: ${d.gpus.map((g) => `${g.name}${g.vram_gb ? ` (${g.vram_gb}GB)` : ''}`).join(', ')}` : '';
-    return `${d.os || ''}/${d.arch || ''} · ${d.cpus || '?'} CPUs · ${d.ram_gb || '?'} GB RAM${gpus}`;
+    return `${[d.os, d.arch].filter(Boolean).join('/')} · ${d.cpus || '?'} CPUs · ${d.ram_gb || '?'} GB RAM${gpus}`;
   }
   if (r.kind === 'local_model') return [d.runtime, d.loaded ? 'loaded' : 'idle'].filter(Boolean).join(' · ');
   return '';
@@ -2372,7 +2372,7 @@ export function renderResourceRow(doc, r, { onEdit } = {}) {
     row.appendChild(el);
     return el;
   };
-  add('span', 'resource-row__name', String(r.name || r.label || ''));
+  add('span', 'resource-row__name', String(r.label || r.name || ''));
   const detail = resourceDetailLine(r);
   if (detail) add('span', 'resource-row__detail', detail);
   if (r.status === 'in_use') add('span', 'resource-row__status', 'in use');
