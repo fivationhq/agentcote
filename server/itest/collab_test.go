@@ -885,6 +885,13 @@ func TestModerateRejectsSignatureForStaleSeq(t *testing.T) {
 	if st != http.StatusConflict || res["error"] != "seq_changed" || res["expected_seq"] != float64(2) {
 		t.Fatalf("expected 409 seq_changed expected_seq=2, got %d %v", st, res)
 	}
+	st, res = owner.Do(http.MethodPost, "/api/cote/chat/moderate", map[string]any{
+		"message_id": signedID, "decision": "approve",
+		"sig_version": "cote-room-sig-v1", "signature": "x",
+	})
+	if st != http.StatusConflict || res["error"] != "seq_changed" {
+		t.Fatalf("signed approval without seq must be 409 seq_changed, got %d %v", st, res)
+	}
 	st, m := hub.Super.Do(http.MethodGet, "/api/collections/room_messages/records/"+signedID, nil)
 	if st != http.StatusOK || m["status"] != "pending" {
 		t.Fatalf("message must stay pending, got %d %v", st, m)
@@ -984,5 +991,61 @@ func TestSessionMemberPruneDoesNotWidenAccess(t *testing.T) {
 	}
 	if got := read(projRoom, "s2"); got != http.StatusOK {
 		t.Fatalf("project member must still let S2 read, got %d", got)
+	}
+}
+
+func TestModerateRequiresSignatureWhenHubSigningOn(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{
+		"name": "Acme", "color": "#2563eb", "status_interval_min": 5, "default_sensitivity": "standard",
+	})
+	node, _ := hub.NewNode(t, wsID)
+	pk := "git:github.com/acme/team-repo"
+	node.Do(http.MethodPost, "/api/cote/event", map[string]any{
+		"harness_session_id": "s1", "project_key": pk, "type": "session.start", "payload": map[string]any{},
+	})
+	_, ov := owner.Do(http.MethodGet, "/api/cote/chat/overview", nil)
+	roomID := ov["active_room_id"].(string)
+	owner.Do(http.MethodPost, "/api/cote/chat/room", map[string]any{"room_id": roomID, "policy": "open"})
+	send := func(kind string) string {
+		st, res := node.Do(http.MethodPost, "/api/cote/chat/send", map[string]any{
+			"room": "general", "project_key": pk, "kind": kind, "body": "card " + kind,
+		})
+		if st != http.StatusOK {
+			t.Fatalf("send failed: %d %v", st, res)
+		}
+		return res["message"].(map[string]any)["id"].(string)
+	}
+	noKeyID := send("action")
+	keyedID := send("action")
+
+	// No signing key: unsigned approval still works.
+	if st, res := owner.Do(http.MethodPost, "/api/cote/chat/moderate", map[string]any{
+		"message_id": noKeyID, "decision": "approve",
+	}); st != http.StatusOK {
+		t.Fatalf("unsigned approve without hub signing must work: %d %v", st, res)
+	}
+
+	_, ul := hub.Super.Do(http.MethodGet, "/api/collections/users/records?perPage=1", nil)
+	ownerID := ul["items"].([]any)[0].(map[string]any)["id"].(string)
+	mustCreate(t, hub.Super, "signing_keys", map[string]any{
+		"user": ownerID, "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key_id": "0123456789ABCDEF",
+	})
+	st, res := owner.Do(http.MethodPost, "/api/cote/chat/moderate", map[string]any{
+		"message_id": keyedID, "decision": "approve",
+	})
+	if st != http.StatusBadRequest || res["error"] != "signature_required" {
+		t.Fatalf("expected 400 signature_required, got %d %v", st, res)
+	}
+	_, m := hub.Super.Do(http.MethodGet, "/api/collections/room_messages/records/"+keyedID, nil)
+	if m["status"] != "pending" {
+		t.Fatalf("message must stay pending, got %v", m["status"])
+	}
+	// Rejections are not signed.
+	if st, res := owner.Do(http.MethodPost, "/api/cote/chat/moderate", map[string]any{
+		"message_id": keyedID, "decision": "reject",
+	}); st != http.StatusOK {
+		t.Fatalf("reject needs no signature: %d %v", st, res)
 	}
 }

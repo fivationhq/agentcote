@@ -6787,6 +6787,9 @@ function renderChat(initialRoomId = '') {
               memberLabels,
               onModerate: async (messageId, decision) => {
                 try {
+                  if (decision === 'approve' && ['handoff', 'review', 'action'].includes(m.kind)) {
+                    await refreshSigningState();
+                  }
                   const modPayload = await buildModerationPayload({
                     messageId,
                     decision,
@@ -6801,7 +6804,7 @@ function renderChat(initialRoomId = '') {
                   });
                   await loadChat(activeRoom.id);
                 } catch (err) {
-                  if (err && err.message === 'signing_required') {
+                  if (err && (err.message === 'signing_required' || (err.response && err.response.error === 'signature_required'))) {
                     showAlert(msgBox, 'error', 'Unlock your signing key in Account to approve action cards. Nothing was sent.');
                     return;
                   }

@@ -1015,6 +1015,16 @@ routerAdd("POST", "/api/cote/chat/moderate", (e) => {
     let autoPaused = false;
 
     if (decision === "approve") {
+      const kind = msg.getString("kind");
+      if (kind === "handoff" || kind === "review" || kind === "action") {
+        const hubKeys = txApp.findRecordsByFilter("signing_keys", "id != ''", "-rotated_at", 1, 0) || [];
+        const signed = body.sig_version === "cote-room-sig-v1" && body.signature && body.seq !== undefined && body.seq !== null && body.seq !== "";
+        if (hubKeys.length > 0 && !signed) {
+          status = 400;
+          resp = { error: "signature_required" };
+          return;
+        }
+      }
       const nextSeq = room.getInt("last_seq") + 1;
       if (body.sig_version === "cote-room-sig-v1" && body.signature && parseInt(String(body.seq), 10) !== nextSeq) {
         status = 409;
