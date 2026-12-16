@@ -773,8 +773,8 @@ func TestResourcesNonDestructiveMergeSecretRejectionAndPeerSharing(t *testing.T)
 func TestResourcesGroupsNodesByMachine(t *testing.T) {
 	hub := startHub(t)
 	owner := hub.NewUser(t)
-	wsA := mustCreate(t, hub.Super, "workspaces", map[string]any{"name": "Alpha", "color": "#2563eb", "status_interval_min": 5, "default_sensitivity": "standard"})
-	wsB := mustCreate(t, hub.Super, "workspaces", map[string]any{"name": "Beta", "color": "#16a34a", "status_interval_min": 5, "default_sensitivity": "standard"})
+	wsA := mustCreate(t, hub.Super, "workspaces", map[string]any{"name": "Acme", "color": "#2563eb", "status_interval_min": 5, "default_sensitivity": "standard"})
+	wsB := mustCreate(t, hub.Super, "workspaces", map[string]any{"name": "Globex", "color": "#16a34a", "status_interval_min": 5, "default_sensitivity": "standard"})
 	nodeA, idA := hub.NewNode(t, wsA)
 	nodeB, idB := hub.NewNode(t, wsB)
 	hub.NewNode(t, wsA) // a second, separate machine
