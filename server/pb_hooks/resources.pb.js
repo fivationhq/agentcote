@@ -32,9 +32,14 @@ routerAdd("POST", "/api/cote/resources/report", (e) => {
   };
 
   let resp = {};
+  const telemetry = util.extractNodeTelemetry(e, null);
   const nowIso = new Date().toISOString();
 
+  try {
   $app.runInTransaction((txApp) => {
+    // The installation id must be on the node record before keys are derived from it.
+    const freshNode = txApp.findRecordById("nodes", node.id);
+    if (util.applyNodeTelemetry(freshNode, telemetry)) txApp.save(freshNode);
     const existing = txApp.findRecordsByFilter(
       "node_resources",
       "node = {:node}",
@@ -109,6 +114,7 @@ routerAdd("POST", "/api/cote/resources/report", (e) => {
             source: ["probe", "session", "manual"].includes(String(it.source || "")) ? String(it.source) : "session",
             updated_at: it.updated_at || nowIso,
           };
+          if (/^[0-9a-f]{16}$/.test(String(it.account_fingerprint || ""))) byKey[k].account_fingerprint = it.account_fingerprint;
         }
       }
       const mergedItems = Object.keys(byKey).sort().map((k) => byKey[k]).slice(0, 60);
@@ -144,6 +150,7 @@ routerAdd("POST", "/api/cote/resources/report", (e) => {
           source: ["probe", "session", "manual"].includes(String(q.source || "")) ? String(q.source) : "session",
           updated_at: q.updated_at || nowIso,
         };
+        if (/^[0-9a-f]{16}$/.test(String(q.account_fingerprint || ""))) entry.account_fingerprint = q.account_fingerprint;
         if (q.remaining_pct !== undefined && q.remaining_pct !== null && !isNaN(Number(q.remaining_pct))) {
           entry.remaining_pct = Math.max(0, Math.min(100, Math.round(Number(q.remaining_pct))));
           entry.used_pct = 100 - entry.remaining_pct;
@@ -160,6 +167,22 @@ routerAdd("POST", "/api/cote/resources/report", (e) => {
     rec.set("reported_at", new DateTime());
     txApp.save(rec);
 
+    const hub = require(`${__hooks}/lib/resource_hub.js`);
+    hub.upsertFromReport(
+      txApp,
+      freshNode,
+      {
+        hardware: parseJsonField(rec, "hardware", null),
+        local_models: parseJsonField(rec, "local_models", []),
+        cloud_tools: parseJsonField(rec, "cloud_tools", []),
+        api_access: parseJsonField(rec, "api_access", []),
+        session_items: parseJsonField(rec, "session_items", []),
+        quotas: parseJsonField(rec, "quotas", []),
+      },
+      body.machine_policy,
+      nowIso
+    );
+
     resp = {
       ok: true,
       node_id: node.id,
@@ -167,6 +190,10 @@ routerAdd("POST", "/api/cote/resources/report", (e) => {
       reported_at: rec.getString("reported_at"),
     };
   });
+  } catch (err) {
+    if (String(err).indexOf("secret_rejected") >= 0) return e.json(400, { error: "secret_rejected" });
+    throw err;
+  }
 
   util.writeAudit($app, "resources.report", util.actorLabel(e), node.id, `share=${resp.share_with_peers}`);
   return e.json(200, resp);

@@ -219,6 +219,21 @@ func resolveNodeClientForResources(profileFlag, harnessFlag, workspaceFlag strin
 	return client, tok, nil
 }
 
+// machinePolicyFor describes this machine's own limits. Stage 1: remote changes always need
+// confirmation and nothing is auto-allowed.
+func machinePolicyFor(profileFlag string) *coteclient.MachinePolicy {
+	mp := &coteclient.MachinePolicy{CollabCeiling: config.CollabOff, RemoteCollabChange: "confirm", AutoAllowed: []string{}}
+	if cfg, err := config.Load(); err == nil {
+		if p, err := cfg.Active(profileFlag); err == nil {
+			if p.CollabCap != "" {
+				mp.CollabCeiling = p.CollabCap
+			}
+			mp.RequireSigned = p.RequireSignedControl
+		}
+	}
+	return mp
+}
+
 func parseResetTimestamp(raw string, now time.Time) (string, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -281,6 +296,7 @@ func RunResources(args []string, stdout, stderr io.Writer) int {
 					fmt.Fprintf(stderr, "error: %v\n", err)
 					return 1
 				}
+				report.MachinePolicy = machinePolicyFor(*profileFlag)
 				if err := client.ReportResources(tok, report); err != nil {
 					fmt.Fprintf(stderr, "error: %v\n", err)
 					return 1

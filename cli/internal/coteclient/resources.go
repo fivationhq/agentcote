@@ -59,6 +59,7 @@ type SessionResourceItem struct {
 	RefreshIntervalMin int    `json:"refresh_interval_min,omitempty"`
 	Source             string `json:"source,omitempty"`
 	UpdatedAt          string `json:"updated_at,omitempty"`
+	AccountFingerprint string `json:"account_fingerprint,omitempty"`
 }
 
 // QuotaEntry describes a harness or cloud subscription quota and next reset time.
@@ -73,6 +74,15 @@ type QuotaEntry struct {
 	Note               string `json:"note,omitempty"`
 	Source             string `json:"source,omitempty"`
 	UpdatedAt          string `json:"updated_at,omitempty"`
+	AccountFingerprint string `json:"account_fingerprint,omitempty"`
+}
+
+// MachinePolicy is what this machine reports about its own collaboration limits.
+type MachinePolicy struct {
+	CollabCeiling      string   `json:"collab_ceiling"`
+	RemoteCollabChange string   `json:"remote_collab_change"`
+	AutoAllowed        []string `json:"auto_allowed"`
+	RequireSigned      bool     `json:"require_signed"`
 }
 
 // ResourceReportPayload is sent to POST /api/cote/resources/report (non-destructive merge).
@@ -84,6 +94,7 @@ type ResourceReportPayload struct {
 	APIAccess      []APIAccessInfo       `json:"api_access,omitempty"`
 	SessionItems   []SessionResourceItem `json:"session_items,omitempty"`
 	Quotas         []QuotaEntry          `json:"quotas,omitempty"`
+	MachinePolicy  *MachinePolicy        `json:"machine_policy,omitempty"`
 }
 
 // ReportResources pushes a non-secret resource or quota report to the hub.

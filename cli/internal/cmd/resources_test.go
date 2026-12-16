@@ -165,3 +165,36 @@ func TestResourcesAddQuotaMemoryAndClaimCLI(t *testing.T) {
 		t.Fatalf("claim release failed: %d %s", code, errBuf.String())
 	}
 }
+
+func TestResourcesScanSendsMachinePolicy(t *testing.T) {
+	var lastReport map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/collections/nodes/auth-with-password":
+			_ = json.NewEncoder(w).Encode(map[string]any{"token": "tok-1"})
+		case "/api/cote/resources/report":
+			_ = json.NewDecoder(r.Body).Decode(&lastReport)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	setupCollabCLIEnv(t, srv.URL, config.CollabInfo)
+
+	origOllama, origLM := ollamaBaseURL, lmStudioBaseURL
+	ollamaBaseURL, lmStudioBaseURL = "http://127.0.0.1:1", "http://127.0.0.1:1"
+	t.Cleanup(func() { ollamaBaseURL, lmStudioBaseURL = origOllama, origLM })
+
+	var out, errBuf bytes.Buffer
+	if code := RunResources([]string{"scan", "--push"}, &out, &errBuf); code != 0 {
+		t.Fatalf("scan failed: %d %s", code, errBuf.String())
+	}
+	mp, _ := lastReport["machine_policy"].(map[string]any)
+	if mp["collab_ceiling"] != config.CollabInfo || mp["remote_collab_change"] != "confirm" {
+		t.Fatalf("machine_policy wrong: %+v", lastReport)
+	}
+	if aa, _ := mp["auto_allowed"].([]any); len(aa) != 0 {
+		t.Fatalf("auto_allowed must be empty: %+v", mp)
+	}
+}

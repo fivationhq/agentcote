@@ -2,7 +2,9 @@ package itest
 
 import (
 	"net/http"
+	"net/url"
 	"testing"
+	"time"
 )
 
 func TestResourceHubCollectionsAreOwnerOnly(t *testing.T) {
@@ -67,5 +69,223 @@ func TestResourceHubCollectionsAreOwnerOnly(t *testing.T) {
 	_, rec = hub.Super.Do(http.MethodGet, "/api/collections/nodes/records/"+nodeID, nil)
 	if rec["installation"] != install {
 		t.Fatalf("invalid installation overwrote value: %v", rec["installation"])
+	}
+}
+
+const (
+	instA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	instB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
+func report(n *Client, inst string, body map[string]any) (int, map[string]any) {
+	h := map[string]string{}
+	if inst != "" {
+		h["X-Cote-Install"] = inst
+	}
+	return n.DoWithHeaders(http.MethodPost, "/api/cote/resources/report", body, h)
+}
+
+func listRecs(t *testing.T, hub *Hub, coll, filter string) []map[string]any {
+	t.Helper()
+	st, body := hub.Super.Do(http.MethodGet, "/api/collections/"+coll+"/records?perPage=200&filter="+url.QueryEscape(filter), nil)
+	if st != http.StatusOK {
+		t.Fatalf("list %s: %d %v", coll, st, body)
+	}
+	var out []map[string]any
+	for _, it := range body["items"].([]any) {
+		out = append(out, it.(map[string]any))
+	}
+	return out
+}
+
+func oneRes(t *testing.T, hub *Hub, key string) map[string]any {
+	t.Helper()
+	r := listRecs(t, hub, "resources", "key='"+key+"'")
+	if len(r) != 1 {
+		t.Fatalf("want 1 resource %s, got %d", key, len(r))
+	}
+	return r[0]
+}
+
+func accessCount(t *testing.T, hub *Hub, resID string) int {
+	return len(listRecs(t, hub, "resource_access", "resource='"+resID+"'"))
+}
+
+func hwModelReport() map[string]any {
+	return map[string]any{
+		"hardware":     map[string]any{"os": "darwin", "cpus": 8, "ram_gb": 32},
+		"local_models": []any{map[string]any{"runtime": "ollama", "name": "demo-model", "loaded": true}},
+	}
+}
+
+func TestReportUpsertsOneHardwarePerInstallation(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws1 := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	ws2 := mustCreate(t, owner, "workspaces", map[string]any{"name": "Globex", "status_interval_min": 15})
+	for _, ws := range []string{ws1, ws1, ws2} {
+		n, _ := hub.NewNode(t, ws)
+		if st, b := report(n, instA, hwModelReport()); st != 200 {
+			t.Fatalf("report: %d %v", st, b)
+		}
+	}
+	hw := oneRes(t, hub, "machine:"+instA+"/hardware")
+	m := oneRes(t, hub, "machine:"+instA+"/model:ollama:demo-model")
+	for _, r := range []map[string]any{hw, m} {
+		if n := accessCount(t, hub, r["id"].(string)); n != 3 {
+			t.Fatalf("want 3 access rows, got %d", n)
+		}
+		if r["hub_approval"] != "inherit" || r["archived"] != false || r["first_seen"] == "" || r["refresh_interval_min"] != float64(60) {
+			t.Fatalf("defaults not set: %v", r)
+		}
+	}
+	if m["status"] != "in_use" || m["scope"] != "machine" || m["installation"] != instA {
+		t.Fatalf("model fields: %v", m)
+	}
+	if len(listRecs(t, hub, "resources", "key~'machine:'")) != 2 {
+		t.Fatalf("expected exactly 2 machine resources")
+	}
+}
+
+func TestSameHostnameDifferentInstallationsStaySeparate(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	for _, inst := range []string{instA, instB} {
+		n, id := hub.NewNode(t, ws)
+		hub.Super.Do(http.MethodPatch, "/api/collections/nodes/records/"+id, map[string]any{"machine": "workstation-a"})
+		report(n, inst, hwModelReport())
+	}
+	a := oneRes(t, hub, "machine:"+instA+"/hardware")
+	b := oneRes(t, hub, "machine:"+instB+"/hardware")
+	if accessCount(t, hub, a["id"].(string)) != 1 || accessCount(t, hub, b["id"].(string)) != 1 {
+		t.Fatalf("access crossed between installations")
+	}
+}
+
+func TestReportWithoutInstallationUsesNodePrefix(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	n, id := hub.NewNode(t, ws)
+	if st, b := report(n, "", hwModelReport()); st != 200 {
+		t.Fatalf("report: %d %v", st, b)
+	}
+	r := oneRes(t, hub, "node:"+id+"/hardware")
+	if r["scope"] != "node" || r["installation"] != "" {
+		t.Fatalf("scope: %v", r)
+	}
+}
+
+func TestOwnerValueSurvivesReportWithoutField(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	n, id := hub.NewNode(t, ws)
+	q := func(extra map[string]any) map[string]any {
+		e := map[string]any{"harness": "claude-code", "plan": "Max"}
+		for k, v := range extra {
+			e[k] = v
+		}
+		return map[string]any{"quotas": []any{e}}
+	}
+	if st, b := report(n, instA, q(nil)); st != 200 {
+		t.Fatalf("report: %d %v", st, b)
+	}
+	key := "node:" + id + "/plan:claude-code"
+	r := oneRes(t, hub, key)
+	if r["kind"] != "plan" || r["status"] != "unknown" || r["remaining_known"] != false {
+		t.Fatalf("initial: %v", r)
+	}
+	if st, b := hub.Super.Do(http.MethodPatch, "/api/collections/resources/records/"+r["id"].(string), map[string]any{
+		"remaining_pct": 40, "remaining_known": true, "value_source": "owner",
+		"value_updated_at": time.Now().UTC().Format("2006-01-02 15:04:05.000Z"),
+	}); st != 200 {
+		t.Fatalf("owner set: %d %v", st, b)
+	}
+	report(n, instA, q(nil))
+	r = oneRes(t, hub, key)
+	if r["remaining_pct"] != float64(40) || r["value_source"] != "owner" || r["remaining_known"] != true {
+		t.Fatalf("owner value lost: %v", r)
+	}
+	report(n, instA, q(map[string]any{"remaining_pct": 0}))
+	r = oneRes(t, hub, key)
+	if r["status"] != "exhausted" || r["remaining_known"] != true || r["value_source"] != "reported" || r["remaining_pct"] != float64(0) {
+		t.Fatalf("report did not apply: %v", r)
+	}
+}
+
+func TestDroppedModelRemovesOnlyThatNodesAccess(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	n1, _ := hub.NewNode(t, ws)
+	n2, _ := hub.NewNode(t, ws)
+	report(n1, instA, hwModelReport())
+	report(n2, instA, hwModelReport())
+	m := oneRes(t, hub, "machine:"+instA+"/model:ollama:demo-model")
+	// n1 now reports a full local_models list without the model.
+	st, b := report(n1, instA, map[string]any{"local_models": []any{map[string]any{"runtime": "ollama", "name": "demo-other"}}})
+	if st != 200 {
+		t.Fatalf("report: %d %v", st, b)
+	}
+	if n := accessCount(t, hub, m["id"].(string)); n != 1 {
+		t.Fatalf("want 1 remaining access row, got %d", n)
+	}
+	oneRes(t, hub, "machine:"+instA+"/model:ollama:demo-model")
+	oneRes(t, hub, "machine:"+instA+"/model:ollama:demo-other")
+}
+
+func TestUnfingerprintedPlansStayPerNode(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	for i := 0; i < 2; i++ {
+		n, _ := hub.NewNode(t, ws)
+		report(n, instA, map[string]any{"quotas": []any{map[string]any{"harness": "claude-code", "plan": "Max"}}})
+	}
+	if got := len(listRecs(t, hub, "resources", "kind='plan'")); got != 2 {
+		t.Fatalf("want 2 plan resources, got %d", got)
+	}
+	// With a fingerprint they share one account resource.
+	for i := 0; i < 2; i++ {
+		n, _ := hub.NewNode(t, ws)
+		report(n, instA, map[string]any{"quotas": []any{map[string]any{"harness": "codex", "account_fingerprint": "0123456789abcdef"}}})
+	}
+	r := oneRes(t, hub, "account:codex:0123456789abcdef")
+	if accessCount(t, hub, r["id"].(string)) != 2 || r["scope"] != "account" {
+		t.Fatalf("fingerprinted plan: %v", r)
+	}
+}
+
+func TestMachinePolicyRecorded(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	n, _ := hub.NewNode(t, ws)
+	body := hwModelReport()
+	body["machine_policy"] = map[string]any{"collab_ceiling": "info", "remote_collab_change": "confirm", "auto_allowed": []any{}, "require_signed": true}
+	if st, b := report(n, instA, body); st != 200 {
+		t.Fatalf("report: %d %v", st, b)
+	}
+	p := listRecs(t, hub, "machine_policy", "installation='"+instA+"'")
+	if len(p) != 1 || p[0]["collab_ceiling"] != "info" || p[0]["require_signed"] != true || p[0]["remote_collab_change"] != "confirm" {
+		t.Fatalf("policy: %v", p)
+	}
+}
+
+func TestReportSecretInMachinePolicyRejected(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	n, _ := hub.NewNode(t, ws)
+	body := hwModelReport()
+	body["machine_policy"] = map[string]any{"collab_ceiling": "info", "remote_collab_change": "confirm", "auto_allowed": []any{"sk-abcdefgh"}}
+	st, b := report(n, instA, body)
+	if st != 400 || b["error"] != "secret_rejected" {
+		t.Fatalf("want 400 secret_rejected, got %d %v", st, b)
+	}
+	if len(listRecs(t, hub, "resources", "id!=''")) != 0 || len(listRecs(t, hub, "machine_policy", "id!=''")) != 0 {
+		t.Fatalf("partial writes after rejection")
 	}
 }
