@@ -2394,6 +2394,14 @@ export function renderSecurityOverview(doc, data) {
   const machines = Array.isArray(d.machines) ? d.machines : [];
   const projects = Array.isArray(d.projects) ? d.projects : [];
   const onOff = (b) => (b ? 'on' : 'off');
+  const CEIL = { off: 'off', info: 'info', act: 'act' };
+  const ceilText = (c) => `collaboration ceiling ${c}. This machine never applies a collaboration level above ${CEIL[c] || c}.`;
+  const REMOTE = {
+    never: 'Remote level changes are refused and the refusal is reported.',
+    confirm: 'Remote level changes wait for you to confirm in a terminal on that machine.',
+    direct: 'Remote level changes are applied automatically, up to the ceiling.',
+  };
+  const remoteText = (r) => `Remote changes: ${r}. ${REMOTE[r] || ''}`.trim();
   const noMachines = (m) => { if (!machines.length) add(m, 'p', 'security-line', 'No machines have reported yet.'); };
   const machineRow = (m, mc, line) => add(m, 'p', 'security-line', line(mc));
 
@@ -2405,7 +2413,7 @@ export function renderSecurityOverview(doc, data) {
     (m) => {
       noMachines(m);
       for (const mc of machines) {
-        machineRow(m, mc, (x) => `${x.label || x.installation}: collaboration ceiling ${x.collab_ceiling}. Remote changes: ${x.remote_collab_change}.`);
+        machineRow(m, mc, (x) => `${x.label || x.installation}: ${ceilText(x.collab_ceiling)} ${remoteText(x.remote_collab_change)}`);
       }
     }
   );

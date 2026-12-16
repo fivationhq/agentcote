@@ -703,6 +703,15 @@ func TestSecurityOverviewOwnerOnly(t *testing.T) {
 	if hubInfo["signing"].(map[string]any)["enabled"] != false {
 		t.Fatalf("signing should be off: %v", hubInfo)
 	}
+	_, ul := hub.Super.Do(http.MethodGet, "/api/collections/users/records?perPage=1", nil)
+	ownerID := ul["items"].([]any)[0].(map[string]any)["id"].(string)
+	mustCreate(t, hub.Super, "signing_keys", map[string]any{
+		"user": ownerID, "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "key_id": "0123456789ABCDEF",
+	})
+	_, res = owner.Do(http.MethodGet, "/api/cote/security/overview", nil)
+	if sg := res["hub"].(map[string]any)["signing"].(map[string]any); sg["enabled"] != true || sg["key_id"] != "0123456789ABCDEF" {
+		t.Fatalf("signing should be on with key id: %v", sg)
+	}
 	ms := res["machines"].([]any)
 	if len(ms) != 1 {
 		t.Fatalf("machines: %v", ms)
