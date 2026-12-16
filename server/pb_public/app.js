@@ -6945,6 +6945,7 @@ function toLocalInput(iso) {
 
 function renderResources(query) {
   let disposed = false;
+  let seq = 0; // newest request wins; older responses are dropped
   let filters = parseResourceFilters(query || {});
   const seen = { machine: new Set(), workspace: new Set(), harness: new Set() };
   const picked = []; // account ids ticked for merge, in tick order
@@ -7068,10 +7069,11 @@ function renderResources(query) {
 
   async function loadResources() {
     if (disposed) return;
+    const my = ++seq;
     try {
       const qs = resourceFiltersToQuery(filters);
       const data = await pb.send(`/api/cote/resources${qs ? `?${qs}` : ''}`, { method: 'GET' });
-      if (disposed) return;
+      if (disposed || my !== seq) return;
       const accounts = Array.isArray(data && data.accounts) ? data.accounts : [];
       const machines = Array.isArray(data && data.machines) ? data.machines : [];
       const sum = (data && data.summary) || {};
@@ -7122,6 +7124,7 @@ function renderResources(query) {
       }
       listHost.replaceChildren(...sections);
     } catch (err) {
+      if (disposed || my !== seq) return;
       showAlert(msgBox, 'error', `Failed to load resources: ${errorMessage(err)}`);
     }
   }
