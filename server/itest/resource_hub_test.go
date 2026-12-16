@@ -208,7 +208,18 @@ func TestOwnerValueSurvivesReportWithoutField(t *testing.T) {
 	if r["remaining_pct"] != float64(40) || r["value_source"] != "owner" || r["remaining_known"] != true {
 		t.Fatalf("owner value lost: %v", r)
 	}
-	report(n, instA, q(map[string]any{"remaining_pct": 0}))
+	// A report without quotas, and one with a far-future updated_at and no value, must not touch it.
+	report(n, instA, hwModelReport())
+	report(n, instA, q(map[string]any{"updated_at": "2099-01-01T00:00:00Z"}))
+	report(n, instA, q(map[string]any{"updated_at": "garbage"}))
+	r = oneRes(t, hub, key)
+	if r["remaining_pct"] != float64(40) || r["value_source"] != "owner" || r["remaining_known"] != true {
+		t.Fatalf("owner value clobbered: %v", r)
+	}
+	if v, _ := r["value_updated_at"].(string); v >= "2099" {
+		t.Fatalf("value_updated_at moved to the future: %v", v)
+	}
+	report(n, instA, q(map[string]any{"remaining_pct": 0, "updated_at": "2001-01-01T00:00:00Z"}))
 	r = oneRes(t, hub, key)
 	if r["status"] != "exhausted" || r["remaining_known"] != true || r["value_source"] != "reported" || r["remaining_pct"] != float64(0) {
 		t.Fatalf("report did not apply: %v", r)
@@ -287,5 +298,44 @@ func TestReportSecretInMachinePolicyRejected(t *testing.T) {
 	}
 	if len(listRecs(t, hub, "resources", "id!=''")) != 0 || len(listRecs(t, hub, "machine_policy", "id!=''")) != 0 {
 		t.Fatalf("partial writes after rejection")
+	}
+}
+
+func TestAccessIsPerSectionPresentInReport(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	n1, _ := hub.NewNode(t, ws)
+	n2, _ := hub.NewNode(t, ws)
+	full := hwModelReport()
+	full["quotas"] = []any{map[string]any{"harness": "claude-code", "plan": "Max"}}
+	report(n1, instA, full)
+	report(n2, instA, hwModelReport())
+	hw := oneRes(t, hub, "machine:"+instA+"/hardware")
+	rows := listRecs(t, hub, "resource_access", "resource='"+hw["id"].(string)+"'")
+	before := map[string]string{}
+	for _, r := range rows {
+		before[r["id"].(string)] = r["last_reported"].(string)
+	}
+	time.Sleep(20 * time.Millisecond)
+	// Quota-only report: hardware and model access untouched.
+	report(n1, instA, map[string]any{"quotas": []any{map[string]any{"harness": "claude-code", "plan": "Max"}}})
+	rows = listRecs(t, hub, "resource_access", "resource='"+hw["id"].(string)+"'")
+	if len(rows) != 2 {
+		t.Fatalf("hardware access removed: %d", len(rows))
+	}
+	for _, r := range rows {
+		if before[r["id"].(string)] != r["last_reported"] {
+			t.Fatalf("hardware access refreshed by quota-only report")
+		}
+	}
+	// Empty models list removes only this node's model row.
+	report(n1, instA, map[string]any{"local_models": []any{}})
+	m := oneRes(t, hub, "machine:"+instA+"/model:ollama:demo-model")
+	if n := accessCount(t, hub, m["id"].(string)); n != 1 {
+		t.Fatalf("want 1 model access row left, got %d", n)
+	}
+	if n := accessCount(t, hub, hw["id"].(string)); n != 2 {
+		t.Fatalf("hardware access changed: %d", n)
 	}
 }

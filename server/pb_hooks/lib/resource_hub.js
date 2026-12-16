@@ -33,8 +33,17 @@ function cap(s) {
 }
 
 // Desired resources for one node, built from its merged report state.
-function planItems(node, merged, installation) {
+// Only sections present in this request's body are planned; quota and session entries are
+// further limited to the ones named in the body (the merged state also holds older entries).
+function planItems(node, merged, body, installation) {
+  const util = require(`${__hooks}/lib/util.js`);
   const nodeId = node.id;
+  const present = {};
+  const inBody = (arr, f) => {
+    const set = {};
+    for (const x of arr) if (x) set[f(x)] = true;
+    return set;
+  };
   const out = [];
   const add = (kind, ctx, label, details, extra) => {
     const key = resourceKey(kind, Object.assign({ installation, nodeId }, ctx));
@@ -42,40 +51,51 @@ function planItems(node, merged, installation) {
   };
   const machineScope = installation ? "machine" : "node";
 
-  if (merged.hardware && typeof merged.hardware === "object") {
+  if (body.hardware !== undefined && typeof body.hardware === "object") present.hardware = true;
+  if (Array.isArray(body.local_models)) present.local_model = true;
+  if (Array.isArray(body.cloud_tools)) present.cloud_cli = true;
+  if (Array.isArray(body.api_access)) present.api = true;
+  if (Array.isArray(body.quotas)) present.plan = true;
+  if (Array.isArray(body.session_items)) present.credit = true;
+  const qIn = inBody(Array.isArray(body.quotas) ? body.quotas : [], (q) => util.sliceUTF8(String(q.harness || "").trim(), 60).toLowerCase());
+  const sIn = inBody(Array.isArray(body.session_items) ? body.session_items : [], (it) =>
+    `${String(it.category || "other").trim().toLowerCase()}\0${util.sliceUTF8(String(it.name || "").trim(), 80).toLowerCase()}`);
+
+  if (present.hardware && merged.hardware && typeof merged.hardware === "object") {
     add("hardware", {}, node.getString("machine") || "hardware", merged.hardware, { scope: machineScope });
   }
-  for (const m of merged.local_models || []) {
+  for (const m of present.local_model ? merged.local_models || [] : []) {
     if (!m || !m.name) continue;
     const runtime = String(m.runtime || "other");
     add("local_model", { runtime, name: String(m.name) }, String(m.name), m, {
       scope: machineScope, inUse: Boolean(m.loaded),
     });
   }
-  for (const c of merged.cloud_tools || []) {
+  for (const c of present.cloud_cli ? merged.cloud_tools || [] : []) {
     if (!c || !c.name || !c.available) continue;
     add("cloud_cli", { name: String(c.name) }, String(c.name), c, { scope: machineScope });
   }
-  for (const a of merged.api_access || []) {
+  for (const a of present.api ? merged.api_access || [] : []) {
     if (!a || !a.provider || !a.configured) continue;
     add("api", { provider: String(a.provider) }, String(a.provider), { provider: a.provider, env_var: a.env_var || "" }, { scope: machineScope });
   }
   const scopeOf = (fp) => (FP_RE.test(fp || "") ? "account" : "node");
-  for (const q of merged.quotas || []) {
-    if (!q || !q.harness) continue;
+  for (const q of present.plan ? merged.quotas || [] : []) {
+    if (!q || !q.harness || !qIn[String(q.harness).toLowerCase()]) continue;
     const fp = q.account_fingerprint || "";
     add("plan", { name: String(q.harness), fingerprint: fp }, `${q.harness}${q.plan ? " " + q.plan : ""}`,
       { plan: q.plan || "", note: q.note || "", source: q.source || "" },
       { scope: scopeOf(fp), q, limitText: cap(q.plan), credits: cap(q.credits) });
   }
-  for (const s of merged.session_items || []) {
+  for (const s of present.credit ? merged.session_items || [] : []) {
     if (!s || !s.name || (s.category !== "credit" && s.category !== "compute")) continue;
+    if (!sIn[`${s.category}\0${String(s.name).toLowerCase()}`]) continue;
     const fp = s.account_fingerprint || "";
     add("credit", { name: String(s.name).toLowerCase(), fingerprint: fp }, String(s.name),
       { category: s.category, note: s.note || "", source: s.source || "", status: s.status || "" },
       { scope: scopeOf(fp), q: s, inUse: Boolean(s.in_use), credits: cap(s.credits) });
   }
-  return out;
+  return { items: out, present };
 }
 
 function computeStatus(rec, it) {
@@ -102,11 +122,12 @@ function upsertMachinePolicy(txApp, installation, mp, nowIso) {
 
 // Call inside the report transaction. Throws "secret_rejected" (rolling the transaction back)
 // if any stored node-supplied text matches a secret pattern.
-function upsertFromReport(txApp, node, merged, machinePolicy, nowIso) {
+function upsertFromReport(txApp, node, merged, body, machinePolicy, nowIso) {
   const util = require(`${__hooks}/lib/util.js`);
   const installation = node.getString("installation");
   const nowMs = Date.parse(nowIso);
-  const items = planItems(node, merged, installation);
+  const plan = planItems(node, merged, body, installation);
+  const items = plan.items;
   if (util.hasSecretPattern(items) || util.hasSecretPattern(machinePolicy)) throw new Error("secret_rejected");
 
   const resCol = txApp.findCollectionByNameOrId("resources");
@@ -145,7 +166,7 @@ function upsertFromReport(txApp, node, merged, machinePolicy, nowIso) {
 
     const q = it.q;
     if (q) {
-      const t = parseTime(q.updated_at, nowMs);
+      const t = nowMs; // server time only; node-supplied updated_at is never trusted
       if (q.reset_at && !isNaN(Date.parse(q.reset_at))) rec.set("reset_at", q.reset_at);
       if (q.refresh_interval_min && isNew) rec.set("refresh_interval_min", q.refresh_interval_min);
       const hasPct = q.remaining_pct !== undefined && q.remaining_pct !== null;
@@ -163,7 +184,8 @@ function upsertFromReport(txApp, node, merged, machinePolicy, nowIso) {
     upserted++;
   }
 
-  // This node's own evidence only: add/refresh rows for items it reports, drop rows for items it no longer does.
+  // This node's own evidence only, per section present in the body: refresh listed items,
+  // drop this node's rows for that section's items no longer listed. Omitted sections are untouched.
   const have = txApp.findRecordsByFilter("resource_access", "node = {:n}", "", 2000, 0, { n: node.id }) || [];
   const haveByRes = {};
   for (const a of have) haveByRes[a.getString("resource")] = a;
@@ -180,7 +202,11 @@ function upsertFromReport(txApp, node, merged, machinePolicy, nowIso) {
     txApp.save(a);
   }
   for (const a of have) {
-    if (!wantedIds[a.getString("resource")]) {
+    const rid = a.getString("resource");
+    if (wantedIds[rid]) continue;
+    let r = null;
+    try { r = txApp.findRecordById("resources", rid); } catch (_) { /* gone */ }
+    if (r && plan.present[r.getString("kind")]) {
       txApp.delete(a);
       accessRemoved++;
     }

@@ -179,6 +179,7 @@ routerAdd("POST", "/api/cote/resources/report", (e) => {
         session_items: parseJsonField(rec, "session_items", []),
         quotas: parseJsonField(rec, "quotas", []),
       },
+      body,
       body.machine_policy,
       nowIso
     );
