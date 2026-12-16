@@ -39,6 +39,7 @@ import {
 } from './board.js';
 import {
   hexToBytes,
+  bytesToBase64Url,
   importSeedKeyPair,
   signControlMessage,
   verifyControlMessage,
@@ -1403,7 +1404,7 @@ test('buildModerationPayload signs action approvals with the loaded key', async 
 test('buildModerationPayload refuses when signing is enabled but no matching key', async () => {
   let called = 0;
   const sign = async () => { called++; return {}; };
-  for (const localKey of [null, { seedB64: 'S', keyId: 'OTHER' }]) {
+  for (const localKey of [null, { seedB64: 'S', keyId: 'OTHER' }, { keyId: 'ABCD' }]) {
     await assert.rejects(
       buildModerationPayload({
         messageId: 'm1',
@@ -1430,4 +1431,22 @@ test('buildModerationPayload sends unsigned when signing is disabled or not an a
   assert.equal(b.signature, undefined);
   const c = await buildModerationPayload({ ...base, decision: 'reject', signing: { enabled: true, hubKeyId: 'abcd', localKey: key } });
   assert.equal(c.signature, undefined);
+});
+
+test('buildModerationPayload with the real signer verifies at seq last_seq+1', async () => {
+  const seed = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) seed[i] = 200 - i;
+  const kp = await importSeedKeyPair(seed);
+  const out = await buildModerationPayload({
+    messageId: 'msg-1',
+    decision: 'approve',
+    msg: { kind: 'action', body: 'Run integration tests' },
+    room: { id: 'room-1', last_seq: 4 },
+    signing: { enabled: true, hubKeyId: kp.keyId, localKey: { seedB64: bytesToBase64Url(seed), keyId: kp.keyId } },
+    sign: signRoomApproval,
+  });
+  assert.equal(out.seq, 5);
+  const env = { ...out, room_id: 'room-1', message_id: 'msg-1', purpose: 'action-approve', body: 'Run integration tests' };
+  assert.equal(await verifyRoomApproval(kp.publicKeyB64, kp.keyId, env), true);
+  assert.equal(await verifyRoomApproval(kp.publicKeyB64, kp.keyId, { ...env, seq: 4 }), false);
 });

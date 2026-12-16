@@ -1,8 +1,17 @@
 package itest
 
 import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -1048,4 +1057,95 @@ func TestModerateRequiresSignatureWhenHubSigningOn(t *testing.T) {
 	}); st != http.StatusOK {
 		t.Fatalf("reject needs no signature: %d %v", st, res)
 	}
+}
+
+// TestRoomApprovalDashboardToGoEndToEnd: the Go signer (shared canonical format with
+// dashboard/crypto.js) signs seq = last_seq+1, the hub stores it, and the Go verifier
+// used by `cote collab read` accepts what the hub serves back.
+func TestRoomApprovalDashboardToGoEndToEnd(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{
+		"name": "Acme", "color": "#2563eb", "status_interval_min": 5, "default_sensitivity": "standard",
+	})
+	node, _ := hub.NewNode(t, wsID)
+	pk := "git:github.com/acme/team-repo"
+	node.Do(http.MethodPost, "/api/cote/event", map[string]any{
+		"harness_session_id": "s1", "project_key": pk, "type": "session.start", "payload": map[string]any{},
+	})
+	_, ov := owner.Do(http.MethodGet, "/api/cote/chat/overview", nil)
+	roomID := ov["active_room_id"].(string)
+	owner.Do(http.MethodPost, "/api/cote/chat/room", map[string]any{"room_id": roomID, "policy": "open"})
+
+	// Hub signing key = the key the cli bridge test derives from seed bytes 1..32.
+	seed := make([]byte, ed25519.SeedSize)
+	for i := range seed {
+		seed[i] = byte(i + 1)
+	}
+	pub := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
+	sum := sha256.Sum256(pub)
+	_, ul := hub.Super.Do(http.MethodGet, "/api/collections/users/records?perPage=1", nil)
+	ownerID := ul["items"].([]any)[0].(map[string]any)["id"].(string)
+	mustCreate(t, hub.Super, "signing_keys", map[string]any{
+		"user": ownerID, "public_key": base64.RawURLEncoding.EncodeToString(pub),
+		"key_id": strings.ToUpper(hex.EncodeToString(sum[:8])),
+	})
+
+	node.Do(http.MethodPost, "/api/cote/chat/send", map[string]any{
+		"room": "general", "project_key": pk, "kind": "note", "body": "hello",
+	})
+	st, res := node.Do(http.MethodPost, "/api/cote/chat/send", map[string]any{
+		"room": "general", "project_key": pk, "kind": "action", "body": "Run integration tests",
+	})
+	if st != http.StatusOK {
+		t.Fatalf("send failed: %d %v", st, res)
+	}
+	card := res["message"].(map[string]any)
+	msgID := card["id"].(string)
+	_, r := hub.Super.Do(http.MethodGet, "/api/collections/rooms/records/"+roomID, nil)
+	nextSeq := int(r["last_seq"].(float64)) + 1
+
+	tmp := t.TempDir()
+	bridge := func(mode, in string, out string) {
+		inPath := filepath.Join(tmp, mode+"-in.json")
+		if err := os.WriteFile(inPath, []byte(in), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("go", "test", "./internal/signing", "-run", "TestHubBridge", "-count=1")
+		cmd.Dir = filepath.Clean(filepath.Join("..", "..", "cli"))
+		cmd.Env = append(os.Environ(), "COTE_BRIDGE_MODE="+mode, "COTE_BRIDGE_IN="+inPath, "COTE_BRIDGE_OUT="+out)
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("bridge %s failed: %v\n%s", mode, err, b)
+		}
+	}
+	signedPath := filepath.Join(tmp, "signed.json")
+	in, _ := json.Marshal(map[string]any{"room_id": roomID, "message_id": msgID, "seq": nextSeq, "body": "Run integration tests"})
+	bridge("sign", string(in), signedPath)
+	raw, _ := os.ReadFile(signedPath)
+	var env map[string]any
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{"message_id": msgID, "decision": "approve", "seq": env["seq"],
+		"sig_version": env["sig_version"], "sig_key_id": env["sig_key_id"], "sig_nonce": env["sig_nonce"],
+		"sig_at": env["sig_at"], "sig_expires": env["sig_expires"], "signature": env["signature"]}
+	if st, res := owner.Do(http.MethodPost, "/api/cote/chat/moderate", payload); st != http.StatusOK {
+		t.Fatalf("signed approve failed: %d %v", st, res)
+	}
+
+	st, msgs := node.Do(http.MethodGet, "/api/cote/chat/messages?room=general&project_key="+pk+"&ack_read=0", nil)
+	if st != http.StatusOK {
+		t.Fatalf("read failed: %d %v", st, msgs)
+	}
+	var served map[string]any
+	for _, m := range msgs["messages"].([]any) {
+		if mm := m.(map[string]any); mm["id"] == msgID {
+			served = mm
+		}
+	}
+	if served == nil || int(served["seq"].(float64)) != nextSeq {
+		t.Fatalf("approved card missing or wrong seq: %v", served)
+	}
+	servedJSON, _ := json.Marshal(served)
+	bridge("verify", string(servedJSON), "")
 }
