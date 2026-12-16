@@ -519,6 +519,18 @@ func TestEditOwnerValueAndClear(t *testing.T) {
 		b["id"] = id
 		return owner.Do(http.MethodPost, "/api/cote/resources/edit", b)
 	}
+	// A label-only edit must not restamp the value as an owner value.
+	before := listRecs(t, hub, "resources", "id='"+id+"'")[0]
+	if st, _ := edit(map[string]any{"label": "Acme Pro 2"}); st != 200 {
+		t.Fatalf("label-only edit failed")
+	}
+	after := listRecs(t, hub, "resources", "id='"+id+"'")[0]
+	if after["label"] != "Acme Pro 2" || after["value_updated_at"] != before["value_updated_at"] || after["value_source"] != before["value_source"] || after["value_updated_by"] != before["value_updated_by"] {
+		t.Fatalf("label-only edit changed value metadata: %v -> %v", before, after)
+	}
+	if after["value_source"] != "reported" {
+		t.Fatalf("reported value should stay reported: %v", after)
+	}
 	if st, b := edit(map[string]any{"label": "Acme Pro", "limit_text": "5h window", "remaining_pct": 25, "credits": "12 CU", "reset_at": "2026-12-20T10:00:00Z"}); st != 200 {
 		t.Fatalf("edit: %d %v", st, b)
 	}

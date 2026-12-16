@@ -723,7 +723,7 @@ func TestResourcesNonDestructiveMergeSecretRejectionAndPeerSharing(t *testing.T)
 	// 3. Second report (partial session-memory update): adds Colab credit + Antigravity quota WITHOUT wiping hardware!
 	st, r2 := nodeA.Do(http.MethodPost, "/api/cote/resources/report", map[string]any{
 		"session_items": []map[string]any{{
-			"category": "credit", "name": "Google Colab", "credits": "84 CU", "in_use": true, "refresh_interval_min": 60, "source": "session",
+			"category": "cloud", "name": "Google Colab", "credits": "84 CU", "in_use": true, "refresh_interval_min": 60, "source": "session",
 		}},
 		"quotas": []map[string]any{{
 			"harness": "antigravity", "plan": "Pro", "remaining_pct": 85, "reset_at": "2026-12-15T15:00:00Z", "refresh_interval_min": 60, "source": "session",
@@ -746,16 +746,24 @@ func TestResourcesNonDestructiveMergeSecretRejectionAndPeerSharing(t *testing.T)
 		t.Fatalf("expected in_use=2 (1 loaded ollama model + 1 in_use Colab credit), got %v", summary["in_use"])
 	}
 	kinds := map[string]int{}
+	colabCategory := ""
 	for _, raw := range ownRes["accounts"].([]any) {
 		kinds[raw.(map[string]any)["kind"].(string)]++
 	}
 	for _, g := range ownRes["machines"].([]any) {
 		for _, raw := range g.(map[string]any)["items"].([]any) {
-			kinds[raw.(map[string]any)["kind"].(string)]++
+			it := raw.(map[string]any)
+			kinds[it["kind"].(string)]++
+			if it["kind"] == "credit" {
+				colabCategory, _ = it["details"].(map[string]any)["category"].(string)
+			}
 		}
 	}
 	if kinds["hardware"] != 1 || kinds["cloud_cli"] != 2 || kinds["api"] != 1 || kinds["credit"] != 1 || kinds["plan"] != 1 {
 		t.Fatalf("expected all report sections kept, got %v", kinds)
+	}
+	if colabCategory != "cloud" {
+		t.Fatalf("credit row must keep the original category, got %q", colabCategory)
 	}
 
 	// Peer B does NOT see nodeA's resources while share_with_peers=false.

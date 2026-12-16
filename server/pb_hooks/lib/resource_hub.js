@@ -88,11 +88,12 @@ function planItems(node, merged, body, installation) {
       { scope: scopeOf(fp), q, limitText: cap(q.plan), credits: cap(q.credits) });
   }
   for (const s of present.credit ? merged.session_items || [] : []) {
-    if (!s || !s.name || (s.category !== "credit" && s.category !== "compute")) continue;
-    if (!sIn[`${s.category}\0${String(s.name).toLowerCase()}`]) continue;
+    if (!s || !s.name) continue;
+    const cat = String(s.category || "other").trim().toLowerCase();
+    if (!sIn[`${cat}\0${String(s.name).toLowerCase()}`]) continue;
     const fp = s.account_fingerprint || "";
     add("credit", { name: String(s.name).toLowerCase(), fingerprint: fp }, String(s.name),
-      { category: s.category, note: s.note || "", source: s.source || "", status: s.status || "" },
+      { category: cat, note: s.note || "", source: s.source || "", status: s.status || "" },
       { scope: scopeOf(fp), q: s, inUse: Boolean(s.in_use), credits: cap(s.credits) });
   }
   return { items: out, present };
@@ -395,9 +396,12 @@ function editResource(app, util, body) {
     rec.set("remaining_pct", p === null ? 0 : p);
     rec.set("remaining_known", p !== null);
   }
-  rec.set("value_source", "owner");
-  rec.set("value_updated_by", "owner");
-  rec.set("value_updated_at", new Date().toISOString());
+  // Only a value edit claims ownership of the value; a label-only edit leaves the reported value's source and age alone.
+  if (["remaining_pct", "limit_text", "credits", "reset_at"].some((f) => body[f] !== undefined)) {
+    rec.set("value_source", "owner");
+    rec.set("value_updated_by", "owner");
+    rec.set("value_updated_at", new Date().toISOString());
+  }
   // in_use is only known from the last report: an edit keeps it unless the value now reads exhausted.
   const d = jsonField(rec, "details") || {};
   rec.set("status", computeStatus(rec, { kind: rec.getString("kind"), inUse: rec.getString("status") === "in_use" || Boolean(d.loaded) }));
