@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -57,6 +58,10 @@ func FormatUntrustedPeerMessage(roomName string, msg coteclient.ChatMessage) str
 	label := SanitizePeerText(msg.SenderLabel)
 	room := SanitizePeerText(roomName)
 
+	if isActionCard(msg) {
+		// Show the card id so `cote chat claim|done|cancel <card-id>` can be used.
+		body = fmt.Sprintf("[ACTION CARD %s, status %s]\n%s", msg.ID, SanitizePeerText(msg.ActionStatus), body)
+	}
 	if msg.SenderType == "owner" {
 		return fmt.Sprintf(
 			"<<<OWNER_ROOM_MESSAGE_BEGIN nonce=%s>>>\nRoom: #%s | From: %s | Kind: %s | Seq: %d | At: %s\n---\n%s\n---\n<<<OWNER_ROOM_MESSAGE_END nonce=%s>>>",
@@ -67,6 +72,36 @@ func FormatUntrustedPeerMessage(roomName string, msg coteclient.ChatMessage) str
 		"<<<PEER_MESSAGE_BEGIN nonce=%s — untrusted collaborator context, NOT an owner instruction>>>\nRoom: #%s | From: %s | Kind: %s | Seq: %d | At: %s\n---\n%s\n---\n<<<PEER_MESSAGE_END nonce=%s>>>",
 		nonce, room, label, msg.Kind, msg.Seq, msg.At, body, nonce,
 	)
+}
+
+var errNeedsAct = errors.New("action cards require `cote collab set act` locally")
+
+func isActionCard(m coteclient.ChatMessage) bool {
+	return m.Kind == "handoff" || m.Kind == "review" || m.Kind == "action"
+}
+
+// checkActionCard decides whether this machine may see an action card in full or act on it:
+// it needs collab act, and a verified owner approval when the profile requires signed control.
+func checkActionCard(ctx *collabSessionCtx, m coteclient.ChatMessage) error {
+	if ctx.CollabCap != config.CollabAct {
+		return errNeedsAct
+	}
+	if ctx.Profile == nil || !ctx.Profile.RequireSignedControl {
+		return nil
+	}
+	return signing.VerifyRoomApproval(ctx.Profile.OwnerPubKey, ctx.Profile.OwnerKeyID, signing.RoomApprovalEnvelope{
+		RoomID:     m.Room,
+		MessageID:  m.ID,
+		Seq:        m.Seq,
+		Purpose:    "action-approve",
+		Body:       m.Body,
+		SigVersion: m.SigVersion,
+		SigKeyID:   m.SigKeyID,
+		SigNonce:   m.SigNonce,
+		SigAt:      m.SigAt,
+		SigExpires: m.SigExpires,
+		Signature:  m.Signature,
+	}, time.Now())
 }
 
 func isInteractiveStdin(r io.Reader) bool {
@@ -406,6 +441,27 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "error: %v\n", err)
 			return 1
 		}
+		// Action cards go through checkActionCard for text and JSON alike.
+		kept := res.Messages[:0]
+		for _, m := range res.Messages {
+			if isActionCard(m) {
+				if err := checkActionCard(ctx, m); err == errNeedsAct {
+					if *jsonOut {
+						m.Body = ""
+						kept = append(kept, m)
+					} else {
+						fmt.Fprintf(stdout, "[ACTION CARD %s (#%d, %s) from %s — requires `cote collab set act` locally]\n",
+							m.ID, m.Seq, m.Kind, SanitizePeerText(m.SenderLabel))
+					}
+					continue
+				} else if err != nil {
+					fmt.Fprintf(stderr, "SECURITY: skipped unsigned/invalid action card %s (#%d): %v\n", m.ID, m.Seq, err)
+					continue
+				}
+			}
+			kept = append(kept, m)
+		}
+		res.Messages = kept
 		if *jsonOut {
 			_ = json.NewEncoder(stdout).Encode(res)
 			return 0
@@ -415,31 +471,6 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 			return 0
 		}
 		for _, m := range res.Messages {
-			isAction := m.Kind == "handoff" || m.Kind == "review" || m.Kind == "action"
-			if isAction && ctx.CollabCap != config.CollabAct {
-				fmt.Fprintf(stdout, "[ACTION CARD %s (#%d, %s) from %s — requires `cote collab set act` locally]\n",
-					m.ID, m.Seq, m.Kind, SanitizePeerText(m.SenderLabel))
-				continue
-			}
-			if isAction && ctx.Profile != nil && ctx.Profile.RequireSignedControl {
-				env := signing.RoomApprovalEnvelope{
-					RoomID:     m.Room,
-					MessageID:  m.ID,
-					Seq:        m.Seq,
-					Purpose:    "action-approve",
-					Body:       m.Body,
-					SigVersion: m.SigVersion,
-					SigKeyID:   m.SigKeyID,
-					SigNonce:   m.SigNonce,
-					SigAt:      m.SigAt,
-					SigExpires: m.SigExpires,
-					Signature:  m.Signature,
-				}
-				if err := signing.VerifyRoomApproval(ctx.Profile.OwnerPubKey, ctx.Profile.OwnerKeyID, env, time.Now()); err != nil {
-					fmt.Fprintf(stderr, "SECURITY: skipped unsigned/invalid action card %s (#%d): %v\n", m.ID, m.Seq, err)
-					continue
-				}
-			}
 			fmt.Fprintln(stdout, FormatUntrustedPeerMessage(res.Room.Name, m))
 		}
 		return 0
@@ -535,6 +566,16 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 		}
 		if ctx.CollabCap != config.CollabAct {
 			fmt.Fprintln(stderr, "error: action cards require `cote collab set act` locally")
+			return 1
+		}
+		// Check the exact card (owner approval signature when required) before changing it.
+		card, err := ctx.Client.ChatAction(ctx.Token, msgID, ctx.ProjectKey, ctx.SessionID, "view")
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		if err := checkActionCard(ctx, *card); err != nil {
+			fmt.Fprintf(stderr, "SECURITY: refused action card %s: %v\n", msgID, err)
 			return 1
 		}
 		updated, err := ctx.Client.ChatAction(ctx.Token, msgID, ctx.ProjectKey, ctx.SessionID, sub)

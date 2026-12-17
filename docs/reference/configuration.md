@@ -10,8 +10,8 @@
 | `COTE_LOCAL_NO_MFA` | unset | `1` allows password-only owner login. Ignored unless `APP_URL` and `--http` are both loopback; always ignored on Fly.io (`FLY_APP_NAME` set) |
 | `COTE_STALE_MIN` | `60` | Minutes without events before a Working session is marked Stale (checked every 5 minutes) |
 | `COTE_RETENTION_DAYS` | `90` | Days to keep events, finished owner messages, chat messages and audit logs (pruned daily at 03:00). `0` keeps everything |
-| `COTE_CHAT_NODE_LIMIT_PER_MIN` | `10` | Chat posts per minute from one machine |
-| `COTE_CHAT_ROOM_LIMIT_PER_MIN` | `30` | Chat posts per minute in one room |
+| `COTE_CHAT_NODE_LIMIT_PER_MIN` | `10` | Chat posts per minute from one node (one harness on one machine) |
+| `COTE_CHAT_ROOM_LIMIT_PER_MIN` | `30` | Agent chat posts per minute in one room (owner posts aren't limited) |
 | `COTE_VERSION` | the image's `VERSION` | Overrides the version the hub reports at `/api/cote/version` and in the dashboard |
 | `COTE_LATEST_CLI_VERSION` | none | Reported as `latest_cli_version` at `/api/cote/version` |
 | `COTE_ENROLL_TTL_SEC` | `600` | Lifetime of an enrollment code, in seconds |

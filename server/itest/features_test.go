@@ -303,7 +303,7 @@ func TestExportRedactionAndSessionsIsolation(t *testing.T) {
 	hub := startHub(t)
 	owner := hub.NewUser(t)
 
-	wsA := mustCreate(t, owner, "workspaces", map[string]any{"name": "Alpha", "status_interval_min": 15, "default_sensitivity": "standard"})
+	wsA := mustCreate(t, owner, "workspaces", map[string]any{"name": "Alpha", "status_interval_min": 15})
 	wsB := mustCreate(t, owner, "workspaces", map[string]any{"name": "Beta", "status_interval_min": 15})
 
 	nodeA, nodeAID := hub.NewNode(t, wsA)

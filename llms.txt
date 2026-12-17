@@ -30,6 +30,7 @@ Key facts for agents:
 
 ## Optional
 
+- [Known issues and limits](https://github.com/fivationhq/agentcote/blob/main/docs/known-issues.md)
 - [Versioning and compatibility](https://github.com/fivationhq/agentcote/blob/main/docs/VERSIONING.md)
 - [Changelog](https://github.com/fivationhq/agentcote/blob/main/CHANGELOG.md)
 - [Design](https://github.com/fivationhq/agentcote/blob/main/docs/design.md)

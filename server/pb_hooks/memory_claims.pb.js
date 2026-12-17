@@ -317,6 +317,12 @@ routerAdd("POST", "/api/cote/memory/verify", (e) => {
 
     const bodyStr = rec.getString("body");
     if (decision === "verify") {
+      // Verify only the exact text the owner reviewed: a node may have re-proposed the key since.
+      if (typeof body.expected_body !== "string" || body.expected_body !== bodyStr) {
+        status = 409;
+        resp = { error: "memory_changed" };
+        return;
+      }
       rec.set("status", "published");
       rec.set("verified", true);
       rec.set("verified_body_hash", h.util.sha256hex(bodyStr));

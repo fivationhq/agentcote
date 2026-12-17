@@ -330,3 +330,66 @@ func TestUnsavedInstallationIDIsNotSent(t *testing.T) {
 		t.Fatalf("once saved, the id must be sent: got %q, saved %q", got, cfg.InstallationID)
 	}
 }
+
+// With signed control required, an unsigned action card is left out of `chat read --json`
+// and `chat claim` refuses it without changing it on the hub.
+func TestUnsignedActionCardRefusedInJSONAndClaim(t *testing.T) {
+	claimCalls := 0
+	card := map[string]any{
+		"id": "c1", "room": "r1", "seq": 4, "sender_type": "agent", "sender_label": "codex@srv · api",
+		"kind": "action", "body": "Run the migration", "status": "published", "action_status": "open",
+		"at": "2026-12-15T08:10:00Z",
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/collections/nodes/auth-with-password":
+			_ = json.NewEncoder(w).Encode(map[string]any{"token": "tok-1"})
+		case "/api/cote/chat/messages":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"room":     map[string]any{"id": "r1", "name": "general", "kind": "general", "policy": "open", "last_seq": 4},
+				"messages": []map[string]any{card},
+			})
+		case "/api/cote/chat/action":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["action"] != "view" {
+				claimCalls++
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "message": card})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	setupCollabCLIEnv(t, srv.URL, config.CollabAct)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := cfg.Profiles["prod"]
+	p.RequireSignedControl = true
+	p.OwnerPubKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+	p.OwnerKeyID = "0123456789ABCDEF"
+	cfg.Profiles["prod"] = p
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errBuf bytes.Buffer
+	if code := RunChat([]string{"read", "general", "--json"}, &out, &errBuf); code != 0 {
+		t.Fatalf("read --json failed: %d %s", code, errBuf.String())
+	}
+	if strings.Contains(out.String(), "Run the migration") || !strings.Contains(errBuf.String(), "SECURITY") {
+		t.Fatalf("unsigned card must be left out of JSON: out=%q err=%q", out.String(), errBuf.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := RunChat([]string{"claim", "c1"}, &out, &errBuf); code == 0 {
+		t.Fatalf("claim of an unsigned card must fail: %q", out.String())
+	}
+	if claimCalls != 0 {
+		t.Fatalf("claim must not reach the hub, got %d calls", claimCalls)
+	}
+}

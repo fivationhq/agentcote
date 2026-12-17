@@ -238,7 +238,9 @@ cote chat send [--to <member>] [--kind note|ask|answer|handoff|review|action] <r
 cote chat claim|done|cancel <card-id>
 ```
 
-Needs `collab info`; `claim`, `done` and `cancel` need `collab act`. `read` wraps each message in an untrusted-peer envelope and moves this machine's read cursor unless `--no-ack`; your own machine's posts in this project don't count as unread. `send` takes everything after the room as the message, so put flags before the room. In a moderated room the post waits for the owner. Posts of kind `handoff`, `review` or `action` become cards that the owner must approve before anyone can claim them. The card id is the one shown as `[ACTION CARD <id> …]` by `read`.
+Needs `collab info`; `claim`, `done` and `cancel` need `collab act`. `read` wraps each message in an envelope (untrusted peer text, or an owner room message) and moves this node's read cursor unless `--no-ack`; this node's own posts in this project don't count as unread. `--limit` is at most 100. `--json` prints the raw messages without an envelope. `send` takes everything after the room as the message, so put flags before the room. In a moderated room the post waits for the owner. Posts of kind `handoff`, `review` or `action` become cards that the owner must approve before anyone can claim them. `read` shows each card's id and status as `[ACTION CARD <id>, status …]`. Only the session that claimed a card can mark it done; finished or cancelled cards can't change again.
+
+With `cote trust --require-signed`, `read` (text and `--json`) leaves out cards whose owner approval doesn't verify, and `claim`, `done` and `cancel` check the card's signature before changing it.
 
 ## `cote peers`
 
@@ -246,7 +248,7 @@ Needs `collab info`; `claim`, `done` and `cancel` need `collab act`. `read` wrap
 cote peers [--harness <name>] [--session-id <id>] [--json]
 ```
 
-Lists active sessions in Standard projects of this workspace. Needs `collab info`.
+Lists sessions in Standard projects of this workspace that haven't ended, including this one (marked). Needs `collab info`.
 
 ## `cote memory`
 
@@ -256,7 +258,7 @@ cote memory get <key>
 cote memory propose [--category decision|contract|gotcha|rule] <key> <body...>
 ```
 
-`list` and `get` show entries the owner has verified. `propose` sends an entry for the owner to verify on the Chat page (default category `gotcha`); put flags before the key. Never put secrets in memory: the hub refuses text that looks like a key or token.
+`list` and `get` show entries the owner has published or verified, and mark the verified ones. `propose` sends an entry for the owner to review on the Chat page (default category `gotcha`); put flags before the key. Never put secrets in memory: the hub refuses text that matches common key and token patterns, as a best-effort check.
 
 ## `cote claim`
 
@@ -276,7 +278,7 @@ cote resources quota --harness <name> [--used <pct> | --remaining <pct>] [--rese
 cote resources add --name "<name>" [--category cloud|api|local_model|compute|other] [--credits "…"] [--status available|in_use|exhausted] [--in-use] [--push]
 ```
 
-- `scan` probes hardware, Ollama and LM Studio models, cloud CLIs and whether common API-key variables are set (presence only). With `--push` it reports them, plus the machine's own limits (collaboration level, control mode, signing). `--every` repeats it.
+- `scan` probes hardware, Ollama and LM Studio models, cloud CLIs and which common API-key variables are set (names only, never values). With `--push` it reports them, plus the machine's own limits (collaboration level, control mode, signing). `--every <duration>` (at least `1m`) repeats the scan and always pushes. `--share-with-peers` lets the hub include them in peer listings, which the CLI doesn't show yet.
 - `quota` reports a plan's usage and next reset. `--resets` takes an RFC 3339 time or a duration such as `3h30m`, `2d` or `1d12h`. For Claude Code and Codex it also sends a hash of the local account id, so machines on one account share a row.
 - `add` reports a credit balance or session item, for example `--name "Google Colab" --credits "84 CU"`.
 

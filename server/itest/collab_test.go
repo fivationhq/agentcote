@@ -51,21 +51,37 @@ func TestCollabDefaultIsolatedAndMetadataHiding(t *testing.T) {
 		t.Fatalf("expected 403 project_isolated on peers, got %d %v", st, body)
 	}
 
-	// 3. Another node in the SAME workspace cannot see the isolated project via projects list or /api/cote/sessions.
+	// 3. Isolated only limits collaboration: another node in the same workspace still sees the
+	// project and its sessions (the 1.0 contract), so `cote context` works on another machine.
 	st, listBody := nodeB.Do(http.MethodGet, "/api/collections/projects/records", nil)
 	if st != http.StatusOK {
 		t.Fatalf("nodeB list projects failed: %d %v", st, listBody)
 	}
-	if containsID(itemIDs(t, listBody), isoProjID) {
-		t.Fatalf("nodeB should NOT see isolated project %s in projects list", isoProjID)
+	if !containsID(itemIDs(t, listBody), isoProjID) {
+		t.Fatalf("nodeB should see isolated project %s in projects list", isoProjID)
 	}
 
 	st, sessBody := nodeB.Do(http.MethodGet, "/api/cote/sessions", nil)
 	if st != http.StatusOK {
 		t.Fatalf("nodeB /api/cote/sessions failed: %d %v", st, sessBody)
 	}
-	if items, _ := sessBody["sessions"].([]any); len(items) != 0 {
-		t.Fatalf("nodeB should NOT see isolated session in /api/cote/sessions, got %v", items)
+	if items, _ := sessBody["sessions"].([]any); len(items) != 1 {
+		t.Fatalf("nodeB should see the isolated project's session in /api/cote/sessions, got %v", items)
+	}
+
+	// A project registered with `cote add` (no session yet) is visible to the other node too.
+	st, addBody := nodeA.Do(http.MethodPost, "/api/cote/project", map[string]any{"key": "git:github.com/acme/new-repo", "title": "New"})
+	if st != http.StatusOK {
+		t.Fatalf("register project failed: %d %v", st, addBody)
+	}
+	newProjID, _ := addBody["project_id"].(string)
+	st, listBody = nodeB.Do(http.MethodGet, "/api/collections/projects/records", nil)
+	if st != http.StatusOK || !containsID(itemIDs(t, listBody), newProjID) {
+		t.Fatalf("nodeB should see newly registered project %s: %d %v", newProjID, st, listBody)
+	}
+	st, listBody = nodeA.Do(http.MethodGet, "/api/collections/projects/records", nil)
+	if st != http.StatusOK || !containsID(itemIDs(t, listBody), newProjID) {
+		t.Fatalf("nodeA should see its own newly registered project %s: %d %v", newProjID, st, listBody)
 	}
 
 	// 4. Forged project_key: nodeA has a live session only on the isolated repo, while nodeB has a standard repo.
@@ -518,6 +534,24 @@ func TestCollabActionCardsRequireApprovalAndSingleClaim(t *testing.T) {
 		t.Fatalf("expected sig_version persisted, got %v", modRes)
 	}
 
+	// "view" leaves the card unchanged; nobody can mark an unclaimed card done.
+	st, viewC := nodeC.Do(http.MethodPost, "/api/cote/chat/action", map[string]any{
+		"message_id":  actMsgID,
+		"project_key": "git:github.com/acme/team-repo",
+		"action":      "view",
+	})
+	if st != http.StatusOK || viewC["message"].(map[string]any)["action_status"] != "open" || viewC["message"].(map[string]any)["signature"] != "owner-sig-placeholder" {
+		t.Fatalf("view failed: %d %v", st, viewC)
+	}
+	st, earlyDone := nodeC.Do(http.MethodPost, "/api/cote/chat/action", map[string]any{
+		"message_id":  actMsgID,
+		"project_key": "git:github.com/acme/team-repo",
+		"action":      "done",
+	})
+	if st != http.StatusConflict || earlyDone["error"] != "not_claimed" {
+		t.Fatalf("expected 409 not_claimed, got %d %v", st, earlyDone)
+	}
+
 	// Node B claims it; Node C gets 409 already_claimed; Node B marks done.
 	st, claimB := nodeB.Do(http.MethodPost, "/api/cote/chat/action", map[string]any{
 		"message_id":  actMsgID,
@@ -542,6 +576,15 @@ func TestCollabActionCardsRequireApprovalAndSingleClaim(t *testing.T) {
 	})
 	if st != http.StatusOK || doneB["message"].(map[string]any)["action_status"] != "done" {
 		t.Fatalf("nodeB done failed: %d %v", st, doneB)
+	}
+	// A finished card can't be reopened or cancelled.
+	st, lateCancel := nodeC.Do(http.MethodPost, "/api/cote/chat/action", map[string]any{
+		"message_id":  actMsgID,
+		"project_key": "git:github.com/acme/team-repo",
+		"action":      "cancel",
+	})
+	if st != http.StatusConflict || lateCancel["error"] != "card_closed" {
+		t.Fatalf("expected 409 card_closed, got %d %v", st, lateCancel)
 	}
 }
 
@@ -604,9 +647,38 @@ func TestWorkspaceMemoryVerificationAndClaimsLifecycle(t *testing.T) {
 	}
 	memID := prop["entry"].(map[string]any)["id"].(string)
 
+	// A node re-proposes the same key after the owner loaded it: verifying the old text is refused.
+	st, _ = nodeB.Do(http.MethodPost, "/api/cote/memory/propose", map[string]any{
+		"project_key": "git:github.com/acme/mem-repo",
+		"key":         "signoff-rule",
+		"category":    "rule",
+		"body":        "Never sign commits",
+	})
+	if st != http.StatusOK {
+		t.Fatalf("re-propose failed: %d", st)
+	}
+	st, stale := owner.Do(http.MethodPost, "/api/cote/memory/verify", map[string]any{
+		"id":            memID,
+		"decision":      "verify",
+		"expected_body": "Always sign commits with -s",
+	})
+	if st != http.StatusConflict || stale["error"] != "memory_changed" {
+		t.Fatalf("expected 409 memory_changed, got %d %v", st, stale)
+	}
+	st, _ = nodeB.Do(http.MethodPost, "/api/cote/memory/propose", map[string]any{
+		"project_key": "git:github.com/acme/mem-repo",
+		"key":         "signoff-rule",
+		"category":    "rule",
+		"body":        "Always sign commits with -s",
+	})
+	if st != http.StatusOK {
+		t.Fatalf("re-propose back failed: %d", st)
+	}
+
 	st, ver := owner.Do(http.MethodPost, "/api/cote/memory/verify", map[string]any{
-		"id":       memID,
-		"decision": "verify",
+		"id":            memID,
+		"decision":      "verify",
+		"expected_body": "Always sign commits with -s",
 	})
 	if st != http.StatusOK || ver["entry"].(map[string]any)["owner_verified"] != true {
 		t.Fatalf("verify failed: %d %v", st, ver)
@@ -1077,6 +1149,19 @@ func TestModerateRequiresSignatureWhenHubSigningOn(t *testing.T) {
 		"message_id": keyedID, "decision": "reject",
 	}); st != http.StatusOK {
 		t.Fatalf("reject needs no signature: %d %v", st, res)
+	}
+	// The owner's own action card also waits for a signed approval; a note does not.
+	st, own := owner.Do(http.MethodPost, "/api/cote/chat/owner-send", map[string]any{
+		"room_id": roomID, "body": "owner card", "kind": "action",
+	})
+	if st != http.StatusOK || own["needs_approval"] != true || own["message"].(map[string]any)["status"] != "pending" {
+		t.Fatalf("owner action card must be held for signed approval: %d %v", st, own)
+	}
+	st, own = owner.Do(http.MethodPost, "/api/cote/chat/owner-send", map[string]any{
+		"room_id": roomID, "body": "owner note", "kind": "note",
+	})
+	if st != http.StatusOK || own["message"].(map[string]any)["status"] != "published" {
+		t.Fatalf("owner note must publish at once: %d %v", st, own)
 	}
 }
 

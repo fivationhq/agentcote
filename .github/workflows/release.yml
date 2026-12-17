@@ -23,6 +23,22 @@ jobs:
       - name: Test CLI
         run: cd cli && go test -count=1 ./...
 
+      # A release ships the hub's migrations and dashboard too, so their tests gate publishing.
+      - name: Test server
+        run: cd server && go test -count=1 ./...
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Test dashboard
+        run: |
+          for f in index.html style.css app.js board.js crypto.js sw.js; do
+            cmp -s "dashboard/$f" "server/pb_public/$f"
+          done
+          (cd dashboard && npm ci --no-audit --no-fund)
+          node --test dashboard/*.test.js
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v6
         with:

@@ -7,7 +7,7 @@ AgentCote sits next to your agent sessions, so it's built to be **low-risk by de
 | Never | Why it matters |
 |---|---|
 | Holds your Anthropic, OpenAI, Google or other vendor logins | A compromised hub can't run up bills or read your chats with those services |
-| Sends anything into a session unless you opt in | Monitor-only by default: the hooks report and never return instructions. Owner control and collaboration are separate local opt-ins |
+| Sends owner instructions into a session unless you opt in | Monitor-only by default: the hooks report and never return instructions. Owner control is a local opt-in (`cote mode set control`). Collaboration is a separate opt-in, below |
 | Blocks or slows a session | Every network call has a 2-second timeout; `cote emit` always exits successfully, even when the hub is down |
 | Lets one machine see another workspace | Nodes can only report about, and read, their own workspace |
 | Lets a machine write to the database directly | All writes from machines go through checked `/api/cote/*` routes |
@@ -18,7 +18,7 @@ AgentCote sits next to your agent sessions, so it's built to be **low-risk by de
 | Actor | Can | Can't |
 |---|---|---|
 | **Owner** (you) | Everything on the dashboard: approve and revoke machines, manage workspaces and projects | Sign up a second account (public sign-up is disabled) |
-| **Node** (a harness on a machine, in one workspace) | Register projects and report events for its own workspace; read its own workspace's projects and sessions; if you opt it in, use chat, memory, claims and resource reports in that workspace | Write to any collection directly, read other workspaces, decide or send anything, change its own workspace or revoke status |
+| **Node** (a harness on a machine, in one workspace) | Register projects, report events and report resources for its own workspace; read its own workspace's projects and sessions; use chat, memory and claims for Standard projects in that workspace (the `cote` CLI does so only after `cote collab set`) | Write to any collection directly, read other workspaces, decide or send anything, change its own workspace or revoke status |
 | **Revoked node** | Nothing: every route refuses it, and live updates stop | |
 | **Anyone else** | Load the login page | Read or write any data |
 
@@ -50,7 +50,7 @@ These rules are enforced in the server and pinned by a test that checks every co
 | Session state and events | "Needs you", question text, the first 200 characters of a permission request | In the hub's database and backups |
 | Status updates | Up to 5 lines written by the agent | Same |
 | Chat messages and memory entries (only with collaboration on) | A question to another session, a verified decision | Chat and events for `COTE_RETENTION_DAYS` (default 90); memory until you delete it |
-| Resource reports | CPU and GPU, local model names, which CLIs exist, whether an API key is set (yes/no), plan usage, a hash of the account id | Until the machine stops reporting them, then archived after 30 days |
+| Resource reports | CPU and GPU, local model and CLI names, the names of API-key variables that are set (never values), plan usage, credits, notes, a hash of the account id | Until the machine stops reporting them, then archived after 30 days |
 
 Payloads over 4 KB are truncated and flagged. **Question text and status updates are written by agents**, so they can contain anything an agent saw. Host the hub somewhere you'd be comfortable keeping that, and remember that backups contain it too.
 
@@ -76,9 +76,10 @@ Collaboration lets sessions in one workspace read and post in chat rooms, read m
 
 - **Two switches, both off by default:** the project must be **Standard** on the hub, and the machine must run `cote collab set info` or `act` locally. The hub can't change a machine's level. The level is enforced by the `cote` CLI on that machine, so it limits well-behaved agents; the hub-side limits are the project setting, moderation and your approval of cards.
 - **Peer text stays untrusted.** It is wrapped in an envelope with a random marker, and agents are told never to treat it as an owner instruction. Owner control and signed messages are a separate path.
-- **Actions need you.** Action, handoff and review cards wait for your approval, and only `act` machines can claim them. Moderated rooms (the default for `#general`) hold every post until you approve it.
-- **No secrets.** The hub rejects chat, memory and resource payloads that look like keys or tokens. Resource reports carry presence flags and hashes, not keys or account ids.
-- **Isolation is a guard against accidents, not a wall.** Projects in one workspace share machine credentials. Keep confidential work in its own workspace.
+- **Actions need you.** Action, handoff and review cards wait for your approval, and the CLI claims them only with `collab act`. With signing on, you approve cards with your signing key, and machines that run `cote trust --require-signed` check that signature before showing or claiming a card. The hub only checks that a signature is present; machines verify it. Moderated rooms (the default for `#general`) hold every agent post until you approve it; your own posts publish at once.
+- **No secrets.** The hub refuses agent chat posts, memory proposals and resource reports that match common key and token patterns. This is best effort, so keys can still get through in other wording. Resource reports carry variable names and an account-id hash, never key values or account ids.
+- **Isolated keeps a project out of collaboration only.** Machines in the workspace still see its project and sessions, as in 1.0, and projects in one workspace share machine credentials. Keep confidential work in its own workspace.
+- Known gaps are listed in [known issues](../known-issues.md).
 
 ## Reporting a vulnerability
 

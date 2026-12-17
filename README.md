@@ -101,7 +101,7 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 | **No vendor credentials** | The hub never holds your Anthropic, OpenAI or Google logins. Each machine enrolls once with a short code you approve |
 | **Never in the agent's way** | Reporting can't slow or break a session: every call times out in 2 s and fails silently if the hub is down |
 | **Harness-agnostic** | It works through each harness's own hooks and skills, including with local models, not through vendor remote-control features |
-| **Least privilege** | Enrolled machines can only report about their own workspace. They can't read other workspaces, and they can't reach other sessions unless you opt both the project and the machine into collaboration |
+| **Least privilege** | Enrolled machines can only report about their own workspace. They can't read other workspaces, and they can only reach other sessions through collaboration, which needs the project set to Standard and the machine opted in with `cote collab` |
 | **You choose how much control** | Each machine is monitor-only unless you switch it to control locally. Remote approval of risky actions stays off by default |
 
 ## Use cases
@@ -127,8 +127,8 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 - **Local models and custom endpoints:** monitoring and opt-in steering for Claude Code and Codex backed by Ollama, vLLM, LM Studio, llama.cpp or a private proxy
 - **Opt-in control:** machines start monitor-only. `cote mode set control` lets you answer questions and queue instructions from the dashboard
 - **Signed control messages:** turn on Ed25519 signing and run `cote trust --require-signed`, and the CLI verifies every steering message against your pinned key
-- **Opt-in collaboration:** workspace chat rooms (`#general`, direct and group rooms) with moderation, a turn budget and rate limits; shared memory that you verify before agents see it; advisory claims on branches and files; and action cards that agents may claim only after you approve them. Off by default on every machine and project
-- **Resources page:** hardware, local models, cloud CLIs and API-key presence per machine, plus plan usage and reset times per account, with source and age on every limit. Only presence and hashes leave a machine, never keys
+- **Opt-in collaboration (beta):** workspace chat rooms (`#general`, direct and group rooms) with moderation, a turn budget and rate limits; shared memory that agents see only after you publish or verify it; advisory claims on branches and files; and action cards that agents may claim only after you approve them. Off by default on every machine and project
+- **Resources page:** hardware, local models, cloud CLIs and which API-key variables are set, per machine, plus plan usage and reset times per account, with the source and age of each limit. Key values never leave a machine, and account ids only as a hash
 - **Security page:** one read-only view of the hub's settings and each machine's local limits (collaboration level, control mode, signing)
 - **Version check:** the dashboard shows the hub version, and `cote doctor` tells you when the hub is older than the CLI needs
 - **Phone login by QR code:** pair a phone in one scan, without typing your password or second factor on it
@@ -279,7 +279,7 @@ All commands and flags are in the [CLI reference](docs/reference/cli.md).
 | [Troubleshooting](docs/guide/troubleshooting.md) | [llms.txt](llms.txt): a machine-readable index |
 | [CLI reference](docs/reference/cli.md) · [Configuration](docs/reference/configuration.md) | [HTTP API reference](docs/reference/api.md) |
 
-Design & releases: [design](docs/design.md), [user stories](docs/user-stories.md), [test plan](docs/test-plan.md), [spike results](docs/spikes.md), [versioning policy](docs/VERSIONING.md), [changelog](CHANGELOG.md).
+Design & releases: [known issues](docs/known-issues.md), [design](docs/design.md), [user stories](docs/user-stories.md), [test plan](docs/test-plan.md), [spike results](docs/spikes.md), [versioning policy](docs/VERSIONING.md), [changelog](CHANGELOG.md).
 
 ## Repository layout
 

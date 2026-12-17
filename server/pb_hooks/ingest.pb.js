@@ -877,11 +877,6 @@ routerAdd("GET", "/api/cote/sessions", (e) => {
     if (filterWorkspaceID && wsID !== filterWorkspaceID) {
       continue;
     }
-    if (authNode && nid !== authNode.id) {
-      if (proj && proj.getString("sensitivity") === "isolated") {
-        continue;
-      }
-    }
     out.push({
       id: s.id,
       project_id: pid,

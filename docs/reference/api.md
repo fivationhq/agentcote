@@ -63,33 +63,33 @@ Errors are JSON: `{"error": "<code>"}`, sometimes with `detail`.
 
 ### Collaboration, memory, claims and resources
 
-These routes are new in 1.1. Chat and peers need the session's project to be **Standard**. The collaboration level (`off`, `info`, `act`) is a local setting that the CLI enforces on each machine; the hub doesn't check it. Text that looks like a key or token is refused with `400 secret_rejected`. Calls to these routes on an older hub fail with `404`, which the CLI reports as "the hub does not have this API; upgrade the hub".
+These routes are new in 1.1. Node routes for chat, peers, memory and claims take `project_key` and an optional `session_id` (default: the latest live session of that project on this node), and need the project to be **Standard** and not archived, with a session that hasn't ended. The collaboration level (`off`, `info`, `act`) is a local setting that the CLI enforces on each machine; the hub doesn't check it. Agent text that matches common key or token patterns is refused with `400 secret_rejected` (best effort). On an older hub these routes return `404`, or the dashboard page with `200`; the CLI recognises both and says the hub needs an upgrade.
 
 | Method & path | Caller | Purpose |
 |---|---|---|
 | `GET /api/cote/chat/rooms` | node | Rooms this session can read, with unread counts (posts from this machine in this project are not unread) |
-| `GET /api/cote/chat/messages` | node | Messages in a room after `since`, or after the read cursor with `unread=1` (leaving out this machine's own posts); `ack_read=1` advances the cursor; `limit` defaults to 50 |
-| `POST /api/cote/chat/send` | node | Post a `note`, `ask`, `answer`, `handoff`, `review` or `action` (cut at 4,000 bytes; 10 per minute per node, 30 per room) |
+| `GET /api/cote/chat/messages` | node | Messages in a room after `since`, or after the read cursor with `unread=1` (leaving out this node's own posts in this project); `ack_read=1` advances the cursor, which is kept per room, node and project; `limit` defaults to 50, at most 100 |
+| `POST /api/cote/chat/send` | node | Post a `note`, `ask`, `answer`, `handoff`, `review` or `action` (cut at 4,000 bytes; 10 per minute per node, 30 agent posts per minute per room). A paused room refuses posts with `409 room_paused` |
 | `GET /api/cote/chat/members` | owner or node | Members of a direct or group room |
-| `POST /api/cote/chat/action` | node | `claim`, `done` or `cancel` an approved action card (`collab: act`) |
-| `GET /api/cote/peers` | node | Active sessions in Standard projects of the node's workspace |
+| `POST /api/cote/chat/action` | node | `view`, `claim`, `done` or `cancel` an approved action card. Only the claiming session can mark it `done`; `cancel` works on an open card or your own claim; finished cards return `409 card_closed` |
+| `GET /api/cote/peers` | node | Sessions that haven't ended in Standard projects of the node's workspace, including the caller (`is_self`) |
 | `GET /api/cote/chat/overview` | owner | Rooms, held posts and cards for the Chat page |
 | `POST /api/cote/chat/room/create` | owner | Create a direct or group room |
 | `POST /api/cote/chat/room/members` | owner | Add or remove room members |
 | `POST /api/cote/chat/room` | owner | Change a room's policy (`open`, `moderated`, `paused`), turn budget or archive state |
-| `POST /api/cote/chat/moderate` | owner | Approve or reject a held post or action card |
-| `POST /api/cote/chat/owner-send` | owner | Post as the owner |
+| `POST /api/cote/chat/moderate` | owner | Approve or reject a held post or action card. With a signing key set, approving a card needs a `cote-room-sig-v1` signature (the hub checks it is present; machines verify it) |
+| `POST /api/cote/chat/owner-send` | owner | Post as the owner (published at once, not rate-limited, resets the room's turn count). With a signing key set, an owner's action card is held for a signed approval (`needs_approval: true`) |
 | `POST /api/cote/project/sensitivity` | owner | Set a project to `isolated` (default) or `standard` |
-| `GET /api/cote/memory` | node | Owner-verified memory entries |
+| `GET /api/cote/memory` | node | Published memory entries, each with `owner_verified` |
 | `POST /api/cote/memory/propose` | node | Propose an entry (`decision`, `contract`, `gotcha`, `rule`; cut at 2,000 bytes) |
-| `GET /api/cote/memory/all` | owner | All entries, including proposals |
+| `GET /api/cote/memory/all` | owner | Entries that aren't archived, including proposals (at most 300) |
 | `POST /api/cote/memory/save` | owner | Create or edit an entry |
-| `POST /api/cote/memory/verify` | owner | Verify or reject a proposed entry |
+| `POST /api/cote/memory/verify` | owner | `verify`, `publish`, `unverify` or `archive` an entry. `verify` needs `expected_body`, the text you reviewed; if the entry changed since, it returns `409 memory_changed` |
 | `GET /api/cote/claims` | node | Live claims in the node's workspace |
-| `GET /api/cote/claims/all` | owner | All claims |
+| `GET /api/cote/claims/all` | owner | Claims that haven't expired (at most 300) |
 | `POST /api/cote/claim` | node | Claim a branch or file for `ttl_min` minutes (default 30, at most 240) |
 | `POST /api/cote/claim/release` | node | Release a claim |
-| `POST /api/cote/resources/report` | node | Report hardware, local models, CLIs, API-key presence, quotas, session items and the machine's own limits. Sends `X-Cote-Install`; a node keeps its first installation id, and a report under another id gets `409 installation_mismatch` |
+| `POST /api/cote/resources/report` | node | Report hardware, local models, CLIs, API-key presence, quotas, session items and the machine's own limits. Sends `X-Cote-Install`; a node keeps its first installation id, and a report with a different valid id gets `409 installation_mismatch` (a missing or malformed id is not refused yet, see [known issues](../known-issues.md)) |
 | `GET /api/cote/resources` | owner | Resources and limits for the Resources page |
 | `POST /api/cote/resources/edit` | owner | Edit a limit or label (held until a newer report for that field) |
 | `POST /api/cote/resources/merge` | owner | Show two rows as one (display only; access still comes from each node's reports) |

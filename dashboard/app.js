@@ -6621,7 +6621,12 @@ function renderChat(initialRoomId = '') {
                     className: 'btn btn--sm btn--primary',
                     text: 'Verify & pin',
                     onClick: async () => {
-                      await pb.send('/api/cote/memory/verify', { method: 'POST', body: { id: e.id, decision: 'verify' } });
+                      try {
+                        // expected_body: the hub refuses if a node changed the entry after it was shown here.
+                        await pb.send('/api/cote/memory/verify', { method: 'POST', body: { id: e.id, decision: 'verify', expected_body: e.body } });
+                      } catch (err) {
+                        showAlert(msgBox, 'error', err?.status === 409 ? 'This entry changed since you loaded it. Read it again before verifying.' : `Verify failed: ${errorMessage(err)}`);
+                      }
                       await loadMemory();
                     },
                   })

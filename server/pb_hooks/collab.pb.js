@@ -383,7 +383,8 @@ routerAdd("POST", "/api/cote/chat/action", (e) => {
   const projectKey = String(body.project_key || "").trim();
   const sessionID = String(body.session_id || "").trim();
   const act = String(body.action || "").trim();
-  if (!msgID || !["claim", "done", "cancel"].includes(act)) {
+  // "view" returns the card unchanged so the CLI can verify its approval before acting.
+  if (!msgID || !["view", "claim", "done", "cancel"].includes(act)) {
     return e.json(400, { error: "invalid_action_request" });
   }
 
@@ -405,6 +406,18 @@ routerAdd("POST", "/api/cote/chat/action", (e) => {
       resp = { error: "message_not_found" };
       return;
     }
+    // Room access first, so nothing about messages in other rooms is revealed.
+    let room = null;
+    try {
+      room = txApp.findRecordById("rooms", msg.getString("room"));
+    } catch (_) {
+      room = null;
+    }
+    if (!room || !h.canAccessRoom(txApp, room, node, resolved.proj, resolved.sess)) {
+      status = 404;
+      resp = { error: "message_not_found" };
+      return;
+    }
     if (msg.getString("status") !== "published") {
       status = 409;
       resp = { error: "message_not_published" };
@@ -416,16 +429,17 @@ routerAdd("POST", "/api/cote/chat/action", (e) => {
       resp = { error: "not_an_action_card" };
       return;
     }
-    const room = txApp.findRecordById("rooms", msg.getString("room"));
-    if (!room || !h.canAccessRoom(txApp, room, node, resolved.proj, resolved.sess)) {
-      status = 404;
-      resp = { error: "room_not_found" };
-      return;
-    }
 
     const curStatus = msg.getString("action_status") || "open";
     const curClaimer = msg.getString("claimed_by_session");
-    if (act === "claim") {
+    const mine = curStatus === "claimed" && curClaimer === resolved.sess.id;
+    if (act === "view") {
+      // no change
+    } else if (curStatus === "done" || curStatus === "cancelled") {
+      status = 409;
+      resp = { error: "card_closed", action_status: curStatus };
+      return;
+    } else if (act === "claim") {
       if (curStatus !== "open") {
         status = 409;
         resp = { error: "already_claimed", action_status: curStatus, claimed_by_label: msg.getString("claimed_by_label") };
@@ -436,9 +450,10 @@ routerAdd("POST", "/api/cote/chat/action", (e) => {
       msg.set("claimed_by_label", h.computeSenderLabel(node, resolved.proj));
       txApp.save(msg);
     } else {
-      if (curStatus === "claimed" && curClaimer && curClaimer !== resolved.sess.id) {
+      // done: only the session that claimed it. cancel: an open card, or your own claim.
+      if (!mine && (act === "done" || curStatus === "claimed")) {
         status = 409;
-        resp = { error: "claimed_by_another_session" };
+        resp = { error: curStatus === "claimed" ? "claimed_by_another_session" : "not_claimed" };
         return;
       }
       msg.set("action_status", act === "done" ? "done" : "cancelled");
@@ -447,7 +462,7 @@ routerAdd("POST", "/api/cote/chat/action", (e) => {
     resp = { ok: true, message: h.serializeMessage(msg) };
   });
 
-  if (status === 200) {
+  if (status === 200 && act !== "view") {
     h.util.writeAudit($app, "chat.action", h.util.actorLabel(e), msgID, `action=${act}`);
   }
   return e.json(status, resp);
@@ -1138,8 +1153,13 @@ routerAdd("POST", "/api/cote/chat/owner-send", (e) => {
       return;
     }
 
-    const nextSeq = room.getInt("last_seq") + 1;
-    room.set("last_seq", nextSeq);
+    // With signing on, an owner's own action card also waits for a signed approval,
+    // so machines that require signatures can verify it like any other card.
+    const isCard = ["handoff", "review", "action"].includes(kind);
+    const needsSignedApproval =
+      isCard && (txApp.findRecordsByFilter("signing_keys", "id != ''", "", 1, 0) || []).length > 0;
+    const nextSeq = needsSignedApproval ? 0 : room.getInt("last_seq") + 1;
+    if (!needsSignedApproval) room.set("last_seq", nextSeq);
     room.set("turns_used", 0);
     if (body.unpause === true && room.getString("policy") === "paused") {
       const targetPolicy = String(body.unpause_policy || "moderated").trim();
@@ -1161,7 +1181,7 @@ routerAdd("POST", "/api/cote/chat/owner-send", (e) => {
       msg.set("action_status", "open");
     }
     msg.set("body", clippedBody);
-    msg.set("status", "published");
+    msg.set("status", needsSignedApproval ? "pending" : "published");
     msg.set("at", new DateTime());
     txApp.save(msg);
 
@@ -1169,6 +1189,7 @@ routerAdd("POST", "/api/cote/chat/owner-send", (e) => {
     resp = {
       ok: true,
       message: h.serializeMessage(msg),
+      needs_approval: needsSignedApproval,
       room_policy: room.getString("policy"),
       turns_used: 0,
     };
@@ -1232,12 +1253,16 @@ routerAdd("POST", "/api/cote/project/sensitivity", (e) => {
         // ignore if claims does not exist yet
       }
       if (redactHistory) {
-        const msgs = txApp.findRecordsByFilter("room_messages", "sender_project = {:p}", "", 500, 0, { p: projectID }) || [];
-        for (let i = 0; i < msgs.length; i++) {
-          msgs[i].set("body", "[redacted]");
-          msgs[i].set("sender_label", "[redacted project]");
-          txApp.save(msgs[i]);
-          redactedMessages++;
+        // Page until every message from this project is redacted.
+        for (;;) {
+          const msgs = txApp.findRecordsByFilter("room_messages", 'sender_project = {:p} && body != "[redacted]"', "", 500, 0, { p: projectID }) || [];
+          if (msgs.length === 0) break;
+          for (let i = 0; i < msgs.length; i++) {
+            msgs[i].set("body", "[redacted]");
+            msgs[i].set("sender_label", "[redacted project]");
+            txApp.save(msgs[i]);
+            redactedMessages++;
+          }
         }
       }
     }
