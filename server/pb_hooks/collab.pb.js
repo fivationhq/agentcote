@@ -44,11 +44,8 @@ routerAdd("GET", "/api/cote/chat/rooms", (e) => {
       if (!h.canAccessRoom(txApp, r, node, proj, sess)) continue;
       const cur = h.getCursorSeq(txApp, r.id, node.id, proj.id);
       const lastSeq = r.getInt("last_seq");
-      // This session's own posts are not unread for it.
       const unread = lastSeq > cur.seq
-        ? txApp.countRecords("room_messages", $dbx.exp(
-            "room = {:room} AND status = 'published' AND seq > {:since} AND sender_session != {:me}",
-            { room: r.id, since: cur.seq, me: sess.id }))
+        ? Math.max(0, lastSeq - cur.seq - h.ownPostsAfter(txApp, r.id, cur.seq, node.id, proj.id).length)
         : 0;
       out.push({
         id: r.id,
@@ -118,15 +115,21 @@ routerAdd("GET", "/api/cote/chat/messages", (e) => {
       sinceSeq = cur.seq;
     }
 
-    // --unread leaves out this session's own posts; a full read shows them for context.
     const msgs = txApp.findRecordsByFilter(
       "room_messages",
-      'room = {:room} && status = "published" && seq > {:since}' + (unreadOnly && rawSince === "" ? " && sender_session != {:me}" : ""),
+      'room = {:room} && status = "published" && seq > {:since}',
       "+seq",
       limit,
       0,
-      { room: room.id, since: sinceSeq, me: sess.id }
+      { room: room.id, since: sinceSeq }
     ) || [];
+    // --unread leaves out this machine's own posts in this project (the cursor's scope);
+    // the cursor still moves past them. A full read shows them for context.
+    const own = Object.create(null);
+    if (unreadOnly && rawSince === "") {
+      const mine = h.ownPostsAfter(txApp, room.id, sinceSeq, node.id, proj.id);
+      for (let i = 0; i < mine.length; i++) own[mine[i].id] = true;
+    }
 
     const out = [];
     let maxSeq = cur.seq;
@@ -134,6 +137,7 @@ routerAdd("GET", "/api/cote/chat/messages", (e) => {
       const m = msgs[i];
       const s = m.getInt("seq");
       if (s > maxSeq) maxSeq = s;
+      if (own[m.id]) continue;
       out.push(h.serializeMessage(m));
     }
 

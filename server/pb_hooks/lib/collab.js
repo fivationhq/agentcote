@@ -320,7 +320,21 @@ function getCursorSeq(txApp, roomID, nodeID, projID) {
   return { rec: null, seq: 0 };
 }
 
+// Read cursors are kept per (room, node, project), so "own posts" use the same scope:
+// posts by any session of this node in this project are not unread for it.
+function ownPostsAfter(txApp, roomID, sinceSeq, nodeID, projID) {
+  return txApp.findRecordsByFilter(
+    "room_messages",
+    'room = {:room} && status = "published" && seq > {:since} && sender_project = {:proj} && sender_session.node = {:node}',
+    "",
+    0,
+    0,
+    { room: roomID, since: sinceSeq, proj: projID, node: nodeID }
+  ) || [];
+}
+
 module.exports = {
+  ownPostsAfter,
   util,
   ensureGeneralRoom,
   resolveLiveStandardSession,

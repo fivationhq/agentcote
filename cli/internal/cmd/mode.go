@@ -24,7 +24,7 @@ func RunMode(args []string, stdout, stderr io.Writer) int {
 		"  cote mode\n  cote mode set control\n  cote mode set control --require-signed\n  cote mode set monitor",
 	)
 
-	if done, code := parseFlags(fs, args); done {
+	if done, code := parseFlagsAnywhere(fs, args); done {
 		return code
 	}
 	if *requireSigned && *allowUnsigned {
@@ -54,20 +54,10 @@ func RunMode(args []string, stdout, stderr io.Writer) int {
 	}
 
 	rest := fs.Args()
-	// Also allow flags placed after `set control` (e.g. `cote mode set control --require-signed`).
-	for len(rest) > 2 {
-		switch rest[2] {
-		case "--require-signed":
-			*requireSigned = true
-			rest = append(rest[:2], rest[3:]...)
-		case "--allow-unsigned":
-			*allowUnsigned = true
-			rest = append(rest[:2], rest[3:]...)
-		default:
-			goto doneTrailingFlags
-		}
+	if len(rest) > 2 || (len(rest) > 0 && (rest[0] != "set" || len(rest) != 2)) {
+		fmt.Fprintln(stderr, "error: usage: cote mode [set <monitor|control> [--require-signed|--allow-unsigned]]")
+		return 2
 	}
-doneTrailingFlags:
 
 	if len(rest) == 0 && !*requireSigned && !*allowUnsigned {
 		fmt.Fprintf(stdout, "mode: %s (profile %q)\n", profile.ModeCap, pName)

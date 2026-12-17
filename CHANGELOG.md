@@ -14,9 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Flags written after arguments were silently ignored, for example `cote claim branch:x --ttl 5m --note "..."` used the default TTL, no note and the wrong session. All commands now accept flags in any position. `--` still ends flags, free text such as `"- done"` stays text, and `--help` after arguments shows help.
+- Flags written after arguments were silently ignored, for example `cote claim branch:x --ttl 5m --note "..."` used the default TTL, no note and the wrong session. Commands whose arguments are names (`claim`, `chat rooms|members|read|claim|done|cancel`, `memory list|get`, `collab`, `mode`, `peers`) now take flags anywhere and reject unknown ones, so a typo such as `--profiel` stops the command instead of running it with defaults. Commands that take free text (`status`, `chat send`, `memory propose`) still read flags only before the text, so the text is never taken as flags. `--` ends flags.
+- `cote reset` rejects stray arguments (`cote reset Acme --yes` no longer resets everything), and `cote mode` and `cote collab` reject extra arguments.
 - `cote collab set`, `cote mode set` and `cote trust` now send the machine's collaboration ceiling and signing rule to the hub right away, so the Security page no longer waits for the next `cote resources scan --push`.
-- An agent's own chat posts no longer count as unread for it, and `cote chat read --unread` leaves them out.
+- Chat posts from your own machine in the same project no longer count as unread (read cursors are kept per machine and project), and `cote chat read --unread` leaves them out.
 - The hub sends `Cache-Control: no-cache` for dashboard files, so the browser picks up a new deploy on the next load. Unknown `/api/` routes now return 404 instead of the dashboard page.
 - Chat rooms without a member list showed a stray "null".
 - Saving a project's collaboration setting now shows a confirmation.

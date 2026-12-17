@@ -2109,6 +2109,12 @@ a:hover {
   padding: 0 6px;
 }
 
+@media (max-width: 480px) {
+  .topbar__version {
+    display: none; /* the top bar does not wrap; Status & Debug still shows the version */
+  }
+}
+
 .sidebar__version[hidden],
 .topbar__version[hidden],
 body.nav-active.sidebar-collapsed .sidebar__version {

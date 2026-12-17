@@ -31,7 +31,7 @@ func RunClaim(args []string, stdout, stderr io.Writer) int {
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")
 		jsonOut := fs.Bool("json", false, "output JSON")
-		if done, code := parseFlags(fs, args[1:]); done {
+		if done, code := parseFlagsAnywhere(fs, args[1:]); done {
 			return code
 		}
 		ctx, code, msg := resolveCollabSessionContext(*profileFlag, *harnessFlag, *sessionFlag)
@@ -68,7 +68,7 @@ func RunClaim(args []string, stdout, stderr io.Writer) int {
 		harnessFlag := fs.String("harness", "", "harness name")
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")
-		if done, code := parseFlags(fs, args[1:]); done {
+		if done, code := parseFlagsAnywhere(fs, args[1:]); done {
 			return code
 		}
 		if fs.NArg() < 1 {
@@ -99,7 +99,7 @@ func RunClaim(args []string, stdout, stderr io.Writer) int {
 		ttlFlag := fs.String("ttl", "30m", "claim duration (e.g. 30m, 2h; max 4h)")
 		noteFlag := fs.String("note", "", "short note describing active work")
 		jsonOut := fs.Bool("json", false, "output JSON")
-		if done, code := parseFlags(fs, args); done {
+		if done, code := parseFlagsAnywhere(fs, args); done {
 			return code
 		}
 		if fs.NArg() < 1 {

@@ -556,8 +556,40 @@ func isNewerVersion(current, latest string) bool {
 			return false
 		}
 	}
-	// Same major.minor.patch: consider stable release newer than -dev prerelease.
-	return strings.Contains(current, "-") && !strings.Contains(latest, "-")
+	// Same major.minor.patch: a release beats its prereleases; prereleases compare per SemVer.
+	cPre, lPre := prerelease(current), prerelease(latest)
+	switch {
+	case cPre == "" || lPre == "":
+		return cPre != "" && lPre == ""
+	}
+	cIDs, lIDs := strings.Split(cPre, "."), strings.Split(lPre, ".")
+	for i := 0; i < len(cIDs) && i < len(lIDs); i++ {
+		if cIDs[i] == lIDs[i] {
+			continue
+		}
+		cn, cErr := strconv.Atoi(cIDs[i])
+		ln, lErr := strconv.Atoi(lIDs[i])
+		switch {
+		case cErr == nil && lErr == nil:
+			return ln > cn
+		case cErr == nil || lErr == nil:
+			return cErr == nil // numeric identifiers sort before alphanumeric ones
+		default:
+			return lIDs[i] > cIDs[i]
+		}
+	}
+	return len(lIDs) > len(cIDs)
+}
+
+func prerelease(v string) string {
+	s := strings.TrimSpace(v)
+	if i := strings.IndexByte(s, '+'); i >= 0 {
+		s = s[:i]
+	}
+	if i := strings.IndexByte(s, '-'); i >= 0 {
+		return s[i+1:]
+	}
+	return ""
 }
 
 func parseSemver(v string) ([3]int, bool) {

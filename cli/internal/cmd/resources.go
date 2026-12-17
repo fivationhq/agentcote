@@ -2,12 +2,14 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -204,6 +206,21 @@ func resolveNodeClientForResources(profileFlag, harnessFlag, workspaceFlag strin
 	}
 	h := resolveHarness(profile, harnessFlag, ws)
 	nodeRef, ok := profile.FindNode(h, ws)
+	if !ok && strings.TrimSpace(harnessFlag) == "" {
+		// Several harnesses but no claude-code node here: any node of this machine will do.
+		keys := make([]string, 0, len(profile.Nodes))
+		for k := range profile.Nodes {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if strings.EqualFold(profile.Nodes[k].WorkspaceName, ws) {
+				h = strings.SplitN(k, "/", 2)[0]
+				nodeRef, ok = profile.FindNode(h, ws)
+				break
+			}
+		}
+	}
 	if !ok {
 		return nil, "", fmt.Errorf("no enrolled node for harness %q in workspace %q", h, ws)
 	}
@@ -224,9 +241,19 @@ func resolveNodeClientForResources(profileFlag, harnessFlag, workspaceFlag strin
 // pushMachinePolicy reports this machine's collaboration ceiling and signing rule right after a
 // local change, so the hub's Security page does not wait for the next resource scan. Best effort.
 func pushMachinePolicy(profileName string, stderr io.Writer) {
-	client, tok, err := resolveNodeClientForResources(profileName, "", "")
-	if err == nil {
-		err = client.ReportResources(tok, coteclient.ResourceReportPayload{MachinePolicy: machinePolicyFor(profileName)})
+	done := make(chan error, 1)
+	go func() {
+		client, tok, err := resolveNodeClientForResources(profileName, "", "")
+		if err == nil {
+			err = client.ReportResources(tok, coteclient.ResourceReportPayload{MachinePolicy: machinePolicyFor(profileName)})
+		}
+		done <- err
+	}()
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(2 * time.Second): // best effort: never hold up the local change
+		err = errors.New("hub did not answer in time")
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "Note: the hub shows this change after the next `cote resources scan --push` (%v).\n", err)

@@ -105,47 +105,52 @@ func setUsage(fs *flag.FlagSet, usage, desc, examples string) {
 }
 
 // parseFlags parses flags and returns (true, 0) on --help/-h, (true, 2) on
-// parse errors, or (false, 0) to continue execution.
+// parse errors, or (false, 0) to continue execution. Flags stop at the first
+// argument, so free text after it (status summaries, chat messages) is never read as flags.
 func parseFlags(fs *flag.FlagSet, args []string) (bool, int) {
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return true, 0
-		}
-		return true, 2
-	}
-	// Flags may also follow arguments (`cote claim file:x --ttl 5m`). Only a token naming a
-	// defined flag is taken as one, so free text like "- done" stays an argument; an explicit
-	// "--" ends flag parsing as usual.
-	if n := len(args) - fs.NArg(); n > 0 && args[n-1] == "--" {
+	err := fs.Parse(args)
+	if err == nil {
 		return false, 0
 	}
+	if errors.Is(err, flag.ErrHelp) {
+		return true, 0
+	}
+	return true, 2
+}
+
+// parseFlagsAnywhere is parseFlags for commands whose arguments are names, not free text
+// (`cote claim file:x --ttl 5m`, `cote collab set act -y`): flags may follow arguments, and
+// any other token starting with "-" is an error, so a typo never runs with defaults.
+// "--" ends flags; a flag's value is taken as is, even "--".
+func parseFlagsAnywhere(fs *flag.FlagSet, args []string) (bool, int) {
 	var rest []string
-	moved := false
-	for tail := fs.Args(); len(tail) > 0; tail = tail[1:] {
-		tok := tail[0]
+	for i := 0; i < len(args); i++ {
+		tok := args[i]
 		if tok == "--" {
-			rest, moved = append(rest, tail[1:]...), true
+			rest = append(rest, args[i+1:]...)
 			break
 		}
-		var f *flag.Flag
-		name, val, hasVal := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(tok, "-"), "-"), "=")
-		if strings.HasPrefix(tok, "-") && name != "" {
-			f = fs.Lookup(name)
-			if f == nil && !hasVal && (name == "h" || name == "help") {
-				fs.Usage()
-				return true, 0
-			}
-		}
-		if f == nil {
+		if len(tok) < 2 || tok[0] != '-' {
 			rest = append(rest, tok)
 			continue
 		}
-		moved = true
+		name, val, hasVal := strings.Cut(strings.TrimPrefix(tok[1:], "-"), "=")
+		f := fs.Lookup(name)
+		if f == nil {
+			if !hasVal && (name == "h" || name == "help") {
+				fs.Usage()
+				return true, 0
+			}
+			fmt.Fprintf(fs.Output(), "flag provided but not defined: %s\n", tok)
+			fs.Usage()
+			return true, 2
+		}
 		if !hasVal {
 			if b, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && b.IsBoolFlag() {
 				val = "true"
-			} else if len(tail) > 1 {
-				val, tail = tail[1], tail[1:]
+			} else if i+1 < len(args) {
+				i++
+				val = args[i]
 			} else {
 				fmt.Fprintf(fs.Output(), "flag needs an argument: %s\n", tok)
 				return true, 2
@@ -156,9 +161,7 @@ func parseFlags(fs *flag.FlagSet, args []string) (bool, int) {
 			return true, 2
 		}
 	}
-	if moved {
-		_ = fs.Parse(append([]string{"--"}, rest...))
-	}
+	_ = fs.Parse(append([]string{"--"}, rest...))
 	return false, 0
 }
 

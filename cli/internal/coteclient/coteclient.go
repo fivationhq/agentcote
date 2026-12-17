@@ -1019,16 +1019,16 @@ func missingHubRoute(path string, status int, raw []byte) bool {
 		return false
 	}
 	body := bytes.TrimSpace(raw)
-	if bytes.HasPrefix(body, []byte("<")) {
-		return true
+	switch status {
+	case http.StatusOK: // an old hub serves the dashboard page for unknown GET routes
+		return bytes.HasPrefix(body, []byte("<"))
+	case http.StatusNotFound: // AgentCote's own 404s always carry an "error" field
+		var e struct {
+			Error *string `json:"error"`
+		}
+		return json.Unmarshal(body, &e) != nil || e.Error == nil
 	}
-	if status != http.StatusNotFound {
-		return false
-	}
-	var e struct {
-		Error *string `json:"error"`
-	}
-	return json.Unmarshal(body, &e) == nil && e.Error == nil
+	return false
 }
 
 // HubVersion returns the hub's release version from GET /api/cote/version.

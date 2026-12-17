@@ -39,6 +39,10 @@ func runResetWithIO(args []string, stdin io.Reader, isTTY bool, stdout, stderr i
 	if done, code := parseFlags(fs, args); done {
 		return code
 	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "error: unexpected argument %q (to reset one profile use --profile <name>)\n", fs.Arg(0))
+		return 2
+	}
 
 	confirmed := *yesFlag || *yesShort
 	targetProfile := strings.TrimSpace(*profileFlag)

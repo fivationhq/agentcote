@@ -230,3 +230,23 @@ func TestUpdateHubVersionForceJSONRefreshHooksAnd404Hint(t *testing.T) {
 		t.Fatalf("expected friendly 404 hint, got %q", errBuf.String())
 	}
 }
+
+func TestIsNewerVersionPrerelease(t *testing.T) {
+	for _, c := range []struct {
+		cur, latest string
+		want        bool
+	}{
+		{"1.1.0-alpha.1", "1.1.0-beta.1", true},
+		{"1.1.0-beta.0", "1.1.0-beta.1", true},
+		{"1.1.0-beta.2", "1.1.0-beta.1", false},
+		{"1.1.0-beta.1", "1.1.0-beta.1", false},
+		{"1.1.0-beta.9", "1.1.0-beta.10", true},
+		{"1.1.0-beta.1", "1.1.0", true},
+		{"1.1.0", "1.1.0-beta.1", false},
+		{"1.0.0", "1.1.0-beta.1", true},
+	} {
+		if got := isNewerVersion(c.cur, c.latest); got != c.want {
+			t.Fatalf("isNewerVersion(%s, %s) = %v", c.cur, c.latest, got)
+		}
+	}
+}

@@ -14,6 +14,9 @@ func TestMissingHubRoute(t *testing.T) {
 		{"/api/cote/chat/action", 404, `{"error":"message_not_found"}`, false},
 		{"/api/cote/resources", 200, `{"accounts":[]}`, false},
 		{"/api/collections/x/records", 404, `{"message":"x"}`, false},
+		{"/api/cote/resources", 404, "404 page not found", true},
+		{"/api/cote/resources", 502, "<html>Bad Gateway</html>", false},
+		{"/api/cote/resources", 401, "<html>login</html>", false},
 	}
 	for _, c := range cases {
 		if got := missingHubRoute(c.path, c.status, []byte(c.body)); got != c.want {

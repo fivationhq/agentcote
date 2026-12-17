@@ -1314,7 +1314,7 @@ func TestCollabOwnPostsAreNotUnread(t *testing.T) {
 	for _, p := range []struct {
 		c   *Client
 		sid string
-	}{{nodeA, "sess-a"}, {nodeB, "sess-b"}} {
+	}{{nodeA, "sess-a"}, {nodeA, "sess-a2"}, {nodeB, "sess-b"}} {
 		if st, ev := p.c.Do(http.MethodPost, "/api/cote/event", map[string]any{
 			"harness_session_id": p.sid, "project_key": pk, "type": "session.start", "payload": map[string]any{},
 		}); st != http.StatusOK {
@@ -1338,8 +1338,10 @@ func TestCollabOwnPostsAreNotUnread(t *testing.T) {
 		}
 		return int(rooms["rooms"].([]any)[0].(map[string]any)["unread"].(float64))
 	}
-	if a, b := unread(nodeA, "sess-a"), unread(nodeB, "sess-b"); a != 0 || b != 1 {
-		t.Fatalf("unread: author=%d (want 0), peer=%d (want 1)", a, b)
+	// The read cursor is per machine and project, so another session of the author's
+	// machine in the same project does not see the post as unread either.
+	if a, a2, b := unread(nodeA, "sess-a"), unread(nodeA, "sess-a2"), unread(nodeB, "sess-b"); a != 0 || a2 != 0 || b != 1 {
+		t.Fatalf("unread: author=%d, author's machine=%d (want 0), peer=%d (want 1)", a, a2, b)
 	}
 	st, read := nodeA.Do(http.MethodGet, "/api/cote/chat/messages?room=general&project_key="+pk+"&session_id=sess-a&unread=1", nil)
 	if st != http.StatusOK || len(read["messages"].([]any)) != 0 {

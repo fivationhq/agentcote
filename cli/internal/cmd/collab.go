@@ -97,7 +97,7 @@ func RunCollab(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		"  cote collab\n  cote collab set info\n  cote collab set off\n  cote collab delegate off",
 	)
 
-	if done, code := parseFlags(fs, args); done {
+	if done, code := parseFlagsAnywhere(fs, args); done {
 		return code
 	}
 
@@ -123,6 +123,10 @@ func RunCollab(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	if len(rest) > 2 || (len(rest) == 1 && rest[0] != "status") || (len(rest) == 2 && rest[0] != "set" && rest[0] != "delegate") {
+		fmt.Fprintln(stderr, "error: usage: cote collab [status | set off|info|act | delegate on|off]")
+		return 2
+	}
 	if len(rest) == 0 || rest[0] == "status" {
 		level := profile.CollabCap
 		if level == "" {
@@ -308,7 +312,7 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")
 		jsonOut := fs.Bool("json", false, "output JSON")
-		if done, code := parseFlags(fs, subArgs); done {
+		if done, code := parseFlagsAnywhere(fs, subArgs); done {
 			return code
 		}
 		ctx, code, msg := resolveCollabSessionContext(*profileFlag, *harnessFlag, *sessionFlag)
@@ -342,7 +346,7 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")
 		jsonOut := fs.Bool("json", false, "output JSON")
-		if done, code := parseFlags(fs, subArgs); done {
+		if done, code := parseFlagsAnywhere(fs, subArgs); done {
 			return code
 		}
 		if fs.NArg() < 1 {
@@ -385,7 +389,7 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 		noAck := fs.Bool("no-ack", false, "do not advance this node's read cursor")
 		limitFlag := fs.Int("limit", 50, "maximum messages to fetch")
 		jsonOut := fs.Bool("json", false, "output JSON")
-		if done, code := parseFlags(fs, subArgs); done {
+		if done, code := parseFlagsAnywhere(fs, subArgs); done {
 			return code
 		}
 		room := "general"
@@ -516,7 +520,7 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")
 		jsonOut := fs.Bool("json", false, "output JSON")
-		if done, code := parseFlags(fs, subArgs); done {
+		if done, code := parseFlagsAnywhere(fs, subArgs); done {
 			return code
 		}
 		if fs.NArg() < 1 {
@@ -564,7 +568,7 @@ func RunPeers(args []string, stdout, stderr io.Writer) int {
 		"List non-isolated peer sessions in the current workspace (Beta, requires `cote collab set info`).",
 		"  cote peers\n  cote peers --json",
 	)
-	if done, code := parseFlags(fs, args); done {
+	if done, code := parseFlagsAnywhere(fs, args); done {
 		return code
 	}
 	ctx, code, msg := resolveCollabSessionContext(*profileFlag, *harnessFlag, *sessionFlag)

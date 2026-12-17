@@ -36,7 +36,7 @@ func RunMemory(args []string, stdout, stderr io.Writer) int {
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")
 		jsonOut := fs.Bool("json", false, "output JSON")
-		if done, code := parseFlags(fs, subArgs); done {
+		if done, code := parseFlagsAnywhere(fs, subArgs); done {
 			return code
 		}
 		filterKey := ""

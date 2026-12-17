@@ -284,6 +284,20 @@ func TestMachinePolicyRecorded(t *testing.T) {
 	if len(p) != 1 || p[0]["collab_ceiling"] != "info" || p[0]["require_signed"] != true || p[0]["remote_collab_change"] != "confirm" {
 		t.Fatalf("policy: %v", p)
 	}
+
+	// `cote collab/mode/trust` send the policy alone: it updates, and inventory is left as it was.
+	before := listRecs(t, hub, "node_resources", "id!=''")
+	nRes := len(listRecs(t, hub, "resources", "id!=''"))
+	policyOnly := map[string]any{"machine_policy": map[string]any{"collab_ceiling": "act", "remote_collab_change": "confirm", "auto_allowed": []any{}}}
+	if st, b := report(n, instA, policyOnly); st != 200 {
+		t.Fatalf("policy-only report: %d %v", st, b)
+	}
+	after := listRecs(t, hub, "node_resources", "id!=''")
+	p = listRecs(t, hub, "machine_policy", "installation='"+instA+"'")
+	if p[0]["collab_ceiling"] != "act" || len(after) != 1 || after[0]["reported_at"] != before[0]["reported_at"] ||
+		len(listRecs(t, hub, "resources", "id!=''")) != nRes {
+		t.Fatalf("policy-only report changed inventory: policy=%v before=%v after=%v", p, before, after)
+	}
 }
 
 func TestReportSecretInMachinePolicyRejected(t *testing.T) {

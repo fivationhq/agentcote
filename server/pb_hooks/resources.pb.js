@@ -167,7 +167,10 @@ routerAdd("POST", "/api/cote/resources/report", (e) => {
       rec.set("quotas", mergedQuotas);
     }
 
-    rec.set("reported_at", new DateTime());
+    // A policy-only report (sent after `cote collab/mode/trust`) must not make old inventory look fresh.
+    const inventory = ["hardware", "local_models", "cloud_tools", "api_access", "session_items", "quotas", "remove_session_item"]
+      .some((k) => body[k] !== undefined && body[k] !== null);
+    if (inventory || rec.isNew()) rec.set("reported_at", new DateTime());
     txApp.save(rec);
 
     const hub = require(`${__hooks}/lib/resource_hub.js`);
