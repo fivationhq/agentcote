@@ -283,8 +283,17 @@ func TestCollabFlagsAfterSubcommand(t *testing.T) {
 	if !cfg.Profiles["work"].HubWorkInline || cfg.Profiles["prod"].HubWorkInline {
 		t.Fatalf("only profile work should change: work=%v prod=%v", cfg.Profiles["work"].HubWorkInline, cfg.Profiles["prod"].HubWorkInline)
 	}
-	if code := RunCollab([]string{"set", "act", "-y", "--profile", "work"}, strings.NewReader(""), &out, &errBuf); code != 0 {
-		t.Fatalf("set act -y --profile work: %d %s", code, errBuf.String())
+	if code := RunCollab([]string{"set", "act", "--profile", "work", "-y"}, strings.NewReader(""), &out, &errBuf); code != 0 {
+		t.Fatalf("set act --profile work -y: %d %s", code, errBuf.String())
+	}
+	done := make(chan int, 1)
+	go func() {
+		done <- RunCollab([]string{"status", "-"}, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("collab status - hangs")
 	}
 	cfg, _ = config.Load()
 	if cfg.Profiles["work"].CollabCap != config.CollabAct || cfg.Profiles["prod"].CollabCap != config.CollabInfo {

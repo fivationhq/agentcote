@@ -90,6 +90,7 @@ func RunCollab(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	profileFlag := fs.String("profile", "", "profile name")
 	yesFlag := fs.Bool("yes", false, "skip interactive TTY confirmation for collab set act")
+	fs.BoolVar(yesFlag, "y", false, "short for --yes")
 	setUsage(fs,
 		"cote collab [status | set off|info|act | delegate on|off] [--yes] [--profile <name>]",
 		"Inspect or set the local opt-in collaboration level (Beta, default: off), and whether hub work is delegated (default: on).",
@@ -103,18 +104,18 @@ func RunCollab(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// Flags may also follow the subcommand (`cote collab delegate off --profile work`, `set act -y`).
 	var rest []string
 	for tail := fs.Args(); len(tail) > 0; {
-		if !strings.HasPrefix(tail[0], "-") {
-			rest = append(rest, tail[0])
-			tail = tail[1:]
-			continue
+		if strings.HasPrefix(tail[0], "-") {
+			if err := fs.Parse(tail); err != nil {
+				return 2
+			}
+			if next := fs.Args(); len(next) < len(tail) {
+				tail = next
+				continue
+			}
 		}
-		if tail[0] == "-y" {
-			tail[0] = "--yes"
-		}
-		if err := fs.Parse(tail); err != nil {
-			return 2
-		}
-		tail = fs.Args()
+		// Not a flag, or one the parser leaves alone (a bare "-"): treat it as an argument.
+		rest = append(rest, tail[0])
+		tail = tail[1:]
 	}
 
 	cfg, err := config.Load()
