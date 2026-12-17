@@ -567,18 +567,33 @@ func isNewerVersion(current, latest string) bool {
 		if cIDs[i] == lIDs[i] {
 			continue
 		}
-		cn, cErr := strconv.Atoi(cIDs[i])
-		ln, lErr := strconv.Atoi(lIDs[i])
+		cNum, lNum := isDigits(cIDs[i]), isDigits(lIDs[i])
 		switch {
-		case cErr == nil && lErr == nil:
-			return ln > cn
-		case cErr == nil || lErr == nil:
-			return cErr == nil // numeric identifiers sort before alphanumeric ones
+		case cNum && lNum: // compare by length first, so no size limit
+			c, l := strings.TrimLeft(cIDs[i], "0"), strings.TrimLeft(lIDs[i], "0")
+			if len(c) != len(l) {
+				return len(l) > len(c)
+			}
+			return l > c
+		case cNum || lNum:
+			return cNum // numeric identifiers sort before alphanumeric ones
 		default:
 			return lIDs[i] > cIDs[i]
 		}
 	}
 	return len(lIDs) > len(cIDs)
+}
+
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func prerelease(v string) string {

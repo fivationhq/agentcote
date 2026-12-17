@@ -244,6 +244,8 @@ func TestIsNewerVersionPrerelease(t *testing.T) {
 		{"1.1.0-beta.1", "1.1.0", true},
 		{"1.1.0", "1.1.0-beta.1", false},
 		{"1.0.0", "1.1.0-beta.1", true},
+		{"1.1.0-alpha", "1.1.0-999999999999999999999999", false},
+		{"1.1.0-1", "1.1.0-999999999999999999999999", true},
 	} {
 		if got := isNewerVersion(c.cur, c.latest); got != c.want {
 			t.Fatalf("isNewerVersion(%s, %s) = %v", c.cur, c.latest, got)

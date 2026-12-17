@@ -1347,4 +1347,26 @@ func TestCollabOwnPostsAreNotUnread(t *testing.T) {
 	if st != http.StatusOK || len(read["messages"].([]any)) != 0 {
 		t.Fatalf("author --unread read should be empty: %d %v", st, read)
 	}
+
+	// Own posts are filtered before the limit: with the own post first, limit=1 still finds the peer's.
+	roomID := sent["message"].(map[string]any)["room"].(string)
+	st, ownerMsg := owner.Do(http.MethodPost, "/api/cote/chat/owner-send", map[string]any{"room_id": roomID, "body": "from owner", "kind": "note"})
+	if st != http.StatusOK {
+		t.Fatalf("owner-send: %d %v", st, ownerMsg)
+	}
+	st, read = nodeA.Do(http.MethodGet, "/api/cote/chat/messages?room=general&project_key="+pk+"&session_id=sess-a&unread=1&limit=1", nil)
+	if msgs := read["messages"].([]any); st != http.StatusOK || len(msgs) != 1 || msgs[0].(map[string]any)["body"] != "from owner" {
+		t.Fatalf("author --unread --limit 1 should return the owner post: %d %v", st, read)
+	}
+
+	// Counts come from existing rows, so a deleted (expired) message stops counting as unread.
+	if b := unread(nodeB, "sess-b"); b != 2 {
+		t.Fatalf("peer unread before delete = %d, want 2", b)
+	}
+	if st, res := hub.Super.Do(http.MethodDelete, "/api/collections/room_messages/records/"+msgID, nil); st != http.StatusNoContent {
+		t.Fatalf("delete: %d %v", st, res)
+	}
+	if b := unread(nodeB, "sess-b"); b != 1 {
+		t.Fatalf("peer unread after delete = %d, want 1", b)
+	}
 }

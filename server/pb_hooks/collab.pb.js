@@ -45,7 +45,7 @@ routerAdd("GET", "/api/cote/chat/rooms", (e) => {
       const cur = h.getCursorSeq(txApp, r.id, node.id, proj.id);
       const lastSeq = r.getInt("last_seq");
       const unread = lastSeq > cur.seq
-        ? Math.max(0, lastSeq - cur.seq - h.ownPostsAfter(txApp, r.id, cur.seq, node.id, proj.id).length)
+        ? txApp.countRecords("room_messages", h.messagesAfterExp(r.id, cur.seq, node.id, proj.id, true))
         : 0;
       out.push({
         id: r.id,
@@ -115,21 +115,13 @@ routerAdd("GET", "/api/cote/chat/messages", (e) => {
       sinceSeq = cur.seq;
     }
 
-    const msgs = txApp.findRecordsByFilter(
-      "room_messages",
-      'room = {:room} && status = "published" && seq > {:since}',
-      "+seq",
-      limit,
-      0,
-      { room: room.id, since: sinceSeq }
-    ) || [];
-    // --unread leaves out this machine's own posts in this project (the cursor's scope);
-    // the cursor still moves past them. A full read shows them for context.
-    const own = Object.create(null);
-    if (unreadOnly && rawSince === "") {
-      const mine = h.ownPostsAfter(txApp, room.id, sinceSeq, node.id, proj.id);
-      for (let i = 0; i < mine.length; i++) own[mine[i].id] = true;
-    }
+    // --unread leaves out this machine's own posts in this project; a full read shows them.
+    const msgs = arrayOf(new Record());
+    txApp.recordQuery("room_messages")
+      .andWhere(h.messagesAfterExp(room.id, sinceSeq, node.id, proj.id, unreadOnly && rawSince === ""))
+      .orderBy("seq ASC")
+      .limit(limit)
+      .all(msgs);
 
     const out = [];
     let maxSeq = cur.seq;
@@ -137,7 +129,6 @@ routerAdd("GET", "/api/cote/chat/messages", (e) => {
       const m = msgs[i];
       const s = m.getInt("seq");
       if (s > maxSeq) maxSeq = s;
-      if (own[m.id]) continue;
       out.push(h.serializeMessage(m));
     }
 
