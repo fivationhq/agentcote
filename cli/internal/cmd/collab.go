@@ -81,16 +81,19 @@ func isInteractiveStdin(r io.Reader) bool {
 	return (info.Mode() & os.ModeCharDevice) != 0
 }
 
-// RunCollab implements `cote collab [status | set off|info|act] [--yes] [--profile P]`.
+// hubWorkDelegateHint tells a session to keep hub work out of its main conversation.
+const hubWorkDelegateHint = "Handle hub work in a subagent or background job and post one summary line here."
+
+// RunCollab implements `cote collab [status | set off|info|act | delegate on|off] [--yes] [--profile P]`.
 func RunCollab(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("collab", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	profileFlag := fs.String("profile", "", "profile name")
 	yesFlag := fs.Bool("yes", false, "skip interactive TTY confirmation for collab set act")
 	setUsage(fs,
-		"cote collab [status | set off|info|act] [--yes] [--profile <name>]",
-		"Inspect or set the local opt-in collaboration level (Beta, default: off).",
-		"  cote collab\n  cote collab set info\n  cote collab set off",
+		"cote collab [status | set off|info|act | delegate on|off] [--yes] [--profile <name>]",
+		"Inspect or set the local opt-in collaboration level (Beta, default: off), and whether hub work is delegated (default: on).",
+		"  cote collab\n  cote collab set info\n  cote collab set off\n  cote collab delegate off",
 	)
 
 	if done, code := parseFlags(fs, args); done {
@@ -142,11 +145,31 @@ func RunCollab(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		case config.CollabAct:
 			fmt.Fprintln(stdout, "Agents here can also accept tasks from others, within this machine's limits and your approval rules.")
 		}
+		if profile.HubWorkInline {
+			fmt.Fprintln(stdout, "Hub work: inline. Sessions handle hub work in their main conversation.")
+		} else {
+			fmt.Fprintln(stdout, "Hub work: delegate. Sessions are told to handle hub work in a subagent or background job.")
+		}
+		return 0
+	}
+
+	if rest[0] == "delegate" {
+		if len(rest) < 2 || (rest[1] != "on" && rest[1] != "off") {
+			fmt.Fprintln(stderr, "error: usage: cote collab delegate on|off")
+			return 2
+		}
+		profile.HubWorkInline = rest[1] == "off"
+		cfg.Profiles[pName] = *profile
+		if err := cfg.Save(); err != nil {
+			fmt.Fprintf(stderr, "error: save config: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Hub work delegation %s (profile %q).\n", rest[1], pName)
 		return 0
 	}
 
 	if rest[0] != "set" || len(rest) < 2 {
-		fmt.Fprintln(stderr, "error: usage: cote collab [status | set off|info|act]")
+		fmt.Fprintln(stderr, "error: usage: cote collab [status | set off|info|act | delegate on|off]")
 		return 2
 	}
 
@@ -576,7 +599,7 @@ func RunPeers(args []string, stdout, stderr io.Writer) int {
 
 // printCollabUnreadHint prints a compact 1-line unread chat summary on best-effort
 // basis during interactive `cote inbox` runs when local collab is enabled.
-func printCollabUnreadHint(w io.Writer, client *coteclient.Client, token, projectKey, sessionID, collabCap string) {
+func printCollabUnreadHint(w io.Writer, client *coteclient.Client, token, projectKey, sessionID, collabCap string, delegate bool) {
 	if collabCap == "" || collabCap == config.CollabOff || client == nil || token == "" || projectKey == "" {
 		return
 	}
@@ -591,6 +614,10 @@ func printCollabUnreadHint(w io.Writer, client *coteclient.Client, token, projec
 		}
 	}
 	if len(parts) > 0 {
-		fmt.Fprintf(w, "Chat: %s\n", strings.Join(parts, "; "))
+		hint := ""
+		if delegate {
+			hint = " " + hubWorkDelegateHint
+		}
+		fmt.Fprintf(w, "Chat: %s.%s\n", strings.Join(parts, "; "), hint)
 	}
 }

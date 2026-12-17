@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"agentcote/cli/internal/config"
 	"agentcote/cli/internal/coteclient"
@@ -223,5 +224,46 @@ func TestCollabStatusExplainsLevel(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("%s: status output %q lacks %q", level, out.String(), want)
 		}
+	}
+}
+
+func TestCollabDelegateToggleAndHint(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"rooms": []map[string]any{{"id": "r1", "name": "general", "unread": 2}}})
+	}))
+	defer srv.Close()
+	setupCollabCLIEnv(t, srv.URL, config.CollabInfo)
+
+	var out, errBuf bytes.Buffer
+	if code := RunCollab([]string{"status"}, strings.NewReader(""), &out, &errBuf); code != 0 || !strings.Contains(out.String(), "Hub work: delegate") {
+		t.Fatalf("default status should say delegate: %d %q %s", code, out.String(), errBuf.String())
+	}
+	client := coteclient.New(srv.URL, 5*time.Second)
+	out.Reset()
+	printCollabUnreadHint(&out, client, "tok", "pk", "s1", config.CollabInfo, true)
+	if !strings.Contains(out.String(), "2 unread in #general") || !strings.Contains(out.String(), "in a subagent or background job") {
+		t.Fatalf("delegated hint missing: %q", out.String())
+	}
+	out.Reset()
+	printCollabUnreadHint(&out, client, "tok", "pk", "s1", config.CollabInfo, false)
+	if strings.Contains(out.String(), "subagent") {
+		t.Fatalf("inline hint must not mention subagents: %q", out.String())
+	}
+
+	out.Reset()
+	if code := RunCollab([]string{"delegate", "off"}, strings.NewReader(""), &out, &errBuf); code != 0 {
+		t.Fatalf("delegate off failed: %d %s", code, errBuf.String())
+	}
+	cfg, _ := config.Load()
+	if p, _ := cfg.Active(""); !p.HubWorkInline {
+		t.Fatal("delegate off was not saved")
+	}
+	out.Reset()
+	RunCollab([]string{"status"}, strings.NewReader(""), &out, &errBuf)
+	if !strings.Contains(out.String(), "Hub work: inline") {
+		t.Fatalf("status after off: %q", out.String())
+	}
+	if code := RunCollab([]string{"delegate", "maybe"}, strings.NewReader(""), &out, &errBuf); code != 2 {
+		t.Fatalf("bad value should exit 2, got %d", code)
 	}
 }

@@ -276,7 +276,7 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if !hl.Active && profile != nil && profile.CollabCap != "" && profile.CollabCap != config.CollabOff {
 		if ctx, code, _ := resolveCollabSessionContext(*profileFlag, *harnessFlag, sessionID); code == 0 {
-			printCollabUnreadHint(stdout, ctx.Client, ctx.Token, ctx.ProjectKey, ctx.SessionID, ctx.CollabCap)
+			printCollabUnreadHint(stdout, ctx.Client, ctx.Token, ctx.ProjectKey, ctx.SessionID, ctx.CollabCap, !profile.HubWorkInline)
 		}
 	}
 	return 0

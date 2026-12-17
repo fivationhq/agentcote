@@ -56,9 +56,11 @@ func IsDebugEnabled(cfg *Config) bool {
 
 // Profile describes a single hub target and its enrolled nodes.
 type Profile struct {
-	HubURL               string             `json:"hub_url"`
-	ModeCap              string             `json:"mode_cap"`
-	CollabCap            string             `json:"collab_cap,omitempty"`
+	HubURL    string `json:"hub_url"`
+	ModeCap   string `json:"mode_cap"`
+	CollabCap string `json:"collab_cap,omitempty"`
+	// HubWorkInline turns off the default advice to handle hub work in a subagent or background job.
+	HubWorkInline        bool               `json:"hub_work_inline,omitempty"`
 	OwnerPubKey          string             `json:"owner_pub_key,omitempty"`
 	OwnerKeyID           string             `json:"owner_key_id,omitempty"`
 	RequireSignedControl bool               `json:"require_signed_control,omitempty"`

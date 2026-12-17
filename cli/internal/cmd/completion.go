@@ -63,7 +63,7 @@ _cote() {
     'scan:Discover local git repos and optionally register them'
     'status:Emit a short status update for the current session'
     'mode:Inspect or set local mode (monitor or control)'
-    'collab:Inspect or set local opt-in collaboration level (Beta)'
+    'collab:Inspect or set local collaboration level and hub work delegation (Beta)'
     'chat:Read or post in workspace collaboration chatrooms (Beta)'
     'peers:List non-isolated peer sessions in the current workspace (Beta)'
     'memory:List or propose curated shared workspace memory entries (Beta)'
@@ -229,7 +229,7 @@ complete -c cote -n "__fish_use_subcommand" -a "context" -d "Show current projec
 complete -c cote -n "__fish_use_subcommand" -a "scan" -d "Discover local git repos and optionally register them"
 complete -c cote -n "__fish_use_subcommand" -a "status" -d "Emit a short status update for the current session"
 complete -c cote -n "__fish_use_subcommand" -a "mode" -d "Inspect or set local mode (monitor or control)"
-complete -c cote -n "__fish_use_subcommand" -a "collab" -d "Inspect or set local opt-in collaboration level (Beta)"
+complete -c cote -n "__fish_use_subcommand" -a "collab" -d "Inspect or set local collaboration level and hub work delegation (Beta)"
 complete -c cote -n "__fish_use_subcommand" -a "chat" -d "Read or post in workspace collaboration chatrooms (Beta)"
 complete -c cote -n "__fish_use_subcommand" -a "peers" -d "List non-isolated peer sessions in the current workspace (Beta)"
 complete -c cote -n "__fish_use_subcommand" -a "memory" -d "List or propose curated shared workspace memory entries (Beta)"
