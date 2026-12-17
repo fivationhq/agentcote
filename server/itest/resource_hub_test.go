@@ -785,10 +785,21 @@ func TestInstallationIsPinnedOnFirstSet(t *testing.T) {
 	if st, b := report(n, instA, hwModelReport()); st != 200 {
 		t.Fatalf("first report: %d %v", st, b)
 	}
-	// A later, different id is ignored on every route: resource reports and /me.
+	hwBefore := oneRes(t, hub, "machine:"+instA+"/hardware")["updated"]
+	// A resource report under a different id is refused, so it cannot overwrite machine A.
 	body := hwModelReport()
+	body["hardware"] = map[string]any{"os": "linux", "cpus": 2}
 	body["machine_policy"] = map[string]any{"collab_ceiling": "act", "remote_collab_change": "direct"}
-	report(n, instB, body)
+	if st, b := report(n, instB, body); st != http.StatusConflict || b["error"] != "installation_mismatch" {
+		t.Fatalf("mismatched report: want 409 installation_mismatch, got %d %v", st, b)
+	}
+	if got := oneRes(t, hub, "machine:"+instA+"/hardware")["updated"]; got != hwBefore {
+		t.Fatalf("machine A hardware was rewritten by a mismatched report")
+	}
+	if len(listRecs(t, hub, "machine_policy", "installation='"+instA+"'")) != 0 {
+		t.Fatalf("a mismatched report wrote machine A's policy")
+	}
+	// /me ignores a different id.
 	n.DoWithHeaders(http.MethodGet, "/api/cote/me", nil, map[string]string{"X-Cote-Install": instB})
 	if got := nodeInst(); got != instA {
 		t.Fatalf("installation changed to %q, want pinned %q", got, instA)
@@ -804,5 +815,40 @@ func TestInstallationIsPinnedOnFirstSet(t *testing.T) {
 	report(n, instB, hwModelReport())
 	if got := nodeInst(); got != instB {
 		t.Fatalf("after reset, installation = %q, want %q", got, instB)
+	}
+}
+
+func TestNodeAccountSwitchReplacesPlanAccess(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	n1, _ := hub.NewNode(t, ws)
+	n2, _ := hub.NewNode(t, ws)
+	q := func(h, fp string) map[string]any {
+		m := map[string]any{"harness": h, "plan": "Max"}
+		if fp != "" {
+			m["account_fingerprint"] = fp
+		}
+		return map[string]any{"quotas": []any{m}}
+	}
+	fpA, fpB := "0123456789abcdef", "fedcba9876543210"
+	report(n1, instA, q("claude-code", ""))
+	report(n1, instA, q("claude-code", fpA))
+	report(n2, instB, q("claude-code", fpA))
+	report(n1, instA, q("claude-code", fpB))
+	report(n1, instA, q("codex", fpA))
+	a := oneRes(t, hub, "account:claude-code:"+fpA)["id"].(string)
+	b := oneRes(t, hub, "account:claude-code:"+fpB)["id"].(string)
+	if accessCount(t, hub, a) != 1 {
+		t.Fatalf("account A should keep only node 2, got %d rows", accessCount(t, hub, a))
+	}
+	if accessCount(t, hub, b) != 1 {
+		t.Fatalf("account B should have node 1")
+	}
+	if got := len(listRecs(t, hub, "resource_access", "resource.key~'/plan:claude-code'")); got != 0 {
+		t.Fatalf("node 1's unfingerprinted plan should be dropped, %d rows left", got)
+	}
+	if accessCount(t, hub, oneRes(t, hub, "account:codex:"+fpA)["id"].(string)) != 1 {
+		t.Fatalf("a plan for another harness must not be replaced")
 	}
 }

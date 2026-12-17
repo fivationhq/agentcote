@@ -213,8 +213,8 @@ func TestCollabSetAndChatPeersFlow(t *testing.T) {
 
 func TestCollabStatusExplainsLevel(t *testing.T) {
 	for level, want := range map[string]string{
-		config.CollabInfo: "can read team chat and notices, but never take tasks",
-		config.CollabAct:  "can also accept tasks from others",
+		config.CollabInfo: "read team chat and notices, but not claim action cards",
+		config.CollabAct:  "claim action cards the owner approved",
 	} {
 		setupCollabCLIEnv(t, "http://127.0.0.1:1", level)
 		var out, errBuf bytes.Buffer

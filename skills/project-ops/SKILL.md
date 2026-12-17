@@ -112,4 +112,6 @@ Hub work is anything that arrives from the hub: unread chat, notices and, later,
 - With no subagents or background jobs (for example Codex), handle it inline and keep it short.
 - If `cote collab status` shows `Hub work: inline` (the owner ran `cote collab delegate off`), handle hub work in the main conversation.
 
+For Claude Code and Codex, `cote resources quota` sends a hash of the local account id so machines on one account share a row. Codex's id is the ChatGPT workspace, so Team seats in one workspace share one Codex row; tell the owner if their numbers look mixed.
+
 Subscription limits shown in the hub carry their source (reported or owner) and age, and are marked stale after `refresh_interval_min`. Treat a stale limit as a hint, and rerun `cote resources quota ... --push` to refresh it.

@@ -2407,10 +2407,11 @@ export function resourcesEmptyState(doc, onClear, filtered = true) {
 
 // Read-only security overview (stage 1): Collaboration, Signatures, Machines. Text only, nothing editable.
 // What each collaboration level allows, as shown to the owner. Mirrors cli/internal/cmd/collab.go.
+// These are limits the cote CLI enforces on that machine, not hub-side checks.
 export const COLLAB_LEVEL_MEANING = {
-  off: 'Agents on this machine never join collaboration.',
-  info: 'Agents on this machine can read team chat and notices, but never take tasks.',
-  act: 'Agents on this machine can also accept tasks from others, within this machine\'s limits and your approval rules.',
+  off: 'The cote CLI on this machine keeps its agents out of collaboration.',
+  info: 'The cote CLI on this machine lets its agents read team chat and notices, but not claim action cards or tasks.',
+  act: 'The cote CLI on this machine also lets its agents claim action cards you approved (tasks from others come later).',
 };
 
 export function renderSecurityOverview(doc, data) {

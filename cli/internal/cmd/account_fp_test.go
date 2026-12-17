@@ -20,6 +20,7 @@ func writeFile(t *testing.T, path, body string) {
 func TestAccountFingerprint(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("CODEX_HOME", "")
 	writeFile(t, filepath.Join(home, ".claude.json"), `{"oauthAccount":{"accountUuid":"11111111-2222-3333-4444-555555555555","emailAddress":"a@example.com"}}`)
@@ -30,8 +31,11 @@ func TestAccountFingerprint(t *testing.T) {
 	if !hex16.MatchString(cc) {
 		t.Fatalf("claude-code fingerprint %q is not 16 hex", cc)
 	}
-	if accountFingerprint("Claude-Code") != cc {
-		t.Fatal("harness name must be case-insensitive")
+	if accountFingerprint("Claude-Code") != cc || accountFingerprint("claude") != cc {
+		t.Fatal("claude, Claude-Code and claude-code must give the same fingerprint")
+	}
+	if canonicalHarness(" Claude ") != "claude-code" || canonicalHarness("Codex") != "codex" {
+		t.Fatal("canonicalHarness must lowercase and map claude to claude-code")
 	}
 	cx := accountFingerprint("codex")
 	if !hex16.MatchString(cx) || cx == cc {
@@ -44,6 +48,7 @@ func TestAccountFingerprint(t *testing.T) {
 	// Same id on another machine (other HOME) gives the same fingerprint.
 	home2 := t.TempDir()
 	t.Setenv("HOME", home2)
+	t.Setenv("USERPROFILE", home2)
 	writeFile(t, filepath.Join(home2, ".claude.json"), `{"oauthAccount":{"accountUuid":"11111111-2222-3333-4444-555555555555"}}`)
 	if accountFingerprint("claude-code") != cc {
 		t.Fatal("same account id must give the same fingerprint on every machine")
@@ -58,8 +63,27 @@ func TestAccountFingerprint(t *testing.T) {
 	}
 
 	// Missing or malformed files give no fingerprint (per-machine row, as before).
+	// Same person in another organization is another subscription.
+	writeFile(t, filepath.Join(cfgDir, ".claude.json"), `{"oauthAccount":{"accountUuid":"11111111-2222-3333-4444-555555555555","organizationUuid":"org-demo-2"}}`)
+	if got := accountFingerprint("claude-code"); got == cc || !hex16.MatchString(got) {
+		t.Fatalf("a different organization must give a different fingerprint, got %q", got)
+	}
+
+	// A non-regular file (directory here) is not read.
+	if err := os.Remove(filepath.Join(cfgDir, ".claude.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(cfgDir, ".claude.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if accountFingerprint("claude-code") != "" {
+		t.Fatal("a non-regular file must give no fingerprint")
+	}
+
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	t.Setenv("HOME", t.TempDir())
+	empty := t.TempDir()
+	t.Setenv("HOME", empty)
+	t.Setenv("USERPROFILE", empty)
 	if accountFingerprint("claude-code") != "" || accountFingerprint("codex") != "" {
 		t.Fatal("missing files must give no fingerprint")
 	}

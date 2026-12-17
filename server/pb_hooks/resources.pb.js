@@ -39,6 +39,9 @@ routerAdd("POST", "/api/cote/resources/report", (e) => {
   $app.runInTransaction((txApp) => {
     // The installation id must be on the node record before keys are derived from it.
     const freshNode = txApp.findRecordById("nodes", node.id);
+    const pinned = freshNode.getString("installation");
+    // A node is pinned to its first installation id; a report under another id must not write that machine's rows.
+    if (telemetry.installation && pinned && pinned !== telemetry.installation) throw new Error("installation_mismatch");
     if (util.applyNodeTelemetry(freshNode, telemetry)) txApp.save(freshNode);
     const existing = txApp.findRecordsByFilter(
       "node_resources",
@@ -193,6 +196,12 @@ routerAdd("POST", "/api/cote/resources/report", (e) => {
   });
   } catch (err) {
     if (String(err).indexOf("secret_rejected") >= 0) return e.json(400, { error: "secret_rejected" });
+    if (String(err).indexOf("installation_mismatch") >= 0) {
+      return e.json(409, {
+        error: "installation_mismatch",
+        message: "This node belongs to another installation. Re-enroll it on this machine (cote enroll), or ask the owner to clear the node's installation.",
+      });
+    }
     throw err;
   }
 

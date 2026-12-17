@@ -548,10 +548,12 @@ routerAdd("GET", "/api/cote/me", (e) => {
   const telemetry = util.extractNodeTelemetry(e, null);
   if (telemetry.modeCap || telemetry.cliVersion || telemetry.signingPolicy || telemetry.installation) {
     try {
-      const freshNode = $app.findRecordById("nodes", node.id);
-      if (util.applyNodeTelemetry(freshNode, telemetry)) {
-        $app.save(freshNode);
-      }
+      // One transaction: read, check and save together, so a stale read cannot overwrite a pin or a revocation.
+      $app.runInTransaction((txApp) => {
+        const freshNode = txApp.findRecordById("nodes", node.id);
+        if (freshNode.getBool("revoked")) return;
+        if (util.applyNodeTelemetry(freshNode, telemetry)) txApp.save(freshNode);
+      });
     } catch (_) {
       // ignore telemetry persistence errors
     }

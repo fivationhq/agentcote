@@ -141,9 +141,9 @@ func RunCollab(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		case config.CollabOff:
 			fmt.Fprintln(stdout, "Peer chat and workspace discovery are disabled locally. Run `cote collab set info` to opt in.")
 		case config.CollabInfo:
-			fmt.Fprintln(stdout, "Agents here can read team chat and notices, but never take tasks.")
+			fmt.Fprintln(stdout, "cote lets agents here read team chat and notices, but not claim action cards or tasks.")
 		case config.CollabAct:
-			fmt.Fprintln(stdout, "Agents here can also accept tasks from others, within this machine's limits and your approval rules.")
+			fmt.Fprintln(stdout, "cote also lets agents here claim action cards the owner approved (tasks from others come later).")
 		}
 		if profile.HubWorkInline {
 			fmt.Fprintln(stdout, "Hub work: inline. Sessions handle hub work in their main conversation.")

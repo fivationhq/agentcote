@@ -255,6 +255,8 @@ func RunResources(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "")
 		fmt.Fprintln(stdout, "Report non-secret local/cloud resources, credits, and subscription quotas to your hub (Beta).")
 		fmt.Fprintln(stdout, "Never pass API keys, tokens, or secrets; AgentCote checks env-var presence only.")
+		fmt.Fprintln(stdout, "quota for Claude Code or Codex also reads the local account id and sends only its hash,")
+		fmt.Fprintln(stdout, "so machines on one account share a row (a Codex Team workspace shares one row for all seats).")
 		fmt.Fprintln(stdout, "")
 		fmt.Fprintln(stdout, "Subcommands:")
 		fmt.Fprintln(stdout, "  scan    Probe local hardware, Ollama/LM Studio models, cloud CLIs, and API presence")
@@ -424,7 +426,7 @@ func RunResources(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		entry := coteclient.QuotaEntry{
-			Harness:            strings.TrimSpace(*harnessTarget),
+			Harness:            canonicalHarness(*harnessTarget),
 			Plan:               strings.TrimSpace(*planFlag),
 			Credits:            strings.TrimSpace(*creditsFlag),
 			ResetAt:            resetISO,

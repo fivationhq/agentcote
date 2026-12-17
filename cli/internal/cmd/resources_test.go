@@ -148,12 +148,17 @@ func TestResourcesAddQuotaMemoryAndClaimCLI(t *testing.T) {
 
 	// 2b. A Claude Code quota carries the hashed account id, never the id itself.
 	ccDir := t.TempDir()
+	t.Setenv("HOME", ccDir)
+	t.Setenv("USERPROFILE", ccDir)
 	t.Setenv("CLAUDE_CONFIG_DIR", ccDir)
 	writeFile(t, filepath.Join(ccDir, ".claude.json"), `{"oauthAccount":{"accountUuid":"11111111-2222-3333-4444-555555555555"}}`)
-	if code := RunResources([]string{"quota", "--harness", "claude-code", "--plan", "Max", "--used", "40"}, &out, &errBuf); code != 0 {
+	if code := RunResources([]string{"quota", "--harness", "Claude", "--plan", "Max", "--used", "40"}, &out, &errBuf); code != 0 {
 		t.Fatalf("resources quota (claude-code) failed: %d %s", code, errBuf.String())
 	}
 	quotas, _ = lastReport["quotas"].([]any)
+	if h := quotas[0].(map[string]any)["harness"]; h != "claude-code" {
+		t.Fatalf("harness should be sent as claude-code, got %v", h)
+	}
 	fp, _ := quotas[0].(map[string]any)["account_fingerprint"].(string)
 	if fp == "" || fp != accountFingerprint("claude-code") {
 		t.Fatalf("expected account_fingerprint %q, got %v", accountFingerprint("claude-code"), quotas[0])

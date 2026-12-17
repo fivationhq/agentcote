@@ -83,7 +83,7 @@ function planItems(node, merged, body, installation) {
   for (const q of present.plan ? merged.quotas || [] : []) {
     if (!q || !q.harness || !qIn[String(q.harness).toLowerCase()]) continue;
     const fp = q.account_fingerprint || "";
-    add("plan", { name: String(q.harness), fingerprint: fp }, `${q.harness}${q.plan ? " " + q.plan : ""}`,
+    add("plan", { name: String(q.harness).toLowerCase(), fingerprint: fp }, `${q.harness}${q.plan ? " " + q.plan : ""}`,
       { plan: q.plan || "", note: q.note || "", source: q.source || "" },
       { scope: scopeOf(fp), q, limitText: q.plan ? cap(q.plan) : undefined, credits: q.credits ? cap(q.credits) : undefined });
   }
@@ -192,6 +192,10 @@ function upsertFromReport(txApp, node, merged, body, machinePolicy, nowIso) {
   const have = txApp.findRecordsByFilter("resource_access", "node = {:n}", "", 2000, 0, { n: node.id }) || [];
   const haveByRes = {};
   for (const a of have) haveByRes[a.getString("resource")] = a;
+  // A node has one plan per harness: reporting a plan (new account or none) replaces its other plans for that harness.
+  const planHarness = (key) => { const m = /^account:([^:]+):|\/plan:(.+)$/.exec(key || ""); return m ? m[1] || m[2] : ""; };
+  const reportedPlanHarness = {};
+  for (const k of Object.keys(wanted)) if (planHarness(k)) reportedPlanHarness[planHarness(k)] = true;
   const wantedIds = {};
   for (const k of Object.keys(wanted)) {
     wantedIds[wanted[k]] = true;
@@ -213,7 +217,8 @@ function upsertFromReport(txApp, node, merged, body, machinePolicy, nowIso) {
     const k = r ? r.getString("kind") : "";
     const replaced = k === "hardware" || k === "local_model" || k === "cloud_cli" || k === "api";
     const removedCredit = k === "credit" && rm && r.getString("name") === rm;
-    if (r && ((replaced && plan.present[k]) || removedCredit)) {
+    const replacedPlan = k === "plan" && reportedPlanHarness[planHarness(r.getString("key"))];
+    if (r && ((replaced && plan.present[k]) || removedCredit || replacedPlan)) {
       txApp.delete(a);
       accessRemoved++;
     }
