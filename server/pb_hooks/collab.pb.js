@@ -1,6 +1,6 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-// v1.1.0-beta.1 opt-in inter-session collaboration routes.
+// Opt-in inter-session collaboration routes (since 1.1).
 // All new collections (rooms, room_members, room_cursors, room_messages) have
 // OWNER_RULE-only collection rules; nodes access chat strictly through these
 // checked /api/cote/chat/* and /api/cote/peers routes.

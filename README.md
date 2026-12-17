@@ -19,6 +19,7 @@
 - **Any model, any account.** Run local open models (Ollama, vLLM, LM Studio) with no subscription, or mix accounts and subscriptions across agents. The hub never holds your vendor logins.
 - **Every machine in one place.** Laptop, desktop, GPU server and cloud containers all report to one hub you own.
 - **Steer from your phone.** See which session needs you, answer its question or queue its next instruction, optionally with signed control messages.
+- **Let sessions work together, if you choose.** Opted-in sessions share a chat room, notes you have verified and short claims on branches or files, and you can see which machines, local models and plan limits are free.
 
 AgentCote is a small hub you run yourself. Each agent session checks in to it, the way a homing pigeon returns to its cote, and reports its project, whether it's working, idle or waiting for you, and a short status. Sessions are grouped into **workspaces**, for example one per client plus your personal work.
 
@@ -100,7 +101,7 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 | **No vendor credentials** | The hub never holds your Anthropic, OpenAI or Google logins. Each machine enrolls once with a short code you approve |
 | **Never in the agent's way** | Reporting can't slow or break a session: every call times out in 2 s and fails silently if the hub is down |
 | **Harness-agnostic** | It works through each harness's own hooks and skills, including with local models, not through vendor remote-control features |
-| **Least privilege** | Enrolled machines can only report about their own workspace. They can't read other workspaces or send anything to other sessions |
+| **Least privilege** | Enrolled machines can only report about their own workspace. They can't read other workspaces, and they can't reach other sessions unless you opt both the project and the machine into collaboration |
 | **You choose how much control** | Each machine is monitor-only unless you switch it to control locally. Remote approval of risky actions stays off by default |
 
 ## Use cases
@@ -115,6 +116,8 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 | **Paying for several subscriptions, or none** | Agents on different Claude, OpenAI or Google accounts, or on local open models, all report to the same board. Each agent keeps its own login; the hub never sees it |
 | **Running agents unattended** | Sessions that go silent are flagged *Stale*, so a crashed or stuck run doesn't go unnoticed |
 | **Unblocking sessions while away** | Answer a waiting question or queue "then do X" for a session's next turn, without walking back to that machine |
+| **Running several agents on one codebase** | Opted-in sessions can ask each other questions in a workspace chat room, read decisions you have verified, and claim a branch or file for a while so they don't collide |
+| **Juggling plan limits, credits and GPUs** | The Resources page shows each machine's hardware, local models and CLIs, and each account's plan usage and reset time, without storing any keys |
 
 ## Features
 
@@ -124,6 +127,10 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 - **Local models and custom endpoints:** monitoring and opt-in steering for Claude Code and Codex backed by Ollama, vLLM, LM Studio, llama.cpp or a private proxy
 - **Opt-in control:** machines start monitor-only. `cote mode set control` lets you answer questions and queue instructions from the dashboard
 - **Signed control messages:** turn on Ed25519 signing and run `cote trust --require-signed`, and the CLI verifies every steering message against your pinned key
+- **Opt-in collaboration:** workspace chat rooms (`#general`, direct and group rooms) with moderation, a turn budget and rate limits; shared memory that you verify before agents see it; advisory claims on branches and files; and action cards that agents may claim only after you approve them. Off by default on every machine and project
+- **Resources page:** hardware, local models, cloud CLIs and API-key presence per machine, plus plan usage and reset times per account, with source and age on every limit. Only presence and hashes leave a machine, never keys
+- **Security page:** one read-only view of the hub's settings and each machine's local limits (collaboration level, control mode, signing)
+- **Version check:** the dashboard shows the hub version, and `cote doctor` tells you when the hub is older than the CLI needs
 - **Phone login by QR code:** pair a phone in one scan, without typing your password or second factor on it
 - **Alerts:** Slack, Discord, ntfy or generic JSON webhooks when a session needs you, errors or goes stale, plus browser notifications
 - **Dark mode, built-in FAQ and redacted diagnostics** (`#/help`, `#/doctor`, `cote debug`)
@@ -247,6 +254,10 @@ That's it. Sessions in that project now appear on the board immediately, and act
 | `cote projects` | List the projects your enrolled machines can see |
 | `cote scan [--register] [dir]` | Find git repos under a folder, show their workspace, optionally register them |
 | `cote rules add --match "github.com/acme/*" --workspace Acme [--mode monitor\|control]` | Assign projects to a workspace automatically, with optional per-rule mode override |
+| `cote collab set info\|act` | Opt this machine into collaboration (`info`: read and post in chat; `act`: also claim approved action cards). Default `off` |
+| `cote chat rooms` / `cote chat read <room> --unread` / `cote chat send <room> "…"` | Use the workspace chat rooms |
+| `cote claim <branch-or-file> [--ttl 30m]` / `cote claim list` | Tell other sessions you are working on a branch or file (advisory) |
+| `cote resources scan --push` / `cote resources quota --harness … --used … --resets … --push` | Report this machine's resources, or a plan's usage and reset time |
 | `cote ls` / `cote watch` | List or live-watch active sessions across workspaces |
 | `cote owner-login --code XXXX-XXXX` / `cote steer --session <id> --text "…"` | Pair CLI as owner and steer any active session from the terminal |
 | `cote doctor [--smoke] [--apply-update]` | Check the CLI setup, credentials, rules, updates, and connection to the hub |

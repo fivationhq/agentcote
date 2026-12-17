@@ -1,6 +1,6 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-// v1.2.0-beta.1 Shared Workspace Memory and Advisory Claims routes.
+// Shared Workspace Memory and Advisory Claims routes (since 1.1).
 
 // ---------------------------------------------------------------------------
 // Workspace Memory (node routes)

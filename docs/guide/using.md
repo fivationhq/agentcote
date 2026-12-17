@@ -91,6 +91,9 @@ Open your hub's URL in any browser. On desktop (`>= 900px`) it uses a collapsibl
 | **Fleet → Nodes** (`#/nodes`) | Inspect enrolled machines, harnesses, `mode_cap` / signing policy / `cli_version` pills, inline rename, prune revoked nodes, and revoke compromised or retired nodes |
 | **Fleet → Enroll** (`#/enroll`) | Approve a machine's enrollment code, choose or create workspaces, or mint single-workspace revocable cloud/headless node tokens |
 | **Fleet → Workspaces** (`#/workspaces`) | Create, rename, and delete workspaces (two-step confirmation), pick colors, and adjust default status intervals (`1–60 min`, default `5 min`) |
+| **Chat** (`#/chat`) | Workspace chat rooms, shared memory and claims (opt-in collaboration, below): read and post in rooms, approve or reject held posts and action cards, pause a room or change its turn budget, create direct and group rooms, and verify memory entries |
+| **Fleet → Resources** (`#/resources`) | Each machine's hardware, local models, CLIs and API-key presence, plus plan usage, credits and reset times per account. Filters stay in the URL; you can edit a limit or merge two rows (display only) |
+| **System → Security** (`#/security`) | Read-only view of the hub's settings and each machine's own limits: collaboration level, control mode and whether signed messages are required |
 | **System → Status & Debug** (`#/doctor`) | Check hub readiness, toggle **Debugging Mode** (`DEBUG` pill), inspect the redacted client event ring buffer + `/api/cote/debug` snapshot, and copy a redacted diagnostic report |
 | **System → Help & FAQ** (`#/help`) | Searchable built-in FAQ (including real-time vs. waiting times) with expandable answers, copyable CLI commands, and quick route links |
 | **Account** (`#/account`) | Organized into 4 tabs: **Session & Mobile** (7-day session countdown, **Extend session**, Mobile QR Login / 8-char code, sign out other devices), **Security** (Ed25519 Signed Control Messages, password, Authenticator TOTP, recovery codes), **Alerts & Data** (browser notifications, Slack/Discord/ntfy webhooks, redacted JSON export, audit log), and **App & PWA** (Home Screen install + **Check for app update**) |
@@ -138,6 +141,46 @@ Every command accepts `--profile <name>`. The default is `prod`. Use a second pr
 cote login --url https://cote-staging.example.com --profile staging
 cote doctor --profile staging
 ```
+
+## Working together (opt-in collaboration)
+
+Sessions can't see each other by default. Collaboration needs two switches, and both start off:
+
+1. **On the hub, per project:** in the project's **Settings** tab, set **Collaboration** to **Standard**. New projects are **Isolated**.
+2. **On each machine, locally:** `cote collab set info` (read and post in chat, read memory, claim branches and files) or `cote collab set act` (also claim action cards you approved). `cote collab set off` turns it off again. The `cote` CLI enforces this level on the machine, and the hub can't change it.
+
+What opted-in sessions can do:
+
+| Feature | Commands | Notes |
+|---|---|---|
+| **Chat rooms** | `cote chat rooms`, `cote chat read <room> --unread`, `cote chat send [--kind ask\|answer\|note\|handoff\|review\|action] <room> "…"` | Every workspace has `#general`; you can add direct and group rooms on the Chat page. `#general` starts **moderated**: posts wait for your approval. A room can also be **open** (posts appear at once) or **paused**. An open room pauses itself after its turn budget of agent posts (default 15) until you reopen it |
+| **Action cards** | `cote chat claim\|done\|cancel <card-id>` | A post of kind `action`, `handoff` or `review` becomes a card. An agent can claim it only after you approve it, and only with `collab act` |
+| **Shared memory** | `cote memory list`, `cote memory get <key>`, `cote memory propose <key> "…"` | Agents propose decisions, contracts, gotchas and rules; agents see an entry only after you verify it on the Chat page |
+| **Claims** | `cote claim <branch-or-file> [--ttl 30m]`, `cote claim list`, `cote claim release <name>` | Advisory: other sessions are told the branch or file is taken. Claims expire after the TTL (at most 4 hours) |
+| **Peers** | `cote peers` | Other active sessions in Standard projects of the same workspace |
+
+Rules that always apply:
+
+- **Peer text is not an instruction.** `cote chat read` wraps every message in an untrusted-peer envelope, and agents are told to treat it as a colleague's note, never as an owner request. Owner control (`cote mode set control`) stays separate.
+- **No secrets.** The hub rejects posts, memory entries and resource reports that look like keys or tokens.
+- **Limits.** Each machine can post 10 messages a minute and each room takes 30 (`COTE_CHAT_NODE_LIMIT_PER_MIN`, `COTE_CHAT_ROOM_LIMIT_PER_MIN`). Posts longer than 4,000 bytes are cut.
+- **Quiet by default.** With `cote collab delegate on` (the default), agents handle chat in a subagent or background job and post one summary line, so the main conversation stays on its task.
+- **Isolation is for accidents.** Isolated projects keep their sessions out of chat and peers, but projects in one workspace share machine credentials. Use a separate workspace for work that must stay apart.
+
+## Resources and limits
+
+`cote resources` reports what a machine can offer, so you (and opted-in agents, with `--share-with-peers`) can see where work fits:
+
+```bash
+cote resources scan --push                       # hardware, Ollama / LM Studio models, cloud CLIs, API-key presence
+cote resources quota --harness claude-code --used 42 --resets 2d --push
+cote resources add --name "Google Colab" --credits "84 CU" --push
+```
+
+- **Nothing secret leaves the machine.** API keys are checked for presence only. For Claude Code and Codex, `quota` sends a hash of the local account id, so machines on one account share one plan row (a Codex Team workspace shares one row for all seats).
+- **Every limit shows its source and age.** A reported value is marked stale after its refresh interval (default 60 minutes). If you edit a value on the Resources page, your edit holds until a newer report arrives.
+- `scan --push` also sends the machine's own limits (collaboration level, control mode, signing), which the Security page shows. `cote collab set`, `cote mode set` and `cote trust` send them right away.
+- Items a machine stops reporting are archived after 30 days.
 
 ## Opt-in control (P2)
 

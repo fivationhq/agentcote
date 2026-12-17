@@ -1,6 +1,6 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-// v1.2.0-beta.1 Resource & Quota Hub routes.
+// Resource & Quota Hub routes (since 1.1).
 // Non-destructively merges probed local resources (source: "probe") with
 // session-memory items and harness subscription quotas (source: "session" | "manual").
 // Strictly rejects any payload containing secret-like tokens or keys.

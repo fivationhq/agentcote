@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-17
+
+The first stable 1.1 release. It contains everything in 1.1.0-beta.1 and 1.1.0-beta.2 below. Homebrew and the `latest` release move to 1.1.0.
+
+### Highlights
+
+- **Opt-in collaboration between sessions.** Workspace chat rooms with moderation, turn budgets and rate limits; action cards that agents claim only after you approve them; shared memory you verify; advisory claims on branches and files; `cote peers`. Off by default: a project must be set to Standard on the hub and the machine must run `cote collab set info` or `act`.
+- **Resources page.** Hardware, local models, CLIs and API-key presence per machine, and plan usage, credits and reset times per account, with the source and age of every limit. Only presence flags and hashes leave a machine.
+- **Security page** with the hub's settings and each machine's own limits.
+- **Hub version** in the dashboard, and a CLI/hub version check in `cote doctor`.
+- **Documentation** for all of the above: README, user guide, security guide, troubleshooting, CLI, API and configuration references, and the agent guide.
+
+### Upgrade notes (from 1.0.x)
+
+- **Hub first.** Snapshot the volume (or take a backup) and run the restore rehearsal, then deploy. Migrations add the chat, memory, claims and resources collections. A 1.1 CLI against a 1.0.x hub says the hub is too old for the new commands; everything else keeps working.
+- **CLI:** `brew upgrade fivationhq/tap/cote` (or `cote update`), then `cote setup-harness` to refresh the skill and plugin, and `cote doctor`.
+- If you used the 1.1 betas, run `cote resources scan --push` on each machine once after upgrading the hub.
+- Collaboration stays off until you turn it on per project and per machine.
+
 ## [1.1.0-beta.2] - 2026-12-17
 
 Beta. Install it explicitly (see Upgrade notes); Homebrew and "latest" stay on 1.0.x.

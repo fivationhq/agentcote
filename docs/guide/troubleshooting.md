@@ -40,6 +40,7 @@ Required checks fail `cote doctor` (exit code 1); optional checks report warning
 | `rules_file` | Required | No `rules.yaml` | `cote rules init --workspace ask` |
 | `harness_enrolled` | Required | No node for this harness | `cote enroll --harness <name>`, then approve the code |
 | `node_auth` | Required | Stored credentials are rejected (often: the node was revoked) | Enroll again |
+| `hub_version` | Optional | The hub is older than this CLI needs (1.1.0-beta.1) | Upgrade the hub deployment, or install a CLI that matches the hub |
 | `harness_skill` | Optional | The plugin or skill isn't installed | `cote setup-harness --harness <name>` |
 | `project_workspace` | Optional | The current folder matches no workspace this machine is enrolled in | Add a rule, or enroll the machine in that workspace |
 
@@ -58,6 +59,12 @@ Required checks fail `cote doctor` (exit code 1); optional checks report warning
 | Antigravity or Claude Code shows no state changes | Hooks not installed or not reloaded | Run `cote setup-harness --harness <name>` and `cote hook-test`; in already-open Claude Code sessions run `/reload-plugins` |
 | Codex fails with `DNS resolution failed`, `Keychain Error 44`, or `rules.yaml` write denied | Codex's default sandbox blocks outbound network, macOS Keychain IPC (`SecurityServer`), and writes outside the repo | In local Codex CLI, request/approve **escalated (unsandboxed)** execution for `cote` commands (or run `cote add` from your regular Terminal). Works with both cloud OpenAI and local OpenAI-compatible models (Ollama/vLLM/LM Studio) |
 | The agent never posts status | The reminder only fires after tool calls, once per interval (`1–60 min`, default `5 min`) | Check workspace/project interval or `COTE_STATUS_INTERVAL_MIN`; post one yourself with `cote status` |
+| A command says the hub does not have this API | The hub is older than the CLI (for example a 1.0.x hub with a 1.1 CLI) | Upgrade the hub. The dashboard sidebar shows the hub version |
+| `cote chat` or `cote peers` shows nothing or is refused | Collaboration needs both switches | Set the project to **Standard** in its Settings tab, and run `cote collab set info` on the machine |
+| A chat post doesn't appear | The room is moderated or paused, or the post is a card | Approve it on the Chat page, or reopen the room |
+| `secret_rejected` | The text looked like a key or token | Remove it. Keys never go through the hub |
+| `409 installation_mismatch` from `cote resources` | The node's credentials were copied to another machine | Enroll the second machine on its own, or clear the node's `installation` field in the admin UI |
+| The dashboard still shows the old version after a deploy | The page was loaded before the deploy | Reload once, or use **Reload to update** in the banner |
 | Everything seems slow | It shouldn't be: hooks time out after 2 seconds | Look in the CLI's local error log in the state folder (`~/.local/state/agentcote/` on Linux and macOS) or run `cote debug on && cote debug tail` |
 
 ## Cloud, VPS, and local-model sessions

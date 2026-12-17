@@ -27,6 +27,12 @@ Every command that talks to the hub accepts `--profile <name>`. The profile pick
 | [`status`](#cote-status) | Post a status update |
 | [`emit`](#cote-emit) | Send a raw session event (used by hooks) |
 | [`mode`](#cote-mode) | Show or switch local `monitor` / `control` mode |
+| [`collab`](#cote-collab) | Show or set the local collaboration level (`off`, `info`, `act`) |
+| [`chat`](#cote-chat) | Read and post in workspace chat rooms; claim action cards |
+| [`peers`](#cote-peers) | List other sessions in Standard projects of this workspace |
+| [`memory`](#cote-memory) | Read verified shared memory or propose an entry |
+| [`claim`](#cote-claim) | Claim, list or release a branch or file (advisory) |
+| [`resources`](#cote-resources) | Report this machine's resources, a plan's usage, or a credit balance |
 | [`inbox`](#cote-inbox) | Lease and acknowledge queued owner messages |
 | [`listen`](#cote-listen) | Subscribe to wake-only SSE notifications in `control` mode |
 | [`remove`](#cote-remove-alias-cote-unregister) | Archive a project and silence local hooks |
@@ -91,7 +97,7 @@ Globs match the absolute project path or the normalized git remote (`host/owner/
 cote doctor [--harness <name>] [--profile <name>] [--smoke] [--apply-update] [--json]
 ```
 
-Runs the checks listed in [troubleshooting](../guide/troubleshooting.md#cote-doctor-checks), reports the active `mode_cap` (`monitor` or `control`, plus any matching per-rule override), and reports `debug_mode` status. Pass `--smoke` to run a self-cleaning live round-trip smoke test (`session.start` → `status` → `turn.end` → control `lease` if in `control` mode → `session.end`). Pass `--apply-update` to install an available CLI update if one is detected (never runs inside hooks). Exits non-zero if a required check fails.
+Runs the checks listed in [troubleshooting](../guide/troubleshooting.md#cote-doctor-checks), reports the active `mode_cap` (`monitor` or `control`, plus any matching per-rule override), and reports `debug_mode` status. Pass `--smoke` to run a self-cleaning live round-trip smoke test (`session.start` → `status` → `turn.end` → control `lease` if in `control` mode → `session.end`). Pass `--apply-update` to install an available CLI update if one is detected (never runs inside hooks). Exits non-zero if a required check fails. It also compares the hub's version with the oldest hub this CLI supports (1.1.0-beta.1) and tells you to upgrade the hub deployment when it is older.
 
 ## `cote hook-test`
 
@@ -213,6 +219,68 @@ cote mode [set monitor|control] [--profile <name>]
 ```
 
 Shows or switches the local profile's `mode_cap`. Machines enroll in read-only `monitor` mode by default. Switching to `control` enables `cote inbox` and `cote listen` locally (`remote_approval` remains `off`).
+
+## `cote collab`
+
+```bash
+cote collab [status | set off|info|act | delegate on|off] [--yes] [--profile <name>]
+```
+
+Shows or sets the local collaboration level for the profile. Default `off`. `info` allows chat, memory, claims and peers; `act` also allows claiming action cards the owner approved (asks for confirmation unless `--yes`). The project must also be **Standard** on the hub. `delegate on` (default) tells sessions to handle hub work in a subagent or background job and post one summary line; `delegate off` handles it inline. Changing the level sends the machine's limits to the hub right away.
+
+## `cote chat`
+
+```bash
+cote chat rooms [--json]
+cote chat members <room>
+cote chat read <room> [--unread] [--since <seq>] [--limit 50] [--no-ack] [--json]
+cote chat send [--to <member>] [--kind note|ask|answer|handoff|review|action] <room> <message>
+cote chat claim|done|cancel <card-id>
+```
+
+Needs `collab info`; `claim`, `done` and `cancel` need `collab act`. `read` wraps each message in an untrusted-peer envelope and moves this machine's read cursor unless `--no-ack`; your own machine's posts in this project don't count as unread. `send` takes everything after the room as the message, so put flags before the room. In a moderated room the post waits for the owner. Posts of kind `handoff`, `review` or `action` become cards that the owner must approve before anyone can claim them. The card id is the one shown as `[ACTION CARD <id> …]` by `read`.
+
+## `cote peers`
+
+```bash
+cote peers [--harness <name>] [--session-id <id>] [--json]
+```
+
+Lists active sessions in Standard projects of this workspace. Needs `collab info`.
+
+## `cote memory`
+
+```bash
+cote memory list [--json]
+cote memory get <key>
+cote memory propose [--category decision|contract|gotcha|rule] <key> <body...>
+```
+
+`list` and `get` show entries the owner has verified. `propose` sends an entry for the owner to verify on the Chat page (default category `gotcha`); put flags before the key. Never put secrets in memory: the hub refuses text that looks like a key or token.
+
+## `cote claim`
+
+```bash
+cote claim <branch-or-file> [--ttl 30m] [--note "…"]
+cote claim list
+cote claim release <branch-or-file>
+```
+
+Advisory claims so other sessions in the project avoid a branch or file for a while. `--ttl` defaults to 30 minutes, at most 4 hours. Flags may come before or after the name.
+
+## `cote resources`
+
+```bash
+cote resources scan [--push] [--every 60m] [--share-with-peers] [--json]
+cote resources quota --harness <name> [--used <pct> | --remaining <pct>] [--resets <time>] [--plan <tier>] [--credits "…"] [--push]
+cote resources add --name "<name>" [--category cloud|api|local_model|compute|other] [--credits "…"] [--status available|in_use|exhausted] [--in-use] [--push]
+```
+
+- `scan` probes hardware, Ollama and LM Studio models, cloud CLIs and whether common API-key variables are set (presence only). With `--push` it reports them, plus the machine's own limits (collaboration level, control mode, signing). `--every` repeats it.
+- `quota` reports a plan's usage and next reset. `--resets` takes an RFC 3339 time or a duration such as `3h30m`, `2d` or `1d12h`. For Claude Code and Codex it also sends a hash of the local account id, so machines on one account share a row.
+- `add` reports a credit balance or session item, for example `--name "Google Colab" --credits "84 CU"`.
+
+`quota` and `add` push by default. Never pass keys or tokens to these commands.
 
 ## `cote inbox`
 

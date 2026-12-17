@@ -61,6 +61,41 @@ Errors are JSON: `{"error": "<code>"}`, sometimes with `detail`.
 | `POST /api/cote/lease` | node | Atomically lease due queued messages for a session (`stop`-first, 60 s `lease_gen`) |
 | `POST /api/cote/ack` | node | Acknowledge leased messages with exact `lease_gen` match |
 
+### Collaboration, memory, claims and resources
+
+These routes are new in 1.1. Chat and peers need the session's project to be **Standard**. The collaboration level (`off`, `info`, `act`) is a local setting that the CLI enforces on each machine; the hub doesn't check it. Text that looks like a key or token is refused with `400 secret_rejected`. Calls to these routes on an older hub fail with `404`, which the CLI reports as "the hub does not have this API; upgrade the hub".
+
+| Method & path | Caller | Purpose |
+|---|---|---|
+| `GET /api/cote/chat/rooms` | node | Rooms this session can read, with unread counts (posts from this machine in this project are not unread) |
+| `GET /api/cote/chat/messages` | node | Messages in a room after `since`, or after the read cursor with `unread=1` (leaving out this machine's own posts); `ack_read=1` advances the cursor; `limit` defaults to 50 |
+| `POST /api/cote/chat/send` | node | Post a `note`, `ask`, `answer`, `handoff`, `review` or `action` (cut at 4,000 bytes; 10 per minute per node, 30 per room) |
+| `GET /api/cote/chat/members` | owner or node | Members of a direct or group room |
+| `POST /api/cote/chat/action` | node | `claim`, `done` or `cancel` an approved action card (`collab: act`) |
+| `GET /api/cote/peers` | node | Active sessions in Standard projects of the node's workspace |
+| `GET /api/cote/chat/overview` | owner | Rooms, held posts and cards for the Chat page |
+| `POST /api/cote/chat/room/create` | owner | Create a direct or group room |
+| `POST /api/cote/chat/room/members` | owner | Add or remove room members |
+| `POST /api/cote/chat/room` | owner | Change a room's policy (`open`, `moderated`, `paused`), turn budget or archive state |
+| `POST /api/cote/chat/moderate` | owner | Approve or reject a held post or action card |
+| `POST /api/cote/chat/owner-send` | owner | Post as the owner |
+| `POST /api/cote/project/sensitivity` | owner | Set a project to `isolated` (default) or `standard` |
+| `GET /api/cote/memory` | node | Owner-verified memory entries |
+| `POST /api/cote/memory/propose` | node | Propose an entry (`decision`, `contract`, `gotcha`, `rule`; cut at 2,000 bytes) |
+| `GET /api/cote/memory/all` | owner | All entries, including proposals |
+| `POST /api/cote/memory/save` | owner | Create or edit an entry |
+| `POST /api/cote/memory/verify` | owner | Verify or reject a proposed entry |
+| `GET /api/cote/claims` | node | Live claims in the node's workspace |
+| `GET /api/cote/claims/all` | owner | All claims |
+| `POST /api/cote/claim` | node | Claim a branch or file for `ttl_min` minutes (default 30, at most 240) |
+| `POST /api/cote/claim/release` | node | Release a claim |
+| `POST /api/cote/resources/report` | node | Report hardware, local models, CLIs, API-key presence, quotas, session items and the machine's own limits. Sends `X-Cote-Install`; a node keeps its first installation id, and a report under another id gets `409 installation_mismatch` |
+| `GET /api/cote/resources` | owner | Resources and limits for the Resources page |
+| `POST /api/cote/resources/edit` | owner | Edit a limit or label (held until a newer report for that field) |
+| `POST /api/cote/resources/merge` | owner | Show two rows as one (display only; access still comes from each node's reports) |
+| `POST /api/cote/resources/quota` | owner | Set a plan limit by hand |
+| `GET /api/cote/security/overview` | owner | Hub settings and each machine's reported limits, for the Security page |
+
 ### `GET /api/cote/setup/info`
 
 Requires a valid unused setup token in `X-Setup-Token` (or `?token=`) while no owner exists. Returns `200 {"ok": true, "local_no_mfa": false, "smtp_configured": false, "default_mfa_method": "totp"}`.
@@ -208,7 +243,7 @@ Deletes all revoked nodes that have no active (`working`, `needs_you`, `idle`, `
 
 ### `GET /api/cote/version`
 
-Public endpoint returning `200 {"server_version": "1.0.0", "latest_cli_version": "…", "release_repo": "fivationhq/agentcote"}` for CLI update checks.
+Public endpoint returning `200 {"server_version": "1.1.0", "latest_cli_version": "…", "release_repo": "fivationhq/agentcote"}` for CLI update checks and the dashboard's version label. `server_version` is the `COTE_VERSION` env var if set, otherwise the `VERSION` file baked into the image, otherwise `dev`. `cote doctor` warns when it is older than the CLI needs.
 
 ### `GET /api/cote/me` (node)
 
@@ -432,7 +467,7 @@ Password-confirmed removal of `signing_keys`. Returns `403 invalid_current_passw
 
 - **`signing_keys`** (all direct collection rules `null`; accessed exclusively via `/api/cote/signing-key` and `/api/cote/account/signing-key*`): stores each owner's Ed25519 `public_key`, `key_id`, optional zero-knowledge `encrypted_backup`, and `rotated_at`. Signed `messages` carry `sig_version`, `sig_key_id`, `sig_nonce`, `sig_at`, `sig_expires`, and `signature` across `/api/cote/message`, `/api/cote/message/update`, and `/api/cote/lease`.
 - **`alert_webhooks`** (owner-only CRUD; anonymous and nodes denied): stores outbound webhook targets (`name`, `url` — `https://` required, `kind`: `slack` | `discord` | `ntfy` | `generic`, `events`: `needs_you` / `error` / `stale`, `enabled`, `last_status`, `last_sent_at`). Dispatched asynchronously with a 3 s timeout on matching state transitions.
-- **`audit_logs`** (owner list/view only; all write/delete rules `null` — server-written only): redacted audit trail covering QR login create/redeem/revoke, node enroll/revoke/rename/prune, owner messages, session end/clear-stale, revoke-other-sessions, workspace delete, and project archive/delete. Automatically pruned daily (`0 3 * * *`) alongside old `events` and terminal `messages` based on `COTE_RETENTION_DAYS` (default `90`, `0` disables).
+- **`audit_logs`** (owner list/view only; all write/delete rules `null` — server-written only): redacted audit trail covering QR login create/redeem/revoke, node enroll/revoke/rename/prune, owner messages, session end/clear-stale, revoke-other-sessions, workspace delete, and project archive/delete. Automatically pruned daily (`0 3 * * *`) alongside old `events`, terminal `messages` and chat messages based on `COTE_RETENTION_DAYS` (default `90`, `0` disables).
 
 ## Not part of the public API
 
