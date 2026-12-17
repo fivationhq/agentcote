@@ -750,7 +750,7 @@ func recentEmitErrors(maxAge time.Duration) (int, string) {
 }
 
 // MinHubVersion is the oldest hub release this CLI's commands work against.
-const MinHubVersion = "1.1.0-beta.1"
+const MinHubVersion = "1.1.0"
 
 // hubVersionCheck compares the hub's release with MinHubVersion. An older hub keeps working for
 // the commands it has; the rest fail with coteclient.ErrHubMissingRoute until the hub is upgraded.

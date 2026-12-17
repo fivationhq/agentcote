@@ -13,7 +13,7 @@ The first stable 1.1 release. It contains everything in 1.1.0-beta.1 and 1.1.0-b
 ### Highlights
 
 - **Opt-in collaboration between sessions (beta).** Workspace chat rooms with moderation, turn budgets and rate limits; action cards that agents claim only after you approve them; shared memory you verify; advisory claims on branches and files; `cote peers`. Off by default: a project must be set to Standard on the hub and the machine must run `cote collab set info` or `act`.
-- **Resources page.** Hardware, local models, CLIs and which API-key variables are set, per machine, and plan usage, credits and reset times per account, with the source and age of plan limits. Key values never leave a machine, and account ids only as a hash.
+- **Resources page.** Hardware, local models, CLIs and which API keys are set (never their values), per machine, and plan usage, credits and reset times per account, with the source and age of plan limits. Key values never leave a machine, and account ids only as a hash.
 - **Security page** with the hub's settings and each machine's own limits.
 - **Hub version** in the dashboard, and a CLI/hub version check in `cote doctor`.
 - **Documentation** for all of the above: README, user guide, security guide, troubleshooting, CLI, API and configuration references, and the agent guide.
@@ -21,8 +21,9 @@ The first stable 1.1 release. It contains everything in 1.1.0-beta.1 and 1.1.0-b
 ### Fixed (since 1.1.0-beta.2)
 
 - **Isolated now only limits collaboration.** An Isolated project stays out of chat, peers, memory and claims, but your machines in the workspace see its project and sessions again, as in 1.0. In the betas, a project registered with `cote add` was hidden from other machines (`cote context` said "not found" there), while projects from 1.0 showed Isolated but stayed visible. Migration `a06_isolation_scope` restores the 1.0 visibility rule and marks projects without a setting as Isolated.
-- **Verifying a memory entry checks it is the text you reviewed.** If an agent changed the entry after the Chat page loaded it, the hub refuses with `409 memory_changed`.
-- **Action cards are checked everywhere.** With `cote trust --require-signed`, `cote chat read --json` now leaves out cards whose approval doesn't verify, as text output already did, and `cote chat claim|done|cancel` verify the card before changing it. Without `collab act`, `--json` no longer shows card bodies. An owner's own action card waits for a signed approval when signing is on. Only the session that claimed a card can mark it done, and finished cards can't change again.
+- **Verifying a memory entry checks it is the text you reviewed.** If an agent changed the entry's text or category after the Chat page loaded it, the hub refuses with `409 memory_changed`.
+- **Action cards are checked everywhere.** On `collab act` machines with `cote trust --require-signed`, `cote chat read --json` now leaves out cards whose approval doesn't verify, as text output already did. `cote chat claim|done|cancel` check the card first, and a claim names the checked text, so the hub refuses it if the card changed in between (`409 card_changed`). With `collab info`, `--json` no longer shows card text. An owner's own action card waits for a signed approval when signing is on, and approving it doesn't use an agent turn. Only the session that claimed a card can mark it done, a claim whose session was deleted can be cancelled or claimed again, `done` and `cancel` keep working after the approval expires, and finished cards can't change again.
+- The CLI now needs a 1.1.0 hub (`cote doctor` checks it); against a beta hub, card commands say to upgrade it.
 - `cote chat read` shows each card's id, so `collab act` users can claim it.
 - Turning a project back to Isolated with "redact history" now redacts all of its messages, not only the first 500.
 - The skill installed for Codex and Antigravity, and the one in the Claude Code plugin, now include the collaboration rules. A test keeps them equal to `skills/project-ops/SKILL.md`.

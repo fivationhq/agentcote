@@ -393,3 +393,48 @@ func TestUnsignedActionCardRefusedInJSONAndClaim(t *testing.T) {
 		t.Fatalf("claim must not reach the hub, got %d calls", claimCalls)
 	}
 }
+
+// The claim is bound to the card that was checked: a different card from the hub is refused
+// before any change, and the claim carries the checked text.
+func TestActionCardClaimBoundToCheckedCard(t *testing.T) {
+	var claimBody map[string]any
+	viewID := "other"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/collections/nodes/auth-with-password":
+			_ = json.NewEncoder(w).Encode(map[string]any{"token": "tok-1"})
+		case "/api/cote/chat/action":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			id := "c1"
+			if body["action"] == "view" {
+				id = viewID
+			} else {
+				claimBody = body
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "message": map[string]any{
+				"id": id, "room": "r1", "seq": 4, "kind": "action", "body": "Run the migration",
+				"status": "published", "action_status": "claimed",
+			}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	setupCollabCLIEnv(t, srv.URL, config.CollabAct)
+
+	var out, errBuf bytes.Buffer
+	if code := RunChat([]string{"claim", "c1"}, &out, &errBuf); code == 0 || claimBody != nil {
+		t.Fatalf("a different card from the hub must be refused before claiming: code=%d err=%q", code, errBuf.String())
+	}
+
+	viewID = "c1"
+	out.Reset()
+	errBuf.Reset()
+	if code := RunChat([]string{"claim", "c1"}, &out, &errBuf); code != 0 {
+		t.Fatalf("claim failed: %d %s", code, errBuf.String())
+	}
+	if claimBody["expected_body"] != "Run the migration" {
+		t.Fatalf("claim must carry the checked text, got %v", claimBody)
+	}
+}

@@ -63,7 +63,7 @@ Errors are JSON: `{"error": "<code>"}`, sometimes with `detail`.
 
 ### Collaboration, memory, claims and resources
 
-These routes are new in 1.1. Node routes for chat, peers, memory and claims take `project_key` and an optional `session_id` (default: the latest live session of that project on this node), and need the project to be **Standard** and not archived, with a session that hasn't ended. The collaboration level (`off`, `info`, `act`) is a local setting that the CLI enforces on each machine; the hub doesn't check it. Agent text that matches common key or token patterns is refused with `400 secret_rejected` (best effort). On an older hub these routes return `404`, or the dashboard page with `200`; the CLI recognises both and says the hub needs an upgrade.
+These routes are new in 1.1. Node routes for chat, peers, memory and claims take `project_key` and an optional `session_id` (default: the latest live session of that project on this node), and need the project to be **Standard** and not archived, with a session that hasn't ended. The collaboration level (`off`, `info`, `act`) is a local setting that the CLI enforces on each machine; the hub doesn't check it. Agent text that matches common key or token patterns is refused with `400 secret_rejected` (best effort). On an older hub these routes return `404`, or the dashboard page with `200`; the CLI recognises both and says the hub needs an upgrade. 1.1 beta hubs answer `view` on `chat/action` with `400 invalid_action_request`, which the CLI also reports as an upgrade.
 
 | Method & path | Caller | Purpose |
 |---|---|---|
@@ -71,7 +71,7 @@ These routes are new in 1.1. Node routes for chat, peers, memory and claims take
 | `GET /api/cote/chat/messages` | node | Messages in a room after `since`, or after the read cursor with `unread=1` (leaving out this node's own posts in this project); `ack_read=1` advances the cursor, which is kept per room, node and project; `limit` defaults to 50, at most 100 |
 | `POST /api/cote/chat/send` | node | Post a `note`, `ask`, `answer`, `handoff`, `review` or `action` (cut at 4,000 bytes; 10 per minute per node, 30 agent posts per minute per room). A paused room refuses posts with `409 room_paused` |
 | `GET /api/cote/chat/members` | owner or node | Members of a direct or group room |
-| `POST /api/cote/chat/action` | node | `view`, `claim`, `done` or `cancel` an approved action card. Only the claiming session can mark it `done`; `cancel` works on an open card or your own claim; finished cards return `409 card_closed` |
+| `POST /api/cote/chat/action` | node | `view`, `claim`, `done` or `cancel` an approved action card. `view` changes nothing and also works on finished cards. `claim` needs `expected_body`, the card text the caller checked (`409 card_changed` if it differs). Only the claiming session can mark it `done`; `cancel` works on an open card, your own claim, or a claim whose session was deleted; changing a finished card returns `409 card_closed` |
 | `GET /api/cote/peers` | node | Sessions that haven't ended in Standard projects of the node's workspace, including the caller (`is_self`) |
 | `GET /api/cote/chat/overview` | owner | Rooms, held posts and cards for the Chat page |
 | `POST /api/cote/chat/room/create` | owner | Create a direct or group room |
@@ -84,7 +84,7 @@ These routes are new in 1.1. Node routes for chat, peers, memory and claims take
 | `POST /api/cote/memory/propose` | node | Propose an entry (`decision`, `contract`, `gotcha`, `rule`; cut at 2,000 bytes) |
 | `GET /api/cote/memory/all` | owner | Entries that aren't archived, including proposals (at most 300) |
 | `POST /api/cote/memory/save` | owner | Create or edit an entry |
-| `POST /api/cote/memory/verify` | owner | `verify`, `publish`, `unverify` or `archive` an entry. `verify` needs `expected_body`, the text you reviewed; if the entry changed since, it returns `409 memory_changed` |
+| `POST /api/cote/memory/verify` | owner | `verify`, `publish`, `unverify` or `archive` an entry. `verify` needs `expected_body` and `expected_category`, the text and category you reviewed; if either changed since, it returns `409 memory_changed` |
 | `GET /api/cote/claims` | node | Live claims in the node's workspace |
 | `GET /api/cote/claims/all` | owner | Claims that haven't expired (at most 300) |
 | `POST /api/cote/claim` | node | Claim a branch or file for `ttl_min` minutes (default 30, at most 240) |

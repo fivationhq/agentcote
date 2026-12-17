@@ -218,11 +218,16 @@ func (c *Client) ChatMembers(token, room, projectKey, sessionID string) ([]ChatM
 }
 
 // ChatAction updates an approved action/handoff/review card (claim, done, or cancel).
-func (c *Client) ChatAction(token, messageID, projectKey, sessionID, action string) (*ChatMessage, error) {
+// ChatAction views or changes an action card. For "claim", expectedBody is the card text the
+// caller verified; the hub refuses the claim if the card no longer has that text.
+func (c *Client) ChatAction(token, messageID, projectKey, sessionID, action, expectedBody string) (*ChatMessage, error) {
 	payload := map[string]any{
 		"message_id":  messageID,
 		"project_key": projectKey,
 		"action":      action,
+	}
+	if action == "claim" {
+		payload["expected_body"] = expectedBody
 	}
 	if sessionID != "" {
 		payload["session_id"] = sessionID

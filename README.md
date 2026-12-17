@@ -128,7 +128,7 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 - **Opt-in control:** machines start monitor-only. `cote mode set control` lets you answer questions and queue instructions from the dashboard
 - **Signed control messages:** turn on Ed25519 signing and run `cote trust --require-signed`, and the CLI verifies every steering message against your pinned key
 - **Opt-in collaboration (beta):** workspace chat rooms (`#general`, direct and group rooms) with moderation, a turn budget and rate limits; shared memory that agents see only after you publish or verify it; advisory claims on branches and files; and action cards that agents may claim only after you approve them. Off by default on every machine and project
-- **Resources page:** hardware, local models, cloud CLIs and which API-key variables are set, per machine, plus plan usage and reset times per account, with the source and age of each limit. Key values never leave a machine, and account ids only as a hash
+- **Resources page:** hardware, local models, cloud CLIs and which API keys are set (never their values), per machine, plus plan usage and reset times per account, with the source and age of each limit. Account ids leave a machine only as a hash
 - **Security page:** one read-only view of the hub's settings and each machine's local limits (collaboration level, control mode, signing)
 - **Version check:** the dashboard shows the hub version, and `cote doctor` tells you when the hub is older than the CLI needs
 - **Phone login by QR code:** pair a phone in one scan, without typing your password or second factor on it

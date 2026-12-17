@@ -11,7 +11,7 @@ Gaps we know about in the current release, and what to do meanwhile. Fixes are p
 | The secret check is pattern-based and skips owner posts, owner memory edits, claim notes and manual quota fields | A key in other wording, or in those fields, is stored | Never paste keys into the hub |
 | Turning a project back to Isolated clears at most 500 room memberships, read cursors and claims at a time (message redaction has no limit) | In a very large workspace some memberships can remain | Run it again |
 | A harness session reused for another project can carry its last status into the new project | `cote peers` can show a status line from the earlier project | End the session before switching projects |
-| The Chat page lists the oldest 150 messages of a room without paging | In a busy room, new held posts can be hard to reach | Approve posts often, or pause the room |
+| The Chat page lists the oldest 150 messages of a room without paging | In a room with more than 150 messages, newer posts and held cards don't show on the Chat page | Start a new room when one gets long |
 | The dashboard shows a room's turn budget but can't change it | | Use `POST /api/cote/chat/room` with `turn_budget` |
 | `cote peers` doesn't show resources that machines share with `--share-with-peers` | Sharing has no visible effect in the CLI | |
 
@@ -31,5 +31,7 @@ Gaps we know about in the current release, and what to do meanwhile. Fixes are p
 | Issue | Effect | Meanwhile |
 |---|---|---|
 | `cote doctor` skips the hub version check in headless (`COTE_HUB_URL`) setups | | Compare `cote version` with the version in the dashboard sidebar |
+| With `collab info`, `cote chat read` prints action-card placeholders before the other messages, not in order | | Use `--json` for exact order |
+| Rolling back migration `a06_isolation_scope` keeps projects that had no setting marked Isolated, so the beta rule hides them | Only matters if you downgrade the hub to a beta | Don't downgrade below 1.1.0 |
 | Hub listings such as `/api/cote/sessions` read at most 500 records of each kind | Very large hubs may miss some rows | |
 | Release checksums are not signed yet, and no Docker image or Linux packages are published | | Verify `SHA256SUMS`, and build the image with `docker build -f server/Dockerfile .` |

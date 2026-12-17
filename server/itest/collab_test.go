@@ -552,19 +552,32 @@ func TestCollabActionCardsRequireApprovalAndSingleClaim(t *testing.T) {
 		t.Fatalf("expected 409 not_claimed, got %d %v", st, earlyDone)
 	}
 
+	// A claim for a different text than the card holds is refused.
+	st, wrongBody := nodeB.Do(http.MethodPost, "/api/cote/chat/action", map[string]any{
+		"message_id":    actMsgID,
+		"project_key":   "git:github.com/acme/team-repo",
+		"action":        "claim",
+		"expected_body": "something else",
+	})
+	if st != http.StatusConflict || wrongBody["error"] != "card_changed" {
+		t.Fatalf("expected 409 card_changed, got %d %v", st, wrongBody)
+	}
+
 	// Node B claims it; Node C gets 409 already_claimed; Node B marks done.
 	st, claimB := nodeB.Do(http.MethodPost, "/api/cote/chat/action", map[string]any{
-		"message_id":  actMsgID,
-		"project_key": "git:github.com/acme/team-repo",
-		"action":      "claim",
+		"message_id":    actMsgID,
+		"project_key":   "git:github.com/acme/team-repo",
+		"action":        "claim",
+		"expected_body": actMsg["body"],
 	})
 	if st != http.StatusOK || claimB["message"].(map[string]any)["action_status"] != "claimed" {
 		t.Fatalf("nodeB claim failed: %d %v", st, claimB)
 	}
 	st, claimC := nodeC.Do(http.MethodPost, "/api/cote/chat/action", map[string]any{
-		"message_id":  actMsgID,
-		"project_key": "git:github.com/acme/team-repo",
-		"action":      "claim",
+		"message_id":    actMsgID,
+		"project_key":   "git:github.com/acme/team-repo",
+		"action":        "claim",
+		"expected_body": actMsg["body"],
 	})
 	if st != http.StatusConflict || claimC["error"] != "already_claimed" {
 		t.Fatalf("expected 409 already_claimed for nodeC, got %d %v", st, claimC)
@@ -675,10 +688,22 @@ func TestWorkspaceMemoryVerificationAndClaimsLifecycle(t *testing.T) {
 		t.Fatalf("re-propose back failed: %d", st)
 	}
 
+	// Same text, but the category was changed after review: refused too.
+	st, wrongCat := owner.Do(http.MethodPost, "/api/cote/memory/verify", map[string]any{
+		"id":                memID,
+		"decision":          "verify",
+		"expected_body":     "Always sign commits with -s",
+		"expected_category": "gotcha",
+	})
+	if st != http.StatusConflict || wrongCat["error"] != "memory_changed" {
+		t.Fatalf("expected 409 memory_changed for a category change, got %d %v", st, wrongCat)
+	}
+
 	st, ver := owner.Do(http.MethodPost, "/api/cote/memory/verify", map[string]any{
-		"id":            memID,
-		"decision":      "verify",
-		"expected_body": "Always sign commits with -s",
+		"id":                memID,
+		"decision":          "verify",
+		"expected_body":     "Always sign commits with -s",
+		"expected_category": "rule",
 	})
 	if st != http.StatusOK || ver["entry"].(map[string]any)["owner_verified"] != true {
 		t.Fatalf("verify failed: %d %v", st, ver)

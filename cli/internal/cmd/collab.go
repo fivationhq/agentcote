@@ -83,6 +83,12 @@ func isActionCard(m coteclient.ChatMessage) bool {
 // checkActionCard decides whether this machine may see an action card in full or act on it:
 // it needs collab act, and a verified owner approval when the profile requires signed control.
 func checkActionCard(ctx *collabSessionCtx, m coteclient.ChatMessage) error {
+	return checkActionCardAt(ctx, m, time.Now())
+}
+
+// checkActionCardAt checks the owner approval as of now. done and cancel check it as of the
+// signing time instead, so a card claimed in time can still be finished after approval expiry.
+func checkActionCardAt(ctx *collabSessionCtx, m coteclient.ChatMessage, now time.Time) error {
 	if ctx.CollabCap != config.CollabAct {
 		return errNeedsAct
 	}
@@ -101,7 +107,7 @@ func checkActionCard(ctx *collabSessionCtx, m coteclient.ChatMessage) error {
 		SigAt:      m.SigAt,
 		SigExpires: m.SigExpires,
 		Signature:  m.Signature,
-	}, time.Now())
+	}, now)
 }
 
 func isInteractiveStdin(r io.Reader) bool {
@@ -569,18 +575,34 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		// Check the exact card (owner approval signature when required) before changing it.
-		card, err := ctx.Client.ChatAction(ctx.Token, msgID, ctx.ProjectKey, ctx.SessionID, "view")
+		card, err := ctx.Client.ChatAction(ctx.Token, msgID, ctx.ProjectKey, ctx.SessionID, "view", "")
 		if err != nil {
+			if strings.Contains(err.Error(), "invalid_action_request") {
+				fmt.Fprintf(stderr, "error: the hub is older than this CLI needs for action cards; upgrade the hub to %s or newer\n", MinHubVersion)
+				return 1
+			}
 			fmt.Fprintf(stderr, "error: %v\n", err)
 			return 1
 		}
-		if err := checkActionCard(ctx, *card); err != nil {
+		if card.ID != msgID {
+			fmt.Fprintf(stderr, "SECURITY: refused action card %s: the hub returned a different card (%s)\n", msgID, card.ID)
+			return 1
+		}
+		checkAt := time.Now()
+		if sub != "claim" && card.SigAt > 0 {
+			checkAt = time.Unix(card.SigAt, 0)
+		}
+		if err := checkActionCardAt(ctx, *card, checkAt); err != nil {
 			fmt.Fprintf(stderr, "SECURITY: refused action card %s: %v\n", msgID, err)
 			return 1
 		}
-		updated, err := ctx.Client.ChatAction(ctx.Token, msgID, ctx.ProjectKey, ctx.SessionID, sub)
+		updated, err := ctx.Client.ChatAction(ctx.Token, msgID, ctx.ProjectKey, ctx.SessionID, sub, card.Body)
 		if err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		if updated.ID != msgID || updated.Body != card.Body {
+			fmt.Fprintf(stderr, "SECURITY: the hub's answer for action card %s does not match the card that was checked\n", msgID)
 			return 1
 		}
 		if *jsonOut {

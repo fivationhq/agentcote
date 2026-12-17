@@ -433,6 +433,8 @@ routerAdd("POST", "/api/cote/chat/action", (e) => {
     const curStatus = msg.getString("action_status") || "open";
     const curClaimer = msg.getString("claimed_by_session");
     const mine = curStatus === "claimed" && curClaimer === resolved.sess.id;
+    // A claim whose session was deleted has no claimer left: anyone may claim or cancel it.
+    const orphaned = curStatus === "claimed" && !curClaimer;
     if (act === "view") {
       // no change
     } else if (curStatus === "done" || curStatus === "cancelled") {
@@ -440,7 +442,13 @@ routerAdd("POST", "/api/cote/chat/action", (e) => {
       resp = { error: "card_closed", action_status: curStatus };
       return;
     } else if (act === "claim") {
-      if (curStatus !== "open") {
+      // Claim only the exact card the caller verified (its text may have changed, e.g. redacted).
+      if (typeof body.expected_body !== "string" || body.expected_body !== msg.getString("body")) {
+        status = 409;
+        resp = { error: "card_changed" };
+        return;
+      }
+      if (curStatus !== "open" && !orphaned) {
         status = 409;
         resp = { error: "already_claimed", action_status: curStatus, claimed_by_label: msg.getString("claimed_by_label") };
         return;
@@ -451,7 +459,7 @@ routerAdd("POST", "/api/cote/chat/action", (e) => {
       txApp.save(msg);
     } else {
       // done: only the session that claimed it. cancel: an open card, or your own claim.
-      if (!mine && (act === "done" || curStatus === "claimed")) {
+      if (!mine && (act === "done" || (curStatus === "claimed" && !orphaned))) {
         status = 409;
         resp = { error: curStatus === "claimed" ? "claimed_by_another_session" : "not_claimed" };
         return;
@@ -1070,16 +1078,18 @@ routerAdd("POST", "/api/cote/chat/moderate", (e) => {
         }
       }
       const nextSeq = room.getInt("last_seq") + 1;
+      const ownerCard = msg.getString("sender_type") === "owner";
       if (body.sig_version === "cote-room-sig-v1" && body.signature && parseInt(String(body.seq), 10) !== nextSeq) {
         status = 409;
         resp = { error: "seq_changed", expected_seq: nextSeq };
         return;
       }
-      const nextTurns = room.getInt("turns_used") + 1;
+      // An owner's own card (held only for signing) doesn't use an agent turn.
+      const nextTurns = room.getInt("turns_used") + (ownerCard ? 0 : 1);
       const budget = room.getInt("turn_budget") || 15;
       room.set("last_seq", nextSeq);
       room.set("turns_used", nextTurns);
-      if (nextTurns >= budget) {
+      if (!ownerCard && nextTurns >= budget) {
         room.set("policy", "paused");
         autoPaused = true;
       }
@@ -1255,7 +1265,7 @@ routerAdd("POST", "/api/cote/project/sensitivity", (e) => {
       if (redactHistory) {
         // Page until every message from this project is redacted.
         for (;;) {
-          const msgs = txApp.findRecordsByFilter("room_messages", 'sender_project = {:p} && body != "[redacted]"', "", 500, 0, { p: projectID }) || [];
+          const msgs = txApp.findRecordsByFilter("room_messages", 'sender_project = {:p} && (body != "[redacted]" || sender_label != "[redacted project]")', "", 500, 0, { p: projectID }) || [];
           if (msgs.length === 0) break;
           for (let i = 0; i < msgs.length; i++) {
             msgs[i].set("body", "[redacted]");
