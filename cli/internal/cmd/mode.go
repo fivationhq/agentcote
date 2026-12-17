@@ -122,6 +122,7 @@ doneTrailingFlags:
 		return 1
 	}
 	syncProfileTelemetry(profile)
+	pushMachinePolicy(pName, stderr)
 	fmt.Fprintf(stdout, "Local mode set to %q (profile %q).\n", profile.ModeCap, pName)
 	if profile.ModeCap == config.ModeControl {
 		fmt.Fprintln(stdout, "Note: remote_approval stays off — instructions and answers can only use tools already allowed locally.")

@@ -67,6 +67,7 @@ func RunTrust(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		_ = secrets.Delete(signingSeedKeyPrefix + pName)
 		syncProfileTelemetry(profile)
+		pushMachinePolicy(pName, stderr)
 		if *jsonOut {
 			_ = json.NewEncoder(stdout).Encode(map[string]any{
 				"ok":                     true,
@@ -145,6 +146,7 @@ func RunTrust(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	syncProfileTelemetry(profile)
+	pushMachinePolicy(pName, stderr)
 
 	unlocked := false
 	if *unlockPass {

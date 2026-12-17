@@ -198,6 +198,17 @@ function writeAudit(app, action, actor, target, detail) {
   }
 }
 
+// The hub's release version: COTE_VERSION env, else the COTE_VERSION file the image bakes in from VERSION.
+function serverVersion() {
+  const env = String($os.getenv("COTE_VERSION") || "").trim();
+  if (env) return env;
+  try {
+    return toString($os.readFile(`${__hooks}/../COTE_VERSION`)).trim() || "dev";
+  } catch (_) {
+    return "dev";
+  }
+}
+
 function actorLabel(e) {
   try {
     if (e && e.auth) {
@@ -436,6 +447,7 @@ function hasSecretPattern(val) {
 }
 
 module.exports = {
+  serverVersion,
   ALPHABET,
   randomCode,
   sha256hex,

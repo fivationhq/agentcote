@@ -612,6 +612,19 @@ function errorMessage(err, fallback = 'Request failed') {
   return fallback;
 }
 
+// Show the hub's release version in the sidebar and mobile top bar.
+fetch('/api/cote/version')
+  .then((r) => (r.ok ? r.json() : null))
+  .then((v) => {
+    const ver = v && String(v.server_version || '').trim();
+    if (!ver) return;
+    for (const node of document.querySelectorAll('[data-hub-version]')) {
+      node.textContent = ver === 'dev' ? 'dev build' : `v${ver}`;
+      node.hidden = false;
+    }
+  })
+  .catch(() => {});
+
 function setNavState(routePath) {
   const isPublic = routePath === '/login' || routePath.startsWith('/setup/');
   const showNav = !isPublic && pb.authStore.isValid;
@@ -3991,6 +4004,7 @@ function renderProject(projectId, initialTab = '') {
     }
   }
 
+  let collabFlash = ''; // survives the re-render that follows a collaboration save
   async function loadProject() {
     try {
       const proj = await pb.collection('projects').getOne(projectId, { expand: 'workspace' });
@@ -4270,6 +4284,10 @@ function renderProject(projectId, initialTab = '') {
       );
 
       const collabMsg = el('div');
+      if (collabFlash) {
+        showAlert(collabMsg, 'success', collabFlash);
+        collabFlash = '';
+      }
       const currentSens = proj.sensitivity === 'standard' ? 'standard' : 'isolated';
       const sensSelect = el('select', { className: 'input' }, [
         el('option', {
@@ -4307,12 +4325,9 @@ function renderProject(projectId, initialTab = '') {
                 redact_history: !redactRow.hidden && redactCheckbox.checked,
               },
             });
-            showAlert(
-              collabMsg,
-              'success',
-              `Collaboration set to "${res.sensitivity}".` +
-                (res.redacted_messages ? ` Redacted ${res.redacted_messages} past message(s).` : '')
-            );
+            collabFlash =
+              `Collaboration saved: ${res.sensitivity === 'standard' ? 'Standard' : 'Isolated'}.` +
+              (res.redacted_messages ? ` Redacted ${res.redacted_messages} past message(s).` : '');
             await loadProject();
           } catch (err) {
             showAlert(collabMsg, 'error', `Failed to update collaboration: ${errorMessage(err)}`);
@@ -6910,7 +6925,7 @@ function renderChat(initialRoomId = '') {
           ]),
           el('div', { className: 'chat-controls' }, [policySelect, pauseBtn]),
         ]),
-        membersBar,
+        ...(membersBar ? [membersBar] : []), // replaceChildren would print a null as text
         threadHost,
         el('div', { className: 'chat-composer' }, composerChildren)
       );

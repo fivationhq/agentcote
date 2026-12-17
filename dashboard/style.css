@@ -2096,6 +2096,25 @@ a:hover {
   flex-shrink: 0;
 }
 
+.sidebar__version,
+.topbar__version {
+  color: var(--text-muted);
+  font-size: 12px;
+  text-decoration: none;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.topbar__version {
+  padding: 0 6px;
+}
+
+.sidebar__version[hidden],
+.topbar__version[hidden],
+body.nav-active.sidebar-collapsed .sidebar__version {
+  display: none;
+}
+
 .topbar__inner {
   flex-wrap: nowrap;
 }

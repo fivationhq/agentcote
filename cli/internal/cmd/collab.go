@@ -101,22 +101,7 @@ func RunCollab(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return code
 	}
 
-	// Flags may also follow the subcommand (`cote collab delegate off --profile work`, `set act -y`).
-	var rest []string
-	for tail := fs.Args(); len(tail) > 0; {
-		if strings.HasPrefix(tail[0], "-") {
-			if err := fs.Parse(tail); err != nil {
-				return 2
-			}
-			if next := fs.Args(); len(next) < len(tail) {
-				tail = next
-				continue
-			}
-		}
-		// Not a flag, or one the parser leaves alone (a bare "-"): treat it as an argument.
-		rest = append(rest, tail[0])
-		tail = tail[1:]
-	}
+	rest := fs.Args() // parseFlags also takes flags after the subcommand (`set act -y`).
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -206,6 +191,7 @@ func RunCollab(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	fmt.Fprintf(stdout, "Local collab level set to %q (profile %q, Beta).\n", target, pName)
+	pushMachinePolicy(pName, stderr)
 	if target == config.CollabAct {
 		fmt.Fprintln(stdout, "Note: agents can claim action cards the owner approved; tasks from other agents are not released yet.")
 	}
@@ -317,6 +303,7 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 	case "rooms":
 		fs := flag.NewFlagSet("chat rooms", flag.ContinueOnError)
 		fs.SetOutput(stderr)
+		setUsage(fs, "cote chat rooms [--profile <name>] [--json]", "List rooms you can read and their unread counts.", "")
 		harnessFlag := fs.String("harness", "", "harness name")
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")
@@ -350,6 +337,7 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 	case "members":
 		fs := flag.NewFlagSet("chat members", flag.ContinueOnError)
 		fs.SetOutput(stderr)
+		setUsage(fs, "cote chat members <room> [--json]", "List members of a dm or group room (for --to mentions).", "")
 		harnessFlag := fs.String("harness", "", "harness name")
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")
@@ -388,6 +376,7 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 	case "read":
 		fs := flag.NewFlagSet("chat read", flag.ContinueOnError)
 		fs.SetOutput(stderr)
+		setUsage(fs, "cote chat read <room> [--unread] [--json]", "Read messages in a room. Peer text is wrapped as untrusted context.", "")
 		harnessFlag := fs.String("harness", "", "harness name")
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")
@@ -454,6 +443,7 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 	case "send":
 		fs := flag.NewFlagSet("chat send", flag.ContinueOnError)
 		fs.SetOutput(stderr)
+		setUsage(fs, "cote chat send [--to <member>] [--kind note|ask|answer|handoff|review|action] <room> <message>", "Post to a room. Moderated rooms hold the post until the owner approves it.", "")
 		harnessFlag := fs.String("harness", "", "harness name")
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")
@@ -521,6 +511,7 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 	case "claim", "done", "cancel":
 		fs := flag.NewFlagSet("chat "+sub, flag.ContinueOnError)
 		fs.SetOutput(stderr)
+		setUsage(fs, "cote chat "+sub+" <card-id>", "The card id is the one shown in [ACTION CARD <id> ...] by `cote chat read`. Needs `cote collab set act`.", "")
 		harnessFlag := fs.String("harness", "", "harness name")
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")

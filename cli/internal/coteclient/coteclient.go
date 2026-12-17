@@ -904,6 +904,9 @@ func (c *Client) getJSON(path, token string) (int, []byte, error) {
 	if err != nil {
 		return resp.StatusCode, nil, err
 	}
+	if missingHubRoute(path, resp.StatusCode, raw) {
+		return resp.StatusCode, raw, ErrHubMissingRoute
+	}
 	return resp.StatusCode, raw, nil
 }
 
@@ -929,6 +932,9 @@ func (c *Client) postJSON(path, token string, payload any) (int, []byte, error) 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return resp.StatusCode, nil, err
+	}
+	if missingHubRoute(path, resp.StatusCode, raw) {
+		return resp.StatusCode, raw, ErrHubMissingRoute
 	}
 	return resp.StatusCode, raw, nil
 }
@@ -999,4 +1005,46 @@ func jwtValidFor(tok string, minRemaining time.Duration) bool {
 	}
 	expTime := time.Unix(int64(claims.Exp), 0)
 	return time.Until(expTime) > minRemaining
+}
+
+// ErrHubMissingRoute means the hub has no such API route, which usually means it runs an older
+// release than this CLI.
+var ErrHubMissingRoute = errors.New("the hub does not have this API (it is probably older than this CLI): upgrade the hub deployment, or run `cote doctor` to compare versions")
+
+// missingHubRoute reports whether a /api/cote/ response came from a hub without that route:
+// PocketBase's generic 404 (no "error" field, unlike AgentCote's own errors) or, from hubs that
+// predate the API 404 guard, the dashboard page served in its place.
+func missingHubRoute(path string, status int, raw []byte) bool {
+	if !strings.HasPrefix(path, "/api/cote/") {
+		return false
+	}
+	body := bytes.TrimSpace(raw)
+	if bytes.HasPrefix(body, []byte("<")) {
+		return true
+	}
+	if status != http.StatusNotFound {
+		return false
+	}
+	var e struct {
+		Error *string `json:"error"`
+	}
+	return json.Unmarshal(body, &e) == nil && e.Error == nil
+}
+
+// HubVersion returns the hub's release version from GET /api/cote/version.
+func (c *Client) HubVersion() (string, error) {
+	status, raw, err := c.getJSON("/api/cote/version", "")
+	if err != nil {
+		return "", err
+	}
+	if status != http.StatusOK {
+		return "", fmt.Errorf("hub version failed (%d)", status)
+	}
+	var v struct {
+		ServerVersion string `json:"server_version"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return "", fmt.Errorf("hub version: %w", err)
+	}
+	return strings.TrimSpace(v.ServerVersion), nil
 }

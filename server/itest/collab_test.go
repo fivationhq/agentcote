@@ -1301,3 +1301,48 @@ func TestProjectMemberNotHiddenBehindManySessionMembers(t *testing.T) {
 		t.Fatalf("project-wide member must grant access past 50 session rows, got %d", st)
 	}
 }
+
+func TestCollabOwnPostsAreNotUnread(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	wsID := mustCreate(t, hub.Super, "workspaces", map[string]any{
+		"name": "Acme", "color": "#2563eb", "status_interval_min": 5, "default_sensitivity": "standard",
+	})
+	nodeA, _ := hub.NewNode(t, wsID)
+	nodeB, _ := hub.NewNode(t, wsID)
+	const pk = "git:github.com/acme/shared-repo"
+	for _, p := range []struct {
+		c   *Client
+		sid string
+	}{{nodeA, "sess-a"}, {nodeB, "sess-b"}} {
+		if st, ev := p.c.Do(http.MethodPost, "/api/cote/event", map[string]any{
+			"harness_session_id": p.sid, "project_key": pk, "type": "session.start", "payload": map[string]any{},
+		}); st != http.StatusOK {
+			t.Fatalf("event %s: %d %v", p.sid, st, ev)
+		}
+	}
+	st, sent := nodeA.Do(http.MethodPost, "/api/cote/chat/send", map[string]any{
+		"room": "general", "project_key": pk, "session_id": "sess-a", "kind": "note", "body": "from A",
+	})
+	if st != http.StatusOK {
+		t.Fatalf("send: %d %v", st, sent)
+	}
+	msgID := sent["message"].(map[string]any)["id"].(string)
+	if st, res := owner.Do(http.MethodPost, "/api/cote/chat/moderate", map[string]any{"message_id": msgID, "decision": "approve"}); st != http.StatusOK {
+		t.Fatalf("approve: %d %v", st, res)
+	}
+	unread := func(c *Client, sid string) int {
+		st, rooms := c.Do(http.MethodGet, "/api/cote/chat/rooms?project_key="+pk+"&session_id="+sid, nil)
+		if st != http.StatusOK {
+			t.Fatalf("rooms %s: %d %v", sid, st, rooms)
+		}
+		return int(rooms["rooms"].([]any)[0].(map[string]any)["unread"].(float64))
+	}
+	if a, b := unread(nodeA, "sess-a"), unread(nodeB, "sess-b"); a != 0 || b != 1 {
+		t.Fatalf("unread: author=%d (want 0), peer=%d (want 1)", a, b)
+	}
+	st, read := nodeA.Do(http.MethodGet, "/api/cote/chat/messages?room=general&project_key="+pk+"&session_id=sess-a&unread=1", nil)
+	if st != http.StatusOK || len(read["messages"].([]any)) != 0 {
+		t.Fatalf("author --unread read should be empty: %d %v", st, read)
+	}
+}

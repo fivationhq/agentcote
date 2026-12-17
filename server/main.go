@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase"
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
@@ -103,7 +104,17 @@ func main() {
 			registerQRLoginRoutes(e)
 			registerSigningRoutes(e)
 			if !e.Router.HasRoute(http.MethodGet, "/{path...}") {
-				e.Router.GET("/{path...}", apis.Static(os.DirFS(publicDir), indexFallback))
+				static := apis.Static(os.DirFS(publicDir), indexFallback)
+				e.Router.GET("/{path...}", func(re *core.RequestEvent) error {
+					// An unknown API route must not fall back to the dashboard page:
+					// a newer CLI talking to an older hub needs a 404, not HTML.
+					if strings.HasPrefix(re.Request.URL.Path, "/api/") {
+						return re.NotFoundError("", nil)
+					}
+					// Revalidate dashboard files on every load so a deploy shows up at once (304 when unchanged).
+					re.Response.Header().Set("Cache-Control", "no-cache")
+					return static(re)
+				})
 			}
 			return e.Next()
 		},

@@ -107,14 +107,59 @@ func setUsage(fs *flag.FlagSet, usage, desc, examples string) {
 // parseFlags parses flags and returns (true, 0) on --help/-h, (true, 2) on
 // parse errors, or (false, 0) to continue execution.
 func parseFlags(fs *flag.FlagSet, args []string) (bool, int) {
-	err := fs.Parse(args)
-	if err == nil {
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return true, 0
+		}
+		return true, 2
+	}
+	// Flags may also follow arguments (`cote claim file:x --ttl 5m`). Only a token naming a
+	// defined flag is taken as one, so free text like "- done" stays an argument; an explicit
+	// "--" ends flag parsing as usual.
+	if n := len(args) - fs.NArg(); n > 0 && args[n-1] == "--" {
 		return false, 0
 	}
-	if errors.Is(err, flag.ErrHelp) {
-		return true, 0
+	var rest []string
+	moved := false
+	for tail := fs.Args(); len(tail) > 0; tail = tail[1:] {
+		tok := tail[0]
+		if tok == "--" {
+			rest, moved = append(rest, tail[1:]...), true
+			break
+		}
+		var f *flag.Flag
+		name, val, hasVal := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(tok, "-"), "-"), "=")
+		if strings.HasPrefix(tok, "-") && name != "" {
+			f = fs.Lookup(name)
+			if f == nil && !hasVal && (name == "h" || name == "help") {
+				fs.Usage()
+				return true, 0
+			}
+		}
+		if f == nil {
+			rest = append(rest, tok)
+			continue
+		}
+		moved = true
+		if !hasVal {
+			if b, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && b.IsBoolFlag() {
+				val = "true"
+			} else if len(tail) > 1 {
+				val, tail = tail[1], tail[1:]
+			} else {
+				fmt.Fprintf(fs.Output(), "flag needs an argument: %s\n", tok)
+				return true, 2
+			}
+		}
+		if err := fs.Set(name, val); err != nil {
+			fmt.Fprintf(fs.Output(), "invalid value %q for flag %s: %v\n", val, tok, err)
+			return true, 2
+		}
 	}
-	return true, 2
+	if moved {
+		_ = fs.Parse(append([]string{"--"}, rest...))
+	}
+	return false, 0
 }
 
 // parseCSVWorkspaces splits a comma-separated workspace list, trims items,

@@ -26,6 +26,7 @@ func RunClaim(args []string, stdout, stderr io.Writer) int {
 	case "list":
 		fs := flag.NewFlagSet("claim list", flag.ContinueOnError)
 		fs.SetOutput(stderr)
+		setUsage(fs, "cote claim list [--json]", "List active advisory claims in this workspace.", "")
 		harnessFlag := fs.String("harness", "", "harness name")
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")
@@ -63,6 +64,7 @@ func RunClaim(args []string, stdout, stderr io.Writer) int {
 	case "release":
 		fs := flag.NewFlagSet("claim release", flag.ContinueOnError)
 		fs.SetOutput(stderr)
+		setUsage(fs, "cote claim release <resource>", "Release this session's claim on a resource.", "")
 		harnessFlag := fs.String("harness", "", "harness name")
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")
@@ -90,6 +92,7 @@ func RunClaim(args []string, stdout, stderr io.Writer) int {
 	default:
 		fs := flag.NewFlagSet("claim", flag.ContinueOnError)
 		fs.SetOutput(stderr)
+		setUsage(fs, "cote claim <resource> [--ttl 30m] [--note \"...\"]", "Claim a branch or file for a while so other agents in this repo avoid it (advisory).", "")
 		harnessFlag := fs.String("harness", "", "harness name")
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")

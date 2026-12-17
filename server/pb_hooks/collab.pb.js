@@ -44,7 +44,12 @@ routerAdd("GET", "/api/cote/chat/rooms", (e) => {
       if (!h.canAccessRoom(txApp, r, node, proj, sess)) continue;
       const cur = h.getCursorSeq(txApp, r.id, node.id, proj.id);
       const lastSeq = r.getInt("last_seq");
-      const unread = lastSeq > cur.seq ? lastSeq - cur.seq : 0;
+      // This session's own posts are not unread for it.
+      const unread = lastSeq > cur.seq
+        ? txApp.countRecords("room_messages", $dbx.exp(
+            "room = {:room} AND status = 'published' AND seq > {:since} AND sender_session != {:me}",
+            { room: r.id, since: cur.seq, me: sess.id }))
+        : 0;
       out.push({
         id: r.id,
         name: r.getString("name"),
@@ -113,13 +118,14 @@ routerAdd("GET", "/api/cote/chat/messages", (e) => {
       sinceSeq = cur.seq;
     }
 
+    // --unread leaves out this session's own posts; a full read shows them for context.
     const msgs = txApp.findRecordsByFilter(
       "room_messages",
-      'room = {:room} && status = "published" && seq > {:since}',
+      'room = {:room} && status = "published" && seq > {:since}' + (unreadOnly && rawSince === "" ? " && sender_session != {:me}" : ""),
       "+seq",
       limit,
       0,
-      { room: room.id, since: sinceSeq }
+      { room: room.id, since: sinceSeq, me: sess.id }
     ) || [];
 
     const out = [];

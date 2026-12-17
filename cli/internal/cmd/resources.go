@@ -221,6 +221,18 @@ func resolveNodeClientForResources(profileFlag, harnessFlag, workspaceFlag strin
 
 // machinePolicyFor describes this machine's own limits. Stage 1: remote changes always need
 // confirmation and nothing is auto-allowed.
+// pushMachinePolicy reports this machine's collaboration ceiling and signing rule right after a
+// local change, so the hub's Security page does not wait for the next resource scan. Best effort.
+func pushMachinePolicy(profileName string, stderr io.Writer) {
+	client, tok, err := resolveNodeClientForResources(profileName, "", "")
+	if err == nil {
+		err = client.ReportResources(tok, coteclient.ResourceReportPayload{MachinePolicy: machinePolicyFor(profileName)})
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "Note: the hub shows this change after the next `cote resources scan --push` (%v).\n", err)
+	}
+}
+
 func machinePolicyFor(profileFlag string) *coteclient.MachinePolicy {
 	mp := &coteclient.MachinePolicy{CollabCeiling: config.CollabOff, RemoteCollabChange: "confirm", AutoAllowed: []string{}}
 	if cfg, err := config.Load(); err == nil {
@@ -242,10 +254,27 @@ func parseResetTimestamp(raw string, now time.Time) (string, error) {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t.UTC().Format(time.RFC3339), nil
 	}
-	if d, err := time.ParseDuration(s); err == nil && d > 0 {
+	// Weekly limits are common, so allow a leading day count: 2d, 7d, 1d12h.
+	days := 0
+	if i := strings.Index(s, "d"); i > 0 {
+		n, err := strconv.Atoi(s[:i])
+		if err != nil || n < 0 || n > 366 {
+			return "", fmt.Errorf("invalid --resets value %q (use RFC3339 or a duration like 3h30m, 2d, 1d12h)", raw)
+		}
+		days, s = n, s[i+1:]
+	}
+	d := time.Duration(days) * 24 * time.Hour
+	if s != "" {
+		rest, err := time.ParseDuration(s)
+		if err != nil || rest < 0 {
+			return "", fmt.Errorf("invalid --resets value %q (use RFC3339 or a duration like 3h30m, 2d, 1d12h)", raw)
+		}
+		d += rest
+	}
+	if d > 0 {
 		return now.UTC().Add(d).Format(time.RFC3339), nil
 	}
-	return "", fmt.Errorf("invalid --resets value %q (use RFC3339 or duration like 3h30m)", raw)
+	return "", fmt.Errorf("invalid --resets value %q (use RFC3339 or a duration like 3h30m, 2d, 1d12h)", raw)
 }
 
 // RunResources implements `cote resources <scan|add|quota> ...` (Beta).
@@ -405,7 +434,7 @@ func RunResources(args []string, stdout, stderr io.Writer) int {
 		usedFlag := fs.Int("used", -1, "percent used (0-100)")
 		remainingFlag := fs.Int("remaining", -1, "percent remaining (0-100)")
 		creditsFlag := fs.String("credits", "", "optional credits/hours string (e.g. '28/30h GPU')")
-		resetsFlag := fs.String("resets", "", "next reset time (RFC3339 or duration like 3h30m)")
+		resetsFlag := fs.String("resets", "", "next reset time (RFC3339 or duration like 3h30m, 2d, 1d12h)")
 		refreshMinFlag := fs.Int("refresh-min", 60, "expected refresh cadence in minutes (default 60)")
 		noteFlag := fs.String("note", "", "optional note")
 		sourceFlag := fs.String("source", "session", "source (session, probe, manual)")

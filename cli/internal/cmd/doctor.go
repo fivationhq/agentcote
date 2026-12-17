@@ -259,6 +259,7 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 				Required: true,
 				Detail:   "GET /api/health 200",
 			})
+			report.Checks = append(report.Checks, hubVersionCheck(client))
 		}
 	}
 
@@ -746,4 +747,30 @@ func recentEmitErrors(maxAge time.Duration) (int, string) {
 		latest = msg
 	}
 	return count, latest
+}
+
+// MinHubVersion is the oldest hub release this CLI's commands work against.
+const MinHubVersion = "1.1.0-beta.1"
+
+// hubVersionCheck compares the hub's release with MinHubVersion. An older hub keeps working for
+// the commands it has; the rest fail with coteclient.ErrHubMissingRoute until the hub is upgraded.
+func hubVersionCheck(client *coteclient.Client) DoctorCheck {
+	c := DoctorCheck{ID: "hub_version", Label: "Hub version", OK: true}
+	hub, err := client.HubVersion()
+	if err != nil {
+		c.Detail = fmt.Sprintf("unknown (%v)", err)
+		return c
+	}
+	if _, ok := parseSemver(hub); !ok {
+		c.Detail = fmt.Sprintf("%s (development build, not compared)", hub)
+		return c
+	}
+	if isNewerVersion(hub, MinHubVersion) {
+		c.OK = false
+		c.Detail = fmt.Sprintf("hub %s is older than this CLI needs (%s or newer); newer commands will fail", hub, MinHubVersion)
+		c.Fix = fmt.Sprintf("Upgrade the hub deployment to %s or newer, or install a CLI that matches the hub", MinHubVersion)
+		return c
+	}
+	c.Detail = fmt.Sprintf("hub %s, CLI %s", hub, CLIVersion)
+	return c
 }

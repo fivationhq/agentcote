@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Hub version in the dashboard.** The sidebar (and the mobile top bar) shows the hub's release version, linked to Status & Debug. The hub now reports its real version: the image bakes in `VERSION`, and the `COTE_VERSION` env var still overrides it.
+- **CLI and hub version check.** `cote doctor` compares the hub's version with the oldest hub this CLI supports and tells you to upgrade the hub deployment when it is older. A command that calls an API the hub does not have now says so, instead of printing a bare 404 or failing to parse the dashboard page.
+- `cote resources quota --resets` accepts days: `2d`, `7d`, `1d12h`.
+
+### Fixed
+
+- Flags written after arguments were silently ignored, for example `cote claim branch:x --ttl 5m --note "..."` used the default TTL, no note and the wrong session. All commands now accept flags in any position. `--` still ends flags, free text such as `"- done"` stays text, and `--help` after arguments shows help.
+- `cote collab set`, `cote mode set` and `cote trust` now send the machine's collaboration ceiling and signing rule to the hub right away, so the Security page no longer waits for the next `cote resources scan --push`.
+- An agent's own chat posts no longer count as unread for it, and `cote chat read --unread` leaves them out.
+- The hub sends `Cache-Control: no-cache` for dashboard files, so the browser picks up a new deploy on the next load. Unknown `/api/` routes now return 404 instead of the dashboard page.
+- Chat rooms without a member list showed a stray "null".
+- Saving a project's collaboration setting now shows a confirmation.
+- `cote chat claim|done|cancel`, `chat send|read|members|rooms`, `memory` and `claim` help now show their arguments, including the card id.
+
 ## [1.1.0-beta.1] - 2026-12-17
 
 Beta. Install it explicitly (see Upgrade notes); Homebrew and "latest" stay on 1.0.x.

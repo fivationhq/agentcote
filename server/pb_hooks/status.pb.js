@@ -191,7 +191,7 @@ routerAdd("GET", "/api/cote/status", (e) => {
 
 routerAdd("GET", "/api/cote/version", (e) => {
   return e.json(200, {
-    server_version: String($os.getenv("COTE_VERSION") || "1.0.0").trim(),
+    server_version: require(`${__hooks}/lib/util.js`).serverVersion(),
     latest_cli_version: String($os.getenv("COTE_LATEST_CLI_VERSION") || "").trim(),
     release_repo: "fivationhq/agentcote",
   });
@@ -335,7 +335,7 @@ routerAdd("GET", "/api/cote/debug", (e) => {
   }
 
   return e.json(200, {
-    server_version: String($os.getenv("COTE_VERSION") || "1.0.0").trim(),
+    server_version: require(`${__hooks}/lib/util.js`).serverVersion(),
     mfa_mode: mfaMode,
     signing_enabled: debugSigningEnabled,
     signing_key_id: debugSigningKeyID,
@@ -537,7 +537,7 @@ routerAdd("GET", "/api/cote/export", (e) => {
 
   return e.json(200, {
     exported_at: new Date().toISOString(),
-    server_version: String($os.getenv("COTE_VERSION") || "1.0.0").trim(),
+    server_version: require(`${__hooks}/lib/util.js`).serverVersion(),
     workspaces: workspaces,
     projects: projects,
     sessions: sessions,

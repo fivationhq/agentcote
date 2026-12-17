@@ -224,3 +224,23 @@ func TestResourcesScanSendsMachinePolicy(t *testing.T) {
 		t.Fatalf("auto_allowed must be empty: %+v", mp)
 	}
 }
+
+func TestParseResetTimestampAcceptsDays(t *testing.T) {
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	for in, want := range map[string]string{
+		"2d":    "2026-12-19T12:00:00Z",
+		"1d12h": "2026-12-19T00:00:00Z",
+		"3h30m": "2026-12-17T15:30:00Z",
+		"7d":    "2026-12-24T12:00:00Z",
+	} {
+		got, err := parseResetTimestamp(in, now)
+		if err != nil || got != want {
+			t.Fatalf("%s: got %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"d", "xd", "2dx", "0d", "-1d", "400d"} {
+		if _, err := parseResetTimestamp(bad, now); err == nil {
+			t.Fatalf("%s: expected error", bad)
+		}
+	}
+}

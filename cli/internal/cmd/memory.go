@@ -31,6 +31,7 @@ func RunMemory(args []string, stdout, stderr io.Writer) int {
 	case "list", "get":
 		fs := flag.NewFlagSet("memory "+sub, flag.ContinueOnError)
 		fs.SetOutput(stderr)
+		setUsage(fs, "cote memory list | cote memory get <key>", "Read owner-verified shared workspace memory.", "")
 		harnessFlag := fs.String("harness", "", "harness name")
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")
@@ -78,6 +79,7 @@ func RunMemory(args []string, stdout, stderr io.Writer) int {
 	case "propose":
 		fs := flag.NewFlagSet("memory propose", flag.ContinueOnError)
 		fs.SetOutput(stderr)
+		setUsage(fs, "cote memory propose [--category decision|contract|gotcha|rule] <key> <body...>", "Propose a shared memory entry; the owner verifies it before agents see it. Never include secrets.", "")
 		harnessFlag := fs.String("harness", "", "harness name")
 		sessionFlag := fs.String("session-id", "", "harness session id")
 		profileFlag := fs.String("profile", "", "profile name")
