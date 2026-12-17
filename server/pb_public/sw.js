@@ -1,4 +1,4 @@
-const CACHE_NAME = 'agentcote-shell-v10';
+const CACHE_NAME = 'agentcote-shell-v11';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -51,8 +51,11 @@ self.addEventListener('fetch', (event) => {
   // Never cache API calls, SSE streams, or PocketBase admin routes.
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/_/')) return;
 
+  // Revalidate with the hub every time, so a deploy is not hidden by the browser's HTTP cache.
+  // A navigation Request cannot take an init object, so fetch it by URL.
+  const net = req.mode === 'navigate' ? fetch(req.url, { cache: 'no-cache' }) : fetch(req, { cache: 'no-cache' });
   event.respondWith(
-    fetch(req)
+    net
       .then((res) => {
         if (res && res.ok && res.type === 'basic') {
           const copy = res.clone();

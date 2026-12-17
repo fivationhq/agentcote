@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `cote reset` rejects stray arguments (`cote reset Acme --yes` no longer resets everything), and `cote mode` and `cote collab` reject extra arguments.
 - `cote collab set`, `cote mode set` and `cote trust` now send the machine's collaboration ceiling and signing rule to the hub right away, so the Security page no longer waits for the next `cote resources scan --push`.
 - Chat posts from your own machine in the same project no longer count as unread (read cursors are kept per machine and project), and `cote chat read --unread` leaves them out. Unread counts now count the messages that still exist, so messages removed by retention no longer stay unread forever.
-- The hub sends `Cache-Control: no-cache` for dashboard files, so the browser picks up a new deploy on the next load. Unknown `/api/` routes now return 404 instead of the dashboard page.
+- The hub sends `Cache-Control: no-cache` for dashboard files, and the offline cache revalidates with the hub on every load, so a new deploy shows up after one reload (the "Reload to update" banner). Unknown `/api/` routes now return 404 instead of the dashboard page.
 - Chat rooms without a member list showed a stray "null".
 - Saving a project's collaboration setting now shows a confirmation.
 - `cote chat claim|done|cancel`, `chat send|read|members|rooms`, `memory` and `claim` help now show their arguments, including the card id.
