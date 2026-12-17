@@ -32,6 +32,6 @@ Gaps we know about in the current release, and what to do meanwhile. Fixes are p
 |---|---|---|
 | `cote doctor` skips the hub version check in headless (`COTE_HUB_URL`) setups | | Compare `cote version` with the version in the dashboard sidebar |
 | With `collab info`, `cote chat read` prints action-card placeholders before the other messages, not in order | | Use `--json` for exact order |
-| Rolling back migration `a06_isolation_scope` keeps projects that had no setting marked Isolated, so the beta rule hides them | Only matters if you downgrade the hub to a beta | Don't downgrade below 1.1.0 |
+| Rolling back migration `a06_isolation_scope` keeps projects that had no setting marked Isolated, so the beta rule hides them from machines that have no session in them | Only matters if you downgrade the hub to a beta | Don't downgrade below 1.1.0 |
 | Hub listings such as `/api/cote/sessions` read at most 500 records of each kind | Very large hubs may miss some rows | |
 | Release checksums are not signed yet, and no Docker image or Linux packages are published | | Verify `SHA256SUMS`, and build the image with `docker build -f server/Dockerfile .` |

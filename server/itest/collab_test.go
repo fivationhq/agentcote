@@ -544,9 +544,10 @@ func TestCollabActionCardsRequireApprovalAndSingleClaim(t *testing.T) {
 		t.Fatalf("view failed: %d %v", st, viewC)
 	}
 	st, earlyDone := nodeC.Do(http.MethodPost, "/api/cote/chat/action", map[string]any{
-		"message_id":  actMsgID,
-		"project_key": "git:github.com/acme/team-repo",
-		"action":      "done",
+		"message_id":    actMsgID,
+		"project_key":   "git:github.com/acme/team-repo",
+		"action":        "done",
+		"expected_body": actMsg["body"],
 	})
 	if st != http.StatusConflict || earlyDone["error"] != "not_claimed" {
 		t.Fatalf("expected 409 not_claimed, got %d %v", st, earlyDone)
@@ -583,18 +584,20 @@ func TestCollabActionCardsRequireApprovalAndSingleClaim(t *testing.T) {
 		t.Fatalf("expected 409 already_claimed for nodeC, got %d %v", st, claimC)
 	}
 	st, doneB := nodeB.Do(http.MethodPost, "/api/cote/chat/action", map[string]any{
-		"message_id":  actMsgID,
-		"project_key": "git:github.com/acme/team-repo",
-		"action":      "done",
+		"message_id":    actMsgID,
+		"project_key":   "git:github.com/acme/team-repo",
+		"action":        "done",
+		"expected_body": actMsg["body"],
 	})
 	if st != http.StatusOK || doneB["message"].(map[string]any)["action_status"] != "done" {
 		t.Fatalf("nodeB done failed: %d %v", st, doneB)
 	}
 	// A finished card can't be reopened or cancelled.
 	st, lateCancel := nodeC.Do(http.MethodPost, "/api/cote/chat/action", map[string]any{
-		"message_id":  actMsgID,
-		"project_key": "git:github.com/acme/team-repo",
-		"action":      "cancel",
+		"message_id":    actMsgID,
+		"project_key":   "git:github.com/acme/team-repo",
+		"action":        "cancel",
+		"expected_body": actMsg["body"],
 	})
 	if st != http.StatusConflict || lateCancel["error"] != "card_closed" {
 		t.Fatalf("expected 409 card_closed, got %d %v", st, lateCancel)
@@ -671,9 +674,10 @@ func TestWorkspaceMemoryVerificationAndClaimsLifecycle(t *testing.T) {
 		t.Fatalf("re-propose failed: %d", st)
 	}
 	st, stale := owner.Do(http.MethodPost, "/api/cote/memory/verify", map[string]any{
-		"id":            memID,
-		"decision":      "verify",
-		"expected_body": "Always sign commits with -s",
+		"id":                memID,
+		"decision":          "verify",
+		"expected_body":     "Always sign commits with -s",
+		"expected_category": "rule",
 	})
 	if st != http.StatusConflict || stale["error"] != "memory_changed" {
 		t.Fatalf("expected 409 memory_changed, got %d %v", st, stale)

@@ -565,6 +565,10 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		msgID := strings.TrimSpace(fs.Arg(0))
+		if msgID == "" {
+			fmt.Fprintf(stderr, "error: usage: cote chat %s <message_id>\n", sub)
+			return 2
+		}
 		ctx, code, msg := resolveCollabSessionContext(*profileFlag, *harnessFlag, *sessionFlag)
 		if code != 0 {
 			fmt.Fprintln(stderr, msg)
@@ -588,9 +592,11 @@ func RunChat(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "SECURITY: refused action card %s: the hub returned a different card (%s)\n", msgID, card.ID)
 			return 1
 		}
+		// done and cancel accept an approval that has since expired (the card may have been
+		// claimed in time); the future-timestamp check still runs against the real clock.
 		checkAt := time.Now()
-		if sub != "claim" && card.SigAt > 0 {
-			checkAt = time.Unix(card.SigAt, 0)
+		if sub != "claim" && card.SigExpires > 0 && checkAt.Unix() > card.SigExpires {
+			checkAt = time.Unix(card.SigExpires, 0)
 		}
 		if err := checkActionCardAt(ctx, *card, checkAt); err != nil {
 			fmt.Fprintf(stderr, "SECURITY: refused action card %s: %v\n", msgID, err)

@@ -240,7 +240,7 @@ cote chat claim|done|cancel <card-id>
 
 Needs `collab info`; `claim`, `done` and `cancel` need `collab act`. `read` wraps each message in an envelope (untrusted peer text, or an owner room message) and moves this node's read cursor unless `--no-ack`; this node's own posts in this project don't count as unread. `--limit` is at most 100. `--json` prints the raw messages without an envelope. `send` takes everything after the room as the message, so put flags before the room. In a moderated room the post waits for the owner. Posts of kind `handoff`, `review` or `action` become cards that the owner must approve before anyone can claim them. `read` shows each card's id and status as `[ACTION CARD <id>, status …]`. Only the session that claimed a card can mark it done; finished or cancelled cards can't change again.
 
-On `collab act` machines with `cote trust --require-signed`, `read` (text and `--json`) leaves out cards whose owner approval doesn't verify. With `collab info`, cards show without their text. `claim`, `done` and `cancel` check the card first and claim only the text that was checked; `done` and `cancel` still work after the approval's 24-hour window.
+On `collab act` machines with `cote trust --require-signed`, `read` (text and `--json`) leaves out cards whose owner approval doesn't verify. With `collab info`, cards show without their text. `claim`, `done` and `cancel` check the card first and change it only if it still has the text that was checked; `done` and `cancel` still work after the approval's 24-hour window.
 
 ## `cote peers`
 
@@ -278,7 +278,7 @@ cote resources quota --harness <name> [--used <pct> | --remaining <pct>] [--rese
 cote resources add --name "<name>" [--category cloud|api|local_model|compute|other] [--credits "…"] [--status available|in_use|exhausted] [--in-use] [--push]
 ```
 
-- `scan` probes hardware, Ollama and LM Studio models, cloud CLIs and which common API-key variables are set (names only, never values). With `--push` it reports them, plus the machine's own limits (collaboration level, control mode, signing). `--every <duration>` (at least `1m`) repeats the scan and always pushes. `--share-with-peers` lets the hub include hardware, models and tools in peer listings, which the CLI doesn't show yet.
+- `scan` probes hardware, Ollama and LM Studio models, cloud CLIs and which common API-key variables are set (names only, never values). With `--push` it reports them, plus the machine's own limits (collaboration level, control mode, signing). `--every <duration>` (at least `1m`) repeats the scan and always pushes. `--share-with-peers` lets the hub include this machine's hardware, local models, cloud tools and session items (which can carry credits and notes you entered) in the peer listing that other Standard-project sessions in the workspace can read. The CLI doesn't show it yet.
 - `quota` reports a plan's usage and next reset. `--resets` takes an RFC 3339 time or a duration such as `3h30m`, `2d` or `1d12h`. For Claude Code and Codex it also sends a hash of the local account id, so machines on one account share a row.
 - `add` reports a credit balance or session item, for example `--name "Google Colab" --credits "84 CU"`.
 

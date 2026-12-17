@@ -441,13 +441,12 @@ routerAdd("POST", "/api/cote/chat/action", (e) => {
       status = 409;
       resp = { error: "card_closed", action_status: curStatus };
       return;
+    } else if (typeof body.expected_body !== "string" || body.expected_body !== msg.getString("body")) {
+      // Change only the exact card the caller verified (its text may have changed, e.g. redacted).
+      status = 409;
+      resp = { error: "card_changed" };
+      return;
     } else if (act === "claim") {
-      // Claim only the exact card the caller verified (its text may have changed, e.g. redacted).
-      if (typeof body.expected_body !== "string" || body.expected_body !== msg.getString("body")) {
-        status = 409;
-        resp = { error: "card_changed" };
-        return;
-      }
       if (curStatus !== "open" && !orphaned) {
         status = 409;
         resp = { error: "already_claimed", action_status: curStatus, claimed_by_label: msg.getString("claimed_by_label") };
@@ -465,6 +464,10 @@ routerAdd("POST", "/api/cote/chat/action", (e) => {
         return;
       }
       msg.set("action_status", act === "done" ? "done" : "cancelled");
+      if (orphaned) {
+        msg.set("claimed_by_session", resolved.sess.id);
+        msg.set("claimed_by_label", h.computeSenderLabel(node, resolved.proj));
+      }
       txApp.save(msg);
     }
     resp = { ok: true, message: h.serializeMessage(msg) };
