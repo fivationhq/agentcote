@@ -432,6 +432,7 @@ func RunResources(args []string, stdout, stderr io.Writer) int {
 			Note:               strings.TrimSpace(*noteFlag),
 			Source:             strings.TrimSpace(*sourceFlag),
 			UpdatedAt:          time.Now().UTC().Format(time.RFC3339),
+			AccountFingerprint: accountFingerprint(*harnessTarget),
 		}
 		if *remainingFlag >= 0 {
 			v := *remainingFlag

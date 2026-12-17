@@ -3,8 +3,10 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -139,6 +141,25 @@ func TestResourcesAddQuotaMemoryAndClaimCLI(t *testing.T) {
 	}
 	if _, err := time.Parse(time.RFC3339, quotas[0].(map[string]any)["reset_at"].(string)); err != nil {
 		t.Fatalf("expected RFC3339 reset_at, got %v", quotas[0])
+	}
+	if _, has := quotas[0].(map[string]any)["account_fingerprint"]; has {
+		t.Fatalf("antigravity keeps no account id, expected no fingerprint, got %v", quotas[0])
+	}
+
+	// 2b. A Claude Code quota carries the hashed account id, never the id itself.
+	ccDir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", ccDir)
+	writeFile(t, filepath.Join(ccDir, ".claude.json"), `{"oauthAccount":{"accountUuid":"11111111-2222-3333-4444-555555555555"}}`)
+	if code := RunResources([]string{"quota", "--harness", "claude-code", "--plan", "Max", "--used", "40"}, &out, &errBuf); code != 0 {
+		t.Fatalf("resources quota (claude-code) failed: %d %s", code, errBuf.String())
+	}
+	quotas, _ = lastReport["quotas"].([]any)
+	fp, _ := quotas[0].(map[string]any)["account_fingerprint"].(string)
+	if fp == "" || fp != accountFingerprint("claude-code") {
+		t.Fatalf("expected account_fingerprint %q, got %v", accountFingerprint("claude-code"), quotas[0])
+	}
+	if strings.Contains(fmt.Sprint(lastReport), "11111111") {
+		t.Fatal("raw account id must not leave the machine")
 	}
 
 	// 3. cote memory list & propose
