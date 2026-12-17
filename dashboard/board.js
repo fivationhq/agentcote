@@ -2406,6 +2406,13 @@ export function resourcesEmptyState(doc, onClear, filtered = true) {
 }
 
 // Read-only security overview (stage 1): Collaboration, Signatures, Machines. Text only, nothing editable.
+// What each collaboration level allows, as shown to the owner. Mirrors cli/internal/cmd/collab.go.
+export const COLLAB_LEVEL_MEANING = {
+  off: 'Agents on this machine never join collaboration.',
+  info: 'Agents on this machine can read team chat and notices, but never take tasks.',
+  act: 'Agents on this machine can also accept tasks from others, within this machine\'s limits and your approval rules.',
+};
+
 export function renderSecurityOverview(doc, data) {
   const d = data || {};
   const hub = d.hub || {};
@@ -2434,8 +2441,7 @@ export function renderSecurityOverview(doc, data) {
   const machines = Array.isArray(d.machines) ? d.machines : [];
   const projects = Array.isArray(d.projects) ? d.projects : [];
   const onOff = (b) => (b ? 'on' : 'off');
-  const CEIL = { off: 'off', info: 'info', act: 'act' };
-  const ceilText = (c) => `collaboration ceiling ${c}. This machine never applies a collaboration level above ${CEIL[c] || c}.`;
+  const ceilText = (c) => `collaboration ceiling ${c}. ${COLLAB_LEVEL_MEANING[c] || ''}`.trim();
   const REMOTE = {
     never: 'Remote level changes are refused and the refusal is reported.',
     confirm: 'Remote level changes wait for you to confirm in a terminal on that machine.',

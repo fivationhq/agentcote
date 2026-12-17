@@ -134,8 +134,13 @@ func RunCollab(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			level = config.CollabOff
 		}
 		fmt.Fprintf(stdout, "collab: %s (profile %q, Beta)\n", level, pName)
-		if level == config.CollabOff {
+		switch level {
+		case config.CollabOff:
 			fmt.Fprintln(stdout, "Peer chat and workspace discovery are disabled locally. Run `cote collab set info` to opt in.")
+		case config.CollabInfo:
+			fmt.Fprintln(stdout, "Agents here can read team chat and notices, but never take tasks.")
+		case config.CollabAct:
+			fmt.Fprintln(stdout, "Agents here can also accept tasks from others, within this machine's limits and your approval rules.")
 		}
 		return 0
 	}

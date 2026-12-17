@@ -209,3 +209,19 @@ func TestCollabSetAndChatPeersFlow(t *testing.T) {
 		t.Fatalf("unexpected peers output: %q", out.String())
 	}
 }
+
+func TestCollabStatusExplainsLevel(t *testing.T) {
+	for level, want := range map[string]string{
+		config.CollabInfo: "can read team chat and notices, but never take tasks",
+		config.CollabAct:  "can also accept tasks from others",
+	} {
+		setupCollabCLIEnv(t, "http://127.0.0.1:1", level)
+		var out, errBuf bytes.Buffer
+		if code := RunCollab([]string{"status"}, strings.NewReader(""), &out, &errBuf); code != 0 {
+			t.Fatalf("%s: status failed: %d %s", level, code, errBuf.String())
+		}
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("%s: status output %q lacks %q", level, out.String(), want)
+		}
+	}
+}

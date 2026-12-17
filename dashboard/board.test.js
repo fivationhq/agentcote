@@ -1577,7 +1577,8 @@ test('renderSecurityOverview shows hub and machine layers, one row per machine, 
   assert.equal(el.querySelectorAll('[data-machine]').length, 2);
   assert.match(el.querySelector('[data-machine="aaaa"]').textContent, /workstation-a/);
   assert.match(el.querySelector('[data-machine="aaaa"]').textContent, /info/);
-  assert.match(text, /never applies a collaboration level above info/);
+  assert.match(text, /collaboration ceiling info\. Agents on this machine can read team chat and notices, but never take tasks\./);
+  assert.match(text, /collaboration ceiling off\. Agents on this machine never join collaboration\./);
   assert.match(text, /Remote level changes wait for you to confirm in a terminal on that machine/);
   assert.match(text, /Remote level changes are refused and the refusal is reported/);
   assert.match(text, /demo-a/);
