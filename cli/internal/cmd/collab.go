@@ -207,7 +207,7 @@ func RunCollab(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "Local collab level set to %q (profile %q, Beta).\n", target, pName)
 	if target == config.CollabAct {
-		fmt.Fprintln(stdout, "Note: v1.1.0-beta delivers info messages only; owner-approved collaborative action cards ship in v1.2.0-beta.")
+		fmt.Fprintln(stdout, "Note: agents can claim action cards the owner approved; tasks from other agents are not released yet.")
 	}
 	return 0
 }

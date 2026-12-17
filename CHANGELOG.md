@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.0-beta.1] - 2026-12-17
+
+Beta. Install it explicitly (see Upgrade notes); Homebrew and "latest" stay on 1.0.x.
+
 ### Added
 
 - **Resource inventory (stage 1).** Each resource now appears once. Machine items (hardware, local models, CLIs, API presence) are grouped by installation. An installation is a random id the CLI stores and sends as `X-Cote-Install`. The hostname is only a label, and two installations that share a hostname are not merged. Plans and credits are kept per account fingerprint or per node.
@@ -24,15 +28,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Upgrade notes
 
+- **Installing this beta CLI.** Homebrew and the `latest` release stay on 1.0.x. Install the beta explicitly: `curl -fsSL https://github.com/fivationhq/agentcote/releases/download/v1.1.0-beta.1/install.sh | sh -s -- --version v1.1.0-beta.1`. It installs to `~/.local/bin`; put that ahead of Homebrew in `PATH` (or `brew uninstall --cask cote` first), then run `cote setup-harness` and `cote doctor`. Config is kept. To go back: `brew install fivationhq/tap/cote`.
 - Before deploying, snapshot the volume and run the restore rehearsal.
 - Existing entries are not carried over to the new Resources page. After the upgrade, run `cote resources scan --push` on each machine, and re-enter quotas and credits with `cote resources quota ... --push` and `cote resources add ... --push`.
 
 ### Fixed
 
-- The status-update reminder printed by the Claude Code PostToolUse hook and the Antigravity PreInvocation hook was not valid JSON (unescaped quotes), so Claude Code reported "Hook output looks like a JSON object but is not valid JSON". A test now checks both reminders parse.
 - Dashboard approvals of action cards are signed when signing is enabled, and refused when they cannot be signed.
 - Removing a session no longer widens access to rooms that listed that session. Room memberships that lost their session before this release are kept as project-wide, so owners of beta hubs should review room members.
 - The hub now rejects unsigned approvals of action cards when signing is enabled, and refuses room members whose session belongs to a different project.
+
+## [1.0.3] - 2026-12-16
+
+### Fixed
+- The status-update reminder printed by the Claude Code PostToolUse hook and the Antigravity PreInvocation hook was not valid JSON (unescaped quotes), so Claude Code reported "Hook output looks like a JSON object but is not valid JSON". A test now checks both reminders parse.
 
 ## [1.0.2] - 2026-12-14
 
