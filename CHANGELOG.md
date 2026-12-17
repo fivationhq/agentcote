@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Security page**, read-only, with a hub layer and a machine layer (collaboration, signatures, machines).
 - **Machine limits.** `cote resources scan --push` now also reports each machine's own local limits (collaboration ceiling, remote change mode, require signed). The hub shows them read-only.
 - **One row per account.** `cote resources quota` for Claude Code and Codex now sends a fingerprint: a hash of the harness's local account id (from `.claude.json` or Codex's `auth.json`). Only the hash leaves the machine. Machines on the same account share one plan row, and the newest report wins. Other harnesses still get one row per machine.
+- **Installation id is pinned.** A node keeps the first `X-Cote-Install` id it sends. A different id later is ignored, so a node cannot pose as another machine. Reinstalling with a new id means re-enrolling the node, or clearing the node's `installation` field in the admin UI.
 - **Collaboration levels are explained.** The Security page and `cote collab status` say what each level allows. `info` reads team chat and notices but never takes tasks. `act` can also accept tasks from others, within the machine's limits and your approval rules.
 - Migration `a05_resource_hub` adds `resources`, `resource_access`, `machine_policy`, `hub_policy` and `nodes.installation`.
 

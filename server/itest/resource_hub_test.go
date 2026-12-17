@@ -772,3 +772,37 @@ func TestUnsetSensitivityReportedAsIsolated(t *testing.T) {
 		t.Fatalf("unset sensitivity must read isolated: %v", ps)
 	}
 }
+
+func TestInstallationIsPinnedOnFirstSet(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	n, id := hub.NewNode(t, ws)
+	nodeInst := func() string {
+		_, b := hub.Super.Do(http.MethodGet, "/api/collections/nodes/records/"+id, nil)
+		return b["installation"].(string)
+	}
+	if st, b := report(n, instA, hwModelReport()); st != 200 {
+		t.Fatalf("first report: %d %v", st, b)
+	}
+	// A later, different id is ignored on every route: resource reports and /me.
+	body := hwModelReport()
+	body["machine_policy"] = map[string]any{"collab_ceiling": "act", "remote_collab_change": "direct"}
+	report(n, instB, body)
+	n.DoWithHeaders(http.MethodGet, "/api/cote/me", nil, map[string]string{"X-Cote-Install": instB})
+	if got := nodeInst(); got != instA {
+		t.Fatalf("installation changed to %q, want pinned %q", got, instA)
+	}
+	if len(listRecs(t, hub, "resources", "key~'machine:"+instB+"'")) != 0 {
+		t.Fatalf("a forged installation created resources")
+	}
+	if len(listRecs(t, hub, "machine_policy", "installation='"+instB+"'")) != 0 {
+		t.Fatalf("a forged installation wrote a machine policy")
+	}
+	// Owner reset: clearing the field lets the next report set a new id.
+	hub.Super.Do(http.MethodPatch, "/api/collections/nodes/records/"+id, map[string]any{"installation": ""})
+	report(n, instB, hwModelReport())
+	if got := nodeInst(); got != instB {
+		t.Fatalf("after reset, installation = %q, want %q", got, instB)
+	}
+}

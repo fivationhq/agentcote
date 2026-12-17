@@ -265,7 +265,9 @@ function applyNodeTelemetry(nodeRec, telemetry) {
     nodeRec.set("signing_policy", telemetry.signingPolicy);
     dirty = true;
   }
-  if (telemetry.installation && nodeRec.getString("installation") !== telemetry.installation) {
+  // Pinned on first set: a node can never switch to another machine's id. A reinstall
+  // re-enrolls (new node), or the owner clears the field to let the next report set it.
+  if (telemetry.installation && !nodeRec.getString("installation")) {
     nodeRec.set("installation", telemetry.installation);
     dirty = true;
   }
