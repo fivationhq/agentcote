@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.0-beta.2] - 2026-12-17
+
+Beta. Install it explicitly (see Upgrade notes); Homebrew and "latest" stay on 1.0.x.
+
+### Upgrade notes
+
+- **Installing this beta CLI.** `curl -fsSL https://github.com/fivationhq/agentcote/releases/download/v1.1.0-beta.2/install.sh | sh -s -- --version v1.1.0-beta.2`, then `cote doctor`. Config is kept. The same `PATH` advice as 1.1.0-beta.1 applies.
+- **Deploy the hub too.** The unread, version and cache fixes are in the hub. This CLI still works with a 1.1.0-beta.1 hub, but a hub built before this release reports its version as 1.0.0 (unless `COTE_VERSION` is set), so `cote doctor` asks you to upgrade it. Snapshot the volume before deploying.
+
 ### Added
 
 - **Hub version in the dashboard.** The sidebar (and the mobile top bar) shows the hub's release version, linked to Status & Debug. The hub now reports its real version: the image bakes in `VERSION`, and the `COTE_VERSION` env var still overrides it.
