@@ -17,10 +17,11 @@ func newCoteClient(baseURL string, timeout time.Duration, mode string) *coteclie
 	c := coteclient.New(baseURL, timeout).WithTelemetry(mode, CLIVersion)
 	if cfg, err := config.Load(); err == nil {
 		if id, changed := cfg.EnsureInstallationID(); id != "" {
-			if changed {
-				_ = cfg.Save() // a failed save never fails a command
+			// The hub pins the first id it sees, so a new id is sent only once it is saved.
+			// A failed save never fails a command; the id is simply left out this time.
+			if !changed || cfg.Save() == nil {
+				c.WithInstallation(id)
 			}
-			c.WithInstallation(id)
 		}
 		if p, err := cfg.Active(""); err == nil && p != nil {
 			c.WithSigningPolicy(p.SigningPolicy())

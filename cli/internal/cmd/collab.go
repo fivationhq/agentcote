@@ -100,6 +100,23 @@ func RunCollab(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return code
 	}
 
+	// Flags may also follow the subcommand (`cote collab delegate off --profile work`, `set act -y`).
+	var rest []string
+	for tail := fs.Args(); len(tail) > 0; {
+		if !strings.HasPrefix(tail[0], "-") {
+			rest = append(rest, tail[0])
+			tail = tail[1:]
+			continue
+		}
+		if tail[0] == "-y" {
+			tail[0] = "--yes"
+		}
+		if err := fs.Parse(tail); err != nil {
+			return 2
+		}
+		tail = fs.Args()
+	}
+
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintf(stderr, "error: load config: %v\n", err)
@@ -118,17 +135,6 @@ func RunCollab(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
-	}
-
-	rest := fs.Args()
-	// Allow trailing --yes after `set act`.
-	for len(rest) > 2 {
-		if rest[2] == "--yes" || rest[2] == "-y" {
-			*yesFlag = true
-			rest = append(rest[:2], rest[3:]...)
-		} else {
-			break
-		}
 	}
 
 	if len(rest) == 0 || rest[0] == "status" {

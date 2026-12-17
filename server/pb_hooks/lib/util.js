@@ -226,7 +226,7 @@ function extractNodeTelemetry(e, body) {
       rawMode = String(e.request.header.get("X-Cote-Mode") || "").trim();
       rawVer = String(e.request.header.get("X-Cote-Version") || "").trim();
       rawSigned = String(e.request.header.get("X-Cote-Signed") || "").trim();
-      rawInstall = String(e.request.header.get("X-Cote-Install") || "").trim();
+      rawInstall = String(e.request.header.get("X-Cote-Install") || "").trim().toLowerCase();
     }
   } catch (_) {
     // ignore

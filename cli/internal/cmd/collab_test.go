@@ -267,3 +267,57 @@ func TestCollabDelegateToggleAndHint(t *testing.T) {
 		t.Fatalf("bad value should exit 2, got %d", code)
 	}
 }
+
+func TestCollabFlagsAfterSubcommand(t *testing.T) {
+	setupCollabCLIEnv(t, "http://127.0.0.1:1", config.CollabInfo)
+	cfg, _ := config.Load()
+	cfg.Profiles["work"] = cfg.Profiles["prod"]
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	var out, errBuf bytes.Buffer
+	if code := RunCollab([]string{"delegate", "off", "--profile", "work"}, strings.NewReader(""), &out, &errBuf); code != 0 {
+		t.Fatalf("delegate off --profile work: %d %s", code, errBuf.String())
+	}
+	cfg, _ = config.Load()
+	if !cfg.Profiles["work"].HubWorkInline || cfg.Profiles["prod"].HubWorkInline {
+		t.Fatalf("only profile work should change: work=%v prod=%v", cfg.Profiles["work"].HubWorkInline, cfg.Profiles["prod"].HubWorkInline)
+	}
+	if code := RunCollab([]string{"set", "act", "-y", "--profile", "work"}, strings.NewReader(""), &out, &errBuf); code != 0 {
+		t.Fatalf("set act -y --profile work: %d %s", code, errBuf.String())
+	}
+	cfg, _ = config.Load()
+	if cfg.Profiles["work"].CollabCap != config.CollabAct || cfg.Profiles["prod"].CollabCap != config.CollabInfo {
+		t.Fatalf("set act should change only work: %+v", cfg.Profiles)
+	}
+}
+
+func TestUnsavedInstallationIDIsNotSent(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Header.Get("X-Cote-Install"))
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	setupCollabCLIEnv(t, srv.URL, config.CollabInfo)
+	dir := config.ConfigDir()
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if f, err := os.CreateTemp(dir, "probe"); err == nil { // running as root: chmod does not block writes
+		f.Close()
+		os.Remove(f.Name())
+		t.Skip("config dir still writable")
+	}
+	_, _ = newCoteClient(srv.URL, 5*time.Second, config.ModeMonitor).GetSigningKey("tok")
+	if len(got) != 1 || got[0] != "" {
+		t.Fatalf("an id that could not be saved must not be sent, got %q", got)
+	}
+	_ = os.Chmod(dir, 0o700)
+	_, _ = newCoteClient(srv.URL, 5*time.Second, config.ModeMonitor).GetSigningKey("tok")
+	cfg, _ := config.Load()
+	if len(got) != 2 || got[1] == "" || got[1] != cfg.InstallationID {
+		t.Fatalf("once saved, the id must be sent: got %q, saved %q", got, cfg.InstallationID)
+	}
+}

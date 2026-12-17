@@ -799,6 +799,9 @@ func TestInstallationIsPinnedOnFirstSet(t *testing.T) {
 	if len(listRecs(t, hub, "machine_policy", "installation='"+instA+"'")) != 0 {
 		t.Fatalf("a mismatched report wrote machine A's policy")
 	}
+	if st, _ := report(n, strings.ToUpper(instB), hwModelReport()); st != http.StatusConflict {
+		t.Fatalf("an uppercase id must be compared case-insensitively, got %d", st)
+	}
 	// /me ignores a different id.
 	n.DoWithHeaders(http.MethodGet, "/api/cote/me", nil, map[string]string{"X-Cote-Install": instB})
 	if got := nodeInst(); got != instA {
@@ -850,5 +853,17 @@ func TestNodeAccountSwitchReplacesPlanAccess(t *testing.T) {
 	}
 	if accessCount(t, hub, oneRes(t, hub, "account:codex:"+fpA)["id"].(string)) != 1 {
 		t.Fatalf("a plan for another harness must not be replaced")
+	}
+}
+
+func TestCreditReportKeepsPlanAccess(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	n, _ := hub.NewNode(t, ws)
+	report(n, instA, map[string]any{"quotas": []any{map[string]any{"harness": "codex", "plan": "Pro", "account_fingerprint": "0123456789abcdef"}}})
+	report(n, instA, map[string]any{"session_items": []any{map[string]any{"category": "credit", "name": "Codex", "credits": "5", "account_fingerprint": "fedcba9876543210"}}})
+	if accessCount(t, hub, oneRes(t, hub, "account:codex:0123456789abcdef")["id"].(string)) != 1 {
+		t.Fatalf("a credit report must not drop plan access")
 	}
 }

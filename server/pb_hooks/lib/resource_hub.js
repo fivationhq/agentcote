@@ -193,9 +193,9 @@ function upsertFromReport(txApp, node, merged, body, machinePolicy, nowIso) {
   const haveByRes = {};
   for (const a of have) haveByRes[a.getString("resource")] = a;
   // A node has one plan per harness: reporting a plan (new account or none) replaces its other plans for that harness.
-  const planHarness = (key) => { const m = /^account:([^:]+):|\/plan:(.+)$/.exec(key || ""); return m ? m[1] || m[2] : ""; };
+  const planHarness = (key) => { const m = /^account:([^:]+):|\/plan:(.+)$/.exec(key || ""); return m ? (m[1] || m[2]).toLowerCase() : ""; };
   const reportedPlanHarness = {};
-  for (const k of Object.keys(wanted)) if (planHarness(k)) reportedPlanHarness[planHarness(k)] = true;
+  for (const it of plan.items) if (it.kind === "plan") reportedPlanHarness[planHarness(it.key)] = true;
   const wantedIds = {};
   for (const k of Object.keys(wanted)) {
     wantedIds[wanted[k]] = true;
