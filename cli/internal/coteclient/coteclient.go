@@ -136,6 +136,7 @@ type SessionSummary struct {
 	ModeCap       string `json:"mode_cap"`
 	State         string `json:"state"`
 	LastEventAt   string `json:"last_event_at"`
+	LastStatus    string `json:"last_status,omitempty"`
 	OpenRequest   any    `json:"open_request,omitempty"`
 }
 
