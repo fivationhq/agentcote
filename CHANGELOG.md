@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-19
+
 ### Fixed
 
 - **Deleted and revoked machines leave the Resources and Security pages.** Deleting a workspace or machine left its hardware, models, CLIs, credits and limits on both pages under a short id, and they still counted in the totals. They are now hidden at once, and the hub deletes a deleted machine's rows within about five minutes, including rows left behind by earlier versions. A revoked machine's rows are hidden too, and deleted soon after you prune it. A plan account that no machine uses any more is hidden, and deleted once it hasn't been reported for 30 days. On the Resources page, "Show gone" lists hidden rows until they are deleted.
