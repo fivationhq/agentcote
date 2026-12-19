@@ -2602,6 +2602,11 @@ body.nav-active .app {
   font-size: 14px;
 }
 
+.tour-bullets a {
+  font-weight: 600;
+  text-decoration: underline;
+}
+
 .tour-scenario-tabs {
   margin-bottom: 6px;
 }

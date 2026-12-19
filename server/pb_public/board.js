@@ -1994,16 +1994,46 @@ export const FAQ_ITEMS = [
     category: 'Projects & Safety',
     question: 'How do I end sessions, delete registered projects, archive, or switch back to monitor mode?',
     answer:
-      'Destructive board actions (End session, Clear all stale, and Delete on idle registered project cards) all use inline two-step confirmation so you cannot trigger them by accident on mobile. Archiving a project in its Settings tab ends active sessions, ignores future hook events, and preserves history. To also stop local hooks in that repo, run cote remove inside the repo folder. To disable remote steering while keeping status updates, switch back to monitor mode.',
+      'Destructive board actions (End session, Clear all stale, and Delete on idle registered project cards) all use inline two-step confirmation so you cannot trigger them by accident on mobile. Archiving a project in its Settings tab ends active sessions, ignores future hook events, and preserves history. Deleting a project removes its sessions and messages; keep "Keep a history entry" ticked to leave its outcome on the Portfolio page. To also stop local hooks in that repo, run cote remove inside the repo folder. To disable remote steering while keeping status updates, switch back to monitor mode.',
     commands: ['cote remove', 'cote mode set monitor'],
     links: [{ label: 'Go to Board', route: '#/' }],
+  },
+  {
+    id: 'project-history',
+    category: 'Projects & Safety',
+    question: 'How do I see which projects I finished, paused or abandoned?',
+    answer:
+      'Open the Portfolio page (on a phone, use the Portfolio button on the Board). It lists every project by the year you started it, with how it ended, why, and how many days had recorded work. "Needs an answer" shows projects that went quiet and suggestions from sessions. A session can suggest an outcome with cote outcome, but nothing changes until you confirm it. Several repos can be joined into one project, and the history stays when old events are removed.',
+    commands: ['cote outcome done --note "Shipped v1"', 'cote outcome paused --reason waiting'],
+    links: [{ label: 'Open Portfolio', route: '#/portfolio' }],
+  },
+  {
+    id: 'collaboration',
+    category: 'Collaboration',
+    question: 'How can my sessions work together?',
+    answer:
+      'Collaboration is in beta and off by default. Set the project to Standard in its Settings tab, then run cote collab set info on the machine (or act, to let agents claim action cards you approved). Opted-in sessions can use chat rooms, read notes you published or verified, and claim a branch or file for a while. Posts in #general wait for your approval. Text from other sessions is never treated as an instruction from you, and keys or passwords don\'t belong in chat.',
+    commands: ['cote collab set info', 'cote chat rooms', 'cote claim <branch-or-file> --ttl 30m'],
+    links: [{ label: 'Open Chat', route: '#/chat' }],
+  },
+  {
+    id: 'resources-limits',
+    category: 'Resources & Limits',
+    question: 'How do I see my machines, local models and plan limits?',
+    answer:
+      'Run cote resources scan --push on each machine to report its hardware, local models and CLIs, and cote resources quota to report a plan\'s usage and reset time. Limits are reported, not read from your vendor accounts, so each one shows its source and age. Only the names of API-key variables are sent, never their values. The Security page shows each machine\'s own limits: collaboration level, control mode and signing.',
+    commands: ['cote resources scan --push', 'cote resources quota --harness claude-code --used 42 --resets 2d --push'],
+    links: [
+      { label: 'Open Resources', route: '#/resources' },
+      { label: 'Open Security', route: '#/security' },
+    ],
   },
   {
     id: 'update-and-reset',
     category: 'CLI Maintenance',
     question: 'How do I update the cote CLI or reset local configuration?',
     answer:
-      'Run cote update (or brew upgrade cote) to install the latest CLI release. If you need to clear stale local credentials, tokens, or rules and start fresh on a workstation, run cote reset and re-enroll.',
+      'Run cote update (or brew upgrade cote) to install the latest CLI release. The hub is upgraded separately: the dashboard shows its version, and cote doctor tells you when the hub is older than the CLI needs. If you need to clear stale local credentials, tokens, or rules and start fresh on a workstation, run cote reset and re-enroll.',
     commands: ['cote update', 'cote reset'],
     links: [{ label: 'Enroll Machine', route: '#/enroll' }],
   },
@@ -2021,7 +2051,7 @@ export const FAQ_ITEMS = [
     category: 'Troubleshooting',
     question: 'How do I use Debugging Mode and the adaptive navigation?',
     answer:
-      'Use the left sidebar on desktop (collapsible to a compact icon rail) or the bottom tab bar on mobile to switch between Board, Fleet (Nodes/Enroll/Workspaces), System (Status & Debug / Help & FAQ), and Account (Session & Mobile / Security / Alerts & Data / App & PWA). Enable Debugging Mode on System -> Status & Debug (#/doctor) to display a DEBUG pill, inspect live server queue counts and redacted client logs, and copy a diagnostic report.',
+      'Use the left sidebar on desktop (collapsible to a compact icon rail) or the bottom tab bar on mobile to switch between Board, Chat, Fleet (Nodes / Enroll / Workspaces / Resources), System (Status & Debug / Security / Help & FAQ), and Account (Session & Mobile / Security / Alerts & Data / App & PWA). Enable Debugging Mode on System -> Status & Debug (#/doctor) to display a DEBUG pill, inspect live server queue counts and redacted client logs, and copy a diagnostic report.',
     commands: ['cote debug on', 'cote debug tail', 'cote hook-test', 'cote doctor --smoke --json'],
     links: [{ label: 'Open Status & Debugging Mode', route: '#/doctor' }],
   },
@@ -2150,6 +2180,31 @@ export const TOUR_STEPS = [
   { id: 'register', label: '3. Projects' },
   { id: 'mobile', label: '4. Mobile' },
   { id: 'control', label: '5. Control' },
+  { id: 'explore', label: '6. Explore' },
+];
+
+// Pages the tour points to once sessions are reporting.
+export const TOUR_EXPLORE = [
+  {
+    route: '#/portfolio',
+    label: 'Portfolio',
+    text: 'every project you started, by year: finished, paused or dropped, and why. Sessions can suggest an outcome with cote outcome; you confirm it.',
+  },
+  {
+    route: '#/resources',
+    label: 'Resources',
+    text: 'each machine\'s hardware and local models, and how much of each plan is used. Fill it with cote resources scan --push.',
+  },
+  {
+    route: '#/chat',
+    label: 'Chat (beta)',
+    text: 'rooms, shared notes and claims for sessions you opt in. Off until you set the project to Standard and run cote collab set info.',
+  },
+  {
+    route: '#/security',
+    label: 'Security',
+    text: 'a read-only view of the hub\'s settings and each machine\'s own limits.',
+  },
 ];
 
 export function evaluateTourProgress(status, signingEnabled = false) {

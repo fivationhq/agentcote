@@ -30,6 +30,7 @@ import {
   resolveNavSection,
   resolveAccountTab,
   TOUR_STEPS,
+  TOUR_EXPLORE,
   evaluateTourProgress,
   renderChatMessageRow,
   formatQuotaReset,
@@ -7650,8 +7651,10 @@ async function openTourModal(initialStatus = null) {
         }),
         el('ul', { className: 'tour-bullets' }, [
           el('li', { text: 'Board: live SSE updates (~1s) for Working, Needs you, Idle, and Stale sessions.' }),
-          el('li', { text: 'Fleet: enroll machines, manage harnesses, and configure workspaces (1–60 min status interval; default 5 min).' }),
-          el('li', { text: 'System: hub readiness, Debugging Mode, and searchable Help & FAQ.' }),
+          el('li', { text: 'Fleet: enroll machines, manage harnesses, configure workspaces (1–60 min status interval; default 5 min), and see resources and plan limits.' }),
+          el('li', { text: 'Portfolio: what happened to every project you started.' }),
+          el('li', { text: 'Chat (beta): opt-in rooms, notes and claims shared between sessions.' }),
+          el('li', { text: 'System: hub readiness, Security overview, Debugging Mode, and searchable Help & FAQ.' }),
           el('li', { text: 'Account: 7-day sessions, 1-scan Mobile QR login, Ed25519 control signing, webhooks, and PWA updates.' }),
         ])
       );
@@ -7766,6 +7769,21 @@ async function openTourModal(initialStatus = null) {
             onClick: closeActiveModal,
           }),
         ])
+      );
+    } else if (step.id === 'explore') {
+      contentHost.replaceChildren(
+        el('h3', { className: 'panel__title', text: 'More to explore' }),
+        el('p', { className: 'faq-item__answer', text: 'Once sessions are reporting, these pages help you plan and look back:' }),
+        el(
+          'ul',
+          { className: 'tour-bullets' },
+          TOUR_EXPLORE.map((e) =>
+            el('li', {}, [
+              el('a', { href: e.route, text: e.label, onClick: closeActiveModal }),
+              el('span', { text: `: ${e.text}` }),
+            ])
+          )
+        )
       );
     } else {
       contentHost.replaceChildren(

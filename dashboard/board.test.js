@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { parseHTML } from 'linkedom';
 import {
@@ -39,6 +40,7 @@ import {
   resolveNavSection,
   resolveAccountTab,
   TOUR_STEPS,
+  TOUR_EXPLORE,
   evaluateTourProgress,
   renderChatMessageRow,
   formatQuotaReset,
@@ -1207,7 +1209,7 @@ test('resolveNavSection and resolveAccountTab map all routes and tabs cleanly', 
 });
 
 test('TOUR_STEPS, evaluateTourProgress, and local-models FAQ work cleanly', () => {
-  assert.equal(TOUR_STEPS.length, 5);
+  assert.equal(TOUR_STEPS.length, 6);
   const empty = evaluateTourProgress(null, false);
   assert.equal(empty.isReadyForBoard, false);
   assert.equal(empty.completedCount, 0);
@@ -1226,6 +1228,22 @@ test('TOUR_STEPS, evaluateTourProgress, and local-models FAQ work cleanly', () =
 
   const localHits = filterFaqItems(FAQ_ITEMS, 'ollama');
   assert.ok(localHits.some((item) => item.id === 'local-models'));
+});
+
+test('the tour and FAQ cover the newer pages, and only link to pages that exist', () => {
+  const pages = new Set(
+    Object.values(NAV_SECTIONS).flatMap((s) => [s.defaultRoute, ...(s.tabs || []).map((t) => t.href)])
+  );
+  const faqRoutes = FAQ_ITEMS.flatMap((i) => i.links.map((l) => l.route));
+  const tourRoutes = TOUR_EXPLORE.map((e) => e.route);
+  for (const r of [...faqRoutes, ...tourRoutes]) assert.ok(pages.has(r.split('?')[0]), `no page at ${r}`);
+  for (const r of ['#/portfolio', '#/chat', '#/resources', '#/security']) {
+    assert.ok(tourRoutes.includes(r), `${r} is missing from the tour`);
+    assert.ok(faqRoutes.includes(r), `${r} is missing from the FAQ`);
+  }
+  assert.equal(new Set(FAQ_ITEMS.map((i) => i.id)).size, FAQ_ITEMS.length);
+  const sidebar = parseHTML(readFileSync(new URL('./index.html', import.meta.url), 'utf8')).document.querySelector('.sidebar');
+  for (const r of pages) assert.ok(sidebar.querySelector(`a[href="${r}"]`), `${r} is missing from the sidebar`);
 });
 
 test('renderCard shows harness badge in header and isolates per-session status on multi-harness projects', () => {
