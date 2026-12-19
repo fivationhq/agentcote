@@ -1,6 +1,6 @@
 # Project history (Portfolio): design
 
-- **Status:** reviewed draft for owner approval. Nothing is built.
+- **Status:** approved by the owner on 2026-12-19. Nothing is built yet.
 - **Scope:** the first step of project management in AgentCote. Usage and cost, a resume brief, and optional phases come later, each with its own design.
 
 ## Why
@@ -119,8 +119,8 @@ All four collections are owner-only to read. Only hub routes write to them.
 
 | Collection | Fields |
 |---|---|
-| `portfolio` | `workspace_id` and `workspace_name` (text copies, so an entry outlives its workspace), `title`, `state`, `state_at`, `reason`, `note`, `started_on` (only if the owner set it), `ask_after`, `proposal` (JSON: state, reason, note, machine, at) |
-| `portfolio_sources` | `item` (relation, cascade), `workspace_id`, `key` (the repo or folder), `started_on` (empty if unknown), `started_estimated`, `last_work_at`; unique on `workspace_id` and `key` |
+| `portfolio` | `workspace_id` and `workspace_name` (text copies, so an entry outlives its workspace), `title` (empty while it follows the repo's own title), `state`, `state_at`, `reason`, `note`, `started_on` (only if the owner set it), `ask_after`, `proposal` (JSON: state, reason, note, machine, at) |
+| `portfolio_sources` | `item` (relation, cascade), `workspace_id`, `key` (the repo or folder), `title` (the last known one, kept when the repo is deleted), `started_on` (empty if unknown), `started_estimated`, `last_work_at`; unique on `workspace_id` and `key` |
 | `portfolio_log` | `item` (relation, cascade), `type` (`started`, `paused`, `dropped`, `done`, `revived`, `hidden`, `joined`, `split`), `reason`, `note`, `source` (`owner`, `session`, `hub`), `at` |
 | `work_days` | `source` (relation, cascade), `day` (`YYYY-MM-DD`); unique on both |
 
