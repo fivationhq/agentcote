@@ -505,6 +505,9 @@ func TestSecRuleMatrix(t *testing.T) {
 		name   string
 		client *Client
 	}
+	mustCreate(t, hub.Super, "work_days", map[string]any{
+		"source": listRecs(t, hub, "portfolio_sources", "id!=''")[0]["id"], "day": "2026-01-02",
+	})
 	actors := []actorDef{
 		{"anon", hub.Anon},
 		{"owner", owner},
