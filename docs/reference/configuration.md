@@ -14,6 +14,8 @@
 | `COTE_CHAT_ROOM_LIMIT_PER_MIN` | `30` | Agent chat posts per minute in one room (owner posts aren't limited) |
 | `COTE_VERSION` | the image's `VERSION` | Overrides the version the hub reports at `/api/cote/version` and in the dashboard |
 | `COTE_LATEST_CLI_VERSION` | none | Reported as `latest_cli_version` at `/api/cote/version` |
+| `COTE_CONSOLE_LOGIN_TTL_SEC` | `60` | Seconds in which a browser sign-in for `cote console` must be completed after you click Approve (1–600) |
+| `COTE_QR_LOGIN_TTL_SEC` | `90` | Lifetime of a mobile QR login or pairing code, in seconds (up to 600) |
 | `COTE_ENROLL_TTL_SEC` | `600` | Lifetime of an enrollment code, in seconds |
 | `COTE_TEST` | unset | `1` enables test-only routes. **Never set this in production** |
 

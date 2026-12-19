@@ -1,6 +1,6 @@
 # Known issues and limits
 
-Gaps we know about in the current release, and what to do meanwhile. Fixes are planned for 1.1.x unless noted. Found something else? See [SECURITY.md](../SECURITY.md) for security issues, or open an issue.
+Gaps we know about in the current release, and what to do meanwhile. Found something else? See [SECURITY.md](../SECURITY.md) for security issues, or open an issue.
 
 ## Collaboration (beta)
 
@@ -25,6 +25,15 @@ Gaps we know about in the current release, and what to do meanwhile. Fixes are p
 | `--share-with-peers` can only be turned on from the CLI, and an empty model, tool or API list isn't sent | Sharing stays on, and removed items stay listed until archived | Clear `share_with_peers` on the machine's `node_resources` record in the admin UI |
 | A report with a missing or malformed `X-Cote-Install` id isn't refused, and two first runs at the same moment can create two ids | Installation pinning can be bypassed or end up pinned to the wrong id | If a machine gets `409 installation_mismatch` for no reason, clear the node's `installation` field in the admin UI, then run `cote resources scan --push` on that machine; until then its limits can be missing from the Security page |
 | Peer listings use the older resource snapshot, which has no 30-day archiving | Peers can see old hardware or model lists | |
+
+## Console
+
+| Issue | Effect | Meanwhile |
+|---|---|---|
+| Codex sessions are seen only when the agent runs a `cote` command | The console never shows an open question from Codex, and your message waits until the agent runs `cote inbox` | Ask the agent to run `cote inbox` between steps |
+| Several Codex sessions on one machine and project can appear as one | The console can't always aim at a particular Codex terminal | Use separate folders, or type in that terminal |
+| Permission prompts and calls with several questions can't be answered remotely | They are shown, with a note to answer in the session's own terminal | |
+| An answer from the dashboard frees a waiting Claude Code session only while a `cote console` is open | Without one, the answer arrives at the end of the turn | Leave a console open on any computer |
 
 ## Portfolio
 

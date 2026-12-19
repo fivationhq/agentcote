@@ -8,7 +8,7 @@ AgentCote sits next to your agent sessions, so it's built to be **low-risk by de
 |---|---|
 | Holds your Anthropic, OpenAI, Google or other vendor logins | A compromised hub can't run up bills or read your chats with those services |
 | Sends owner instructions into a session unless you opt in | Monitor-only by default: the hooks report and never return instructions. Owner control is a local opt-in (`cote mode set control`). Collaboration is a separate opt-in, below |
-| Blocks or slows a session | Every network call has a 2-second timeout; `cote emit` always exits successfully, even when the hub is down |
+| Blocks or slows a session | Every network call has a 2-second timeout; `cote emit` always exits successfully, even when the hub is down. One exception, only in `control` mode: while you have a `cote console` open, a Claude Code question waits for your answer for up to 10 minutes (Esc skips it) |
 | Lets one machine see another workspace | Nodes can only report about, and read, their own workspace |
 | Lets a machine write to the database directly | All writes from machines go through checked `/api/cote/*` routes |
 | Contacts third parties | The dashboard and this project's website load no external fonts, scripts or trackers |
@@ -31,6 +31,9 @@ These rules are enforced in the server and pinned by a test that checks every co
   - The QR code is rendered server-side as an SVG data URL (zero third-party requests), paired with **8 SHA-256-hashed single-use recovery codes** shown once at setup.
   - Verification enforces ±1 time-step skew tolerance, `last_used_step` replay protection (a 6-digit code cannot be reused), and a 5-attempt lockout per MFA challenge (`429 mfa_locked`).
   - From the dashboard's **Account** page (`#/account`), you can change your owner password (which immediately invalidates all other sessions), safely migrate to a new Authenticator QR code (keeping your old authenticator active until verified), or regenerate 8 fresh recovery codes.
+- **`cote console` signs in through your browser each time it starts.** The terminal sends a one-time challenge, you compare a short code and click **Approve**, and the browser hands a single-use code back to the same computer. That code is valid for 60 seconds and only works together with a secret that never left the terminal. The console keeps the login in memory and writes neither it nor your signing key to disk. Approve only a sign-in you just started yourself.
+- **A login saved with `cote owner-login` is different.** It stays in the credential store, and **any program you run on that computer, including an agent, can read it and act as you**. Use `cote console` instead where you can, and remove a saved login with `cote owner-login --clear`.
+- **The console is no defence against a program that already runs as you.** Such a program can read your terminal, your browser profile and your files.
 - **Opting out / disabling hooks:** Run `cote setup-harness --harness <name> --disable` to uninstall hooks/skills globally (in open Claude Code sessions, run `/reload-plugins` or restart), set `COTE_DISABLED=1` in your shell, or add a `.cote-disable` file to any repository to prevent reporting from that repo.
 - **Password-only login** (`COTE_LOCAL_NO_MFA=1`) exists for trying AgentCote on one machine. The server only honours it when `APP_URL` *and* the listen address are both loopback, never on Fly.io and never inside Docker. Don't try to work around this.
 - **The PocketBase admin UI** (`/_/`) is blocked from the public internet on Fly.io. Reach it through `fly proxy` (see [deploy-fly.md](../deploy-fly.md)).
@@ -69,6 +72,8 @@ Control is **opt-in, per machine, and set locally** (`cote mode set control`): t
 - In `monitor` mode, `cote inbox --from-stop-hook` makes zero HTTP calls and emits nothing to stdout.
 - In `control` mode, `remote_approval` stays `off`: queued replies and instructions can only execute within tools already permitted locally.
 - Delivery uses explicit server leases (`POST /api/cote/lease`) + generation-checked acks (`POST /api/cote/ack`) and local message-ID deduplication (`delivered-messages.json`, mode `0600`). Expired leases transition to `ambiguous` and are never silently redelivered; the owner can inspect or cancel them from the dashboard.
+- While a console is open, the question hook (`cote ask`) takes only the answer linked to its own question. The same checks apply as for every other message, including `require_signed_control`. Other instructions keep waiting for the end of the turn.
+- A message from the console names the project and question you were looking at. The hub refuses it (`409 session_changed`) if either has changed.
 - SSE (`/api/realtime` on `messages`) is used strictly as a wake-up signal — message payloads are never trusted from SSE. See [design.md](../design.md) §10.
 
 ## Opt-in collaboration

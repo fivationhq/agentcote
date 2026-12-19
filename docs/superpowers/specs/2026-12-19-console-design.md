@@ -1,6 +1,6 @@
 # `cote console`: design
 
-- **Status:** approved by the owner on 2026-12-19, with sign-in through the browser added at their request. Nothing is built yet. Codex reviewed the first draft; its confirmed findings are worked in.
+- **Status:** approved by the owner on 2026-12-19, with sign-in through the browser added at their request. Built on branch `feat/console`. Codex reviewed the first draft; its confirmed findings are worked in.
 - **Scope:** one terminal from which the owner sees, answers and steers every session. Opening a session's real terminal and a lead session come later, each with its own design.
 
 ## Why

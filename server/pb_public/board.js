@@ -1916,6 +1916,15 @@ export function detectInstallMode({
 
 export const FAQ_ITEMS = [
   {
+    id: 'cote-console',
+    category: 'Steering & Control',
+    question: 'Can I answer and steer all my sessions from one terminal?',
+    answer:
+      'Yes. Run cote console, compare the code in your browser and click Approve. It lists every session, tells you when one needs you, and takes your answers and instructions. While a console is open, a Claude Code session in control mode that asks a question waits up to 10 minutes for your answer, sent from the console or from this dashboard. Without an open console, an answer from the dashboard arrives at the end of the turn, after the question was answered in the session\'s own terminal. Permission prompts and several questions at once can only be answered there.',
+    commands: ['cote console', 'cote mode set control'],
+    links: [{ label: 'Pairing code for cote console --pair', route: '#/account?tab=session' }],
+  },
+  {
     id: 'realtime-vs-delays',
     category: 'Timing & Updates',
     question: 'What updates immediately vs. what has a delay or waiting time?',

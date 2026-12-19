@@ -46,6 +46,7 @@ Not everything waits on the status interval — most state changes and wake-ups 
 | **Dashboard live updates** | Near-instant (~1 s) | PocketBase realtime SSE stream |
 | **State transitions** (`Working`, `Needs you`, `Idle`, questions, permissions) | Near-instant (~1 s) | Pushed immediately by harness lifecycle hooks |
 | **Waking an idle Claude Code session (`control` mode)** | Near-instant (~1 s) | `cote listen --rewake` SSE listener with a **30 s** fallback poll (zero LLM tokens while idle) |
+| **Your answer to a waiting Claude Code question** (`control` mode, `cote console` open) | About 2 s | The question hook checks for your answer every 2 s. Without an open console the answer arrives at the end of the turn |
 | **Antigravity / Codex queued steering pickup** | Next turn / milestone | Delivered when the agent runs `cote inbox` |
 | **Narrative `cote status` summary reminder** | **1–60 min** (default **5 min**) | Local `PostToolUse` / `PreInvocation` timer synced from your workspace or project interval |
 | **Staleness detection** | Checked every **5 min** | Marks silent `Working` sessions `Stale` after 60 min (`COTE_STALE_MIN`) |
@@ -204,14 +205,48 @@ cote resources add --name "Google Colab" --credits "84 CU" --push
 
 ## Opt-in control (P2)
 
-Every machine enrolls in read-only **monitor** mode by default. To allow a machine to receive dashboard question replies, queued next-turn instructions, and wrap-up requests, opt in locally on that machine:
+Every machine enrolls in read-only **monitor** mode by default. To let a machine's sessions receive your answers, instructions and wrap-up requests, opt in locally on that machine:
 
 ```bash
 cote mode set control
 ```
 
+- **Answering a waiting question:** Claude Code normally asks in the session's own terminal, and an answer from the dashboard can't reach it there; it arrives at the end of the turn. While a [`cote console`](#one-terminal-for-all-sessions-cote-console) is open, the session waits for your answer instead, for up to 10 minutes, and carries on as soon as you send it from the console or the dashboard.
 - **Next-turn delivery:** In Claude Code, the `Stop` hook runs `cote inbox --harness claude-code --from-stop-hook` to lease and inject queued owner messages (in `monitor` mode it exits immediately with zero HTTP calls and empty stdout).
 - **Idle wake (`cote listen`):** Run `cote listen --rewake` (installed automatically in the Claude Code plugin `Stop` hook) to subscribe to wake-only SSE notifications (with a 30 s fallback poll) and wake an idle session within ~1 second when an owner message arrives.
 - **Ed25519 Signed Control Messages (recommended):** Enable Control Signing in `Account -> Security` (`#/account?tab=security`) to generate a client-side Ed25519 keypair with a zero-knowledge passphrase-encrypted backup, then run `cote trust --require-signed` on each workstation so `cote` refuses any unsigned or tampered control message locally.
 - **Safety boundary:** `remote_approval` stays `off` — instructions and answers can only use tools already allowed locally, and expired leases become `ambiguous` rather than silently redelivering.
 - **Verify end-to-end:** Run `cote doctor --smoke` for a self-cleaning round-trip smoke test (including control `lease` verification when in `control` mode). Switch back to read-only anytime with `cote mode set monitor`.
+
+## One terminal for all sessions (`cote console`)
+
+`cote console` shows every session of every workspace in one terminal, tells you when one needs you, and sends your answers and instructions.
+
+```bash
+cote console
+```
+
+Your browser opens on the dashboard. Check that the page shows the same code as the terminal, then click **Approve**. Over SSH, use `cote console --pair` and type a pairing code from **Account > Session & Mobile**.
+
+```
+ #  project      harness      machine        state      age  question / last status
+ 1  demo-api     claude-code  workstation-a  NEEDS YOU   2m  Which data split?
+ 2  demo-paper   codex        workstation-b  working     6m  Comparing two data splits
+```
+
+| Type | To |
+|---|---|
+| `1` | See session 1 with its question and choices |
+| `1 2` | Pick choice 2 |
+| `1 use the held-out split` | Answer in your own words, or send an instruction if nothing is asked |
+| `ls`, `?`, `quit` | List again, help, leave |
+
+What to expect:
+
+- **Claude Code in `control` mode** gets your answer within about 2 seconds. The session shows "Waiting for an answer in cote console. Esc skips the question." If you close the console, it asks in its own terminal after about 20 seconds.
+- **Machines in `monitor` mode** show up in the list, but your messages wait in the queue until control mode is turned on there, for at most 24 hours.
+- **Permission prompts and several questions at once** can only be answered in the session's own terminal.
+- **Codex and Antigravity** read messages when the agent runs `cote inbox` or ends a turn. See the [known limits](../known-issues.md#console).
+- The console sends nothing if the session has moved on since you last saw it. It shows you the session again instead.
+
+All details are in the [CLI reference](../reference/cli.md#cote-console).

@@ -96,3 +96,7 @@ Report only numbers that the user or the harness gave you, never a guess. Only t
 ## When control arrives (P2)
 
 When a machine has been switched to control mode locally by its owner, instructions from the dashboard will arrive at the end of your turn, clearly framed as coming from the AgentCote owner. Until then, rule 1 applies without exception.
+
+In Claude Code, the owner may also answer an `AskUserQuestion` from `cote console`. The answer then arrives as the normal result of the question. Ask one question per call: several at once can only be answered in the session's own terminal.
+
+Never run `cote console`, `cote owner-login` or `cote steer` yourself. They act as the owner.

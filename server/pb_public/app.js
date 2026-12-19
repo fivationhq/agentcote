@@ -7829,7 +7829,7 @@ async function openTourModal(initialStatus = null) {
         }),
         el('p', {
           className: 'faq-item__answer',
-          text: 'Machines enroll in read-only monitor mode by default. To answer questions or send next-turn instructions from the dashboard (waking idle Claude Code sessions in ~1 second), enable control mode locally and optionally require client-side Ed25519 signatures:',
+          text: 'Machines enroll in read-only monitor mode by default. To send answers and instructions from the dashboard or a terminal (waking idle Claude Code sessions in ~1 second), enable control mode locally and optionally require client-side Ed25519 signatures. With cote console open, a Claude Code session that waits at a question gets your answer at once:',
         }),
         createCommandBlock('cote mode set control'),
         createCommandBlock('cote trust --require-signed'),

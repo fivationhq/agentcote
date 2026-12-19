@@ -78,6 +78,7 @@ cote mode set control
 cote inbox
 ```
 - Return to read-only mode at any time with `cote mode set monitor`.
+- `cote console`, `cote owner-login` and `cote steer` act as the owner. Tell the user about them when they ask for one terminal for all sessions, but never run them yourself.
 
 ## Unregistering a Project
 

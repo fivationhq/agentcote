@@ -29,6 +29,8 @@ Errors are JSON: `{"error": "<code>"}`, sometimes with `detail`.
 | `GET /api/cote/auth/qr/status` | owner | Poll QR login session status (`pending`, `used`, `revoked`, `expired`) |
 | `POST /api/cote/auth/qr/revoke` | owner | Revoke one (`id`) or all pending QR login sessions for the owner |
 | `POST /api/cote/auth/qr/redeem` | public (single-use) | Redeem a QR `token` or 8-char `code` for a fresh owner JWT (`Cache-Control: no-store`) |
+| `POST /api/cote/auth/console/approve` | owner | Approve a `cote console` sign-in; returns a single-use code |
+| `POST /api/cote/auth/console/redeem` | public (single-use) | Exchange that code and the console's verifier for a fresh owner JWT |
 | `POST /api/cote/enroll/start` | anonymous | Start enrollment; returns a code and a poll secret |
 | `POST /api/cote/enroll/approve` | owner | Approve a code for chosen workspaces |
 | `POST /api/cote/enroll/poll` | holder of the poll secret | Collect credentials (once) after approval |
@@ -189,6 +191,22 @@ or
 
 Atomically consumes the pending QR session (constant-time hash comparison) and issues a fresh owner JWT (`200 {"ok": true, "token": "…", "record": {…}}`, `Cache-Control: no-store`). Fails if the owner's `tokenKey` changed after creation. Five failed code attempts revoke all pending QR sessions and return `429 qr_code_locked`. Errors: `400 token_or_code_required`, `401 invalid_or_expired_qr`, `429 qr_code_locked`.
 
+### `POST /api/cote/auth/console/approve` (owner)
+
+```json
+{ "challenge": "<base64url SHA-256 of the console's verifier, 43 characters>" }
+```
+
+Called by the dashboard's `#/console` page when you click **Approve**. Returns `200 {"code": "…"}` (`Cache-Control: no-store`). The code works once, for 60 s (`COTE_CONSOLE_LOGIN_TTL_SEC`), and is bound to the challenge and the owner's current `tokenKey`. At most 5 wait per owner; the oldest is dropped. Errors: `400 invalid_challenge`, `401 authentication_required`, `403 owner_access_required`.
+
+### `POST /api/cote/auth/console/redeem` (public, single-use)
+
+```json
+{ "code": "…", "verifier": "…" }
+```
+
+Returns `200 {"ok": true, "token": "…", "record": {…}}` (`Cache-Control: no-store`) if the SHA-256 of `verifier` matches the approved challenge. Any attempt with a code uses it up. Error: `401 invalid_or_expired_code`.
+
 ### `POST /api/cote/enroll/start`
 
 ```json
@@ -305,13 +323,15 @@ Strictly owner-only (`401` unauthenticated, `403` for nodes). Atomically deletes
 | `question` | Needs you | `{"text": "…", "options": ["…"]}` |
 | `permission.request` | Needs you | `{"text": "<tool> <first 200 characters of input>"}` |
 | `session.end` | Ended | none |
-| `error`, `heartbeat` | unchanged | optional |
+| `error`, `heartbeat` | unchanged | optional. A `heartbeat` with `{"question_done": true, "text": "<the question>"}` closes the open question with that text |
 
 Payloads larger than 4 KB are truncated, and the response says so. The server stamps every event with its own time. Response:
 
 ```json
 { "ok": true, "event_id": "…", "session_id": "…", "project_id": "…", "truncated": false }
 ```
+
+For a `question`, the response also has `request_id` (the new request) and `console_open` (`true` if a `cote console` asked for sessions in the last 20 seconds).
 
 Errors: `400 invalid_event_fields`, `401` (not a node, or revoked).
 
@@ -376,6 +396,8 @@ Errors: `400 invalid_json` / `totp_not_enabled`, `403 invalid_current_password`.
 
 Queues an owner message (`kind`: `instruct`, `answer`, or `stop`) with a monotonic `seq` and 24-hour expiry. Rejects `ended` sessions (`400 session_ended`). When `kind` is `answer`, closes the matching open `question` request(s) on that session. Returns `200 {"message_id": "…", "seq": 1, "status": "queued"}`.
 
+Optional `"expect": {"project_id": "…", "request_id": "…"}` says what the owner was looking at. The message is only queued if the session is still in that project and `request_id` is its newest open question. For an instruction, `request_id` is `""` and no question may be open. Otherwise nothing is queued: `409 session_changed`. A top-level `request_id` that differs from the one in `expect` returns `400 request_id_conflict`.
+
 ### `POST /api/cote/message/update` (owner)
 
 ```json
@@ -406,7 +428,9 @@ Marks a session `ended` and closes any open `requests` on that session. Returns 
 { "harness_session_id": "abc123", "project_key": "github.com/acme/demo-api", "limit": 5 }
 ```
 
-Resolves the active session owned by the calling node, marks expired `queued` messages as `expired` and expired `leased` messages as `ambiguous` (never silently redelivered), and leases up to `limit` (1–10) due messages with `stop` prioritized first. Returns `200 {"session_id": "…", "lease_gen": "…", "messages": […]}`.
+Resolves the active session owned by the calling node, marks expired `queued` messages as `expired` and expired `leased` messages as `ambiguous` (never silently redelivered), and leases up to `limit` (1–10) due messages with `stop` prioritized first. Returns `200 {"session_id": "…", "lease_gen": "…", "messages": […]}`. An answer carries `question`, the first 300 characters of the question it belongs to. The signature doesn't cover that field.
+
+With `"request_id": "…"` the call returns only the answer to that question, for a session that waits for it. The response then also has `request_open` and `console_open`. An answer whose earlier reply got lost is returned again until it is acknowledged or its lease runs out. For 10 seconds after such a call, ordinary `lease` calls skip this answer.
 
 ### `POST /api/cote/ack` (node)
 
@@ -428,7 +452,7 @@ Requires exact `confirm_name` match. If the workspace still has active (non-arch
 
 Lists active sessions.
 
-- **Owner:** returns all active sessions across workspaces, or filters by `?workspace=<id-or-name>`.
+- **Owner:** returns all active sessions across workspaces, or filters by `?workspace=<id-or-name>`. Each has `last_status`, and the response has `"console": 1` to show that `/api/cote/message` understands `expect`. `?console=1` tells the hub that a console is open for the next 20 seconds.
 - **Node** (JWT or `X-Cote-Node-Token`): strictly scoped to `node.workspace` (ignores cross-workspace queries).
 
 ### `GET /api/cote/debug` (owner)
