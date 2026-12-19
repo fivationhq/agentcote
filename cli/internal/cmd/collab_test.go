@@ -438,3 +438,14 @@ func TestActionCardClaimBoundToCheckedCard(t *testing.T) {
 		t.Fatalf("claim must carry the checked text, got %v", claimBody)
 	}
 }
+
+func TestSanitizePeerTextC1AndBidi(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\u009b2Jb\u202ec\u2066d\u200ee": "a2Jbcde",
+		"å 你好 👩‍💻\n\tx":                    "å 你好 👩‍💻\n\tx",
+	} {
+		if got := SanitizePeerText(in); got != want {
+			t.Errorf("SanitizePeerText(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -257,12 +257,12 @@ func printSessionsTable(w io.Writer, sessions []coteclient.SessionSummary, now t
 		age := formatSessionAge(s.LastEventAt, now)
 		openQ := formatOpenRequest(s.OpenRequest)
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			s.ID,
+			truncateField(s.ID, 40),
 			truncateField(proj, 28),
-			s.State,
-			s.Harness,
+			truncateField(s.State, 20),
+			truncateField(s.Harness, 20),
 			truncateField(machine, 20),
-			age,
+			truncateField(age, 30),
 			truncateField(openQ, 48),
 		)
 	}
@@ -332,7 +332,9 @@ func formatOpenRequest(v any) string {
 	}
 }
 
+// truncateField makes text from the hub safe to print on one line of a table.
 func truncateField(s string, max int) string {
+	s = SanitizePeerText(s)
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\n", " "), "\t", " ")
 	r := []rune(s)
 	if len(r) <= max || max <= 1 {

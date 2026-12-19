@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"agentcote/cli/internal/config"
 	"agentcote/cli/internal/coteclient"
@@ -24,14 +25,15 @@ import (
 
 var ansiEscapeRe = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)|\x1b[@-Z\\-_]`)
 
-// SanitizePeerText strips ANSI escape sequences and non-printable control
-// characters (except newline and tab) and neutralizes envelope breakout tags.
+// SanitizePeerText strips ANSI escape sequences, control characters (except
+// newline and tab) and text-direction characters, and neutralizes envelope
+// breakout tags.
 func SanitizePeerText(s string) string {
 	clean := ansiEscapeRe.ReplaceAllString(s, "")
 	var b strings.Builder
 	b.Grow(len(clean))
 	for _, r := range clean {
-		if r == '\n' || r == '\t' || (r >= 0x20 && r != 0x7f) {
+		if r == '\n' || r == '\t' || !(unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)) {
 			b.WriteRune(r)
 		}
 	}
