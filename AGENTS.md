@@ -17,7 +17,7 @@ These rules apply to every coding agent (Claude Code, Codex, Antigravity, others
 ## Architecture and safety rules
 
 - **All HTTP calls in the CLI go through `cli/internal/coteclient`.** No other CLI package may import `net/http`.
-- **Monitor-only hooks never block.** `cote emit` always exits `0`, never writes block, continue or decision payloads to stdout, and uses a 2-second timeout on every network call, so hooks finish within 3 seconds even when the hub is unreachable. One exception, in `control` mode only: `cote ask` waits up to 10 minutes for an answer while the owner has a console open.
+- **Monitor-only hooks never block.** `cote emit` always exits `0`, never writes block, continue or decision payloads to stdout, and uses a 2-second timeout on every network call, so hooks finish within 3 seconds even when the hub is unreachable. One exception, in `control` mode only: `cote ask` gives the hub up to 6 seconds per request, and waits up to 10 minutes for an answer while the owner has a console open.
 - **Nodes have no direct collection write rules.** All node writes go through `/api/cote/*` routes that check node identity, workspace scope and revocation.
 - **Server time is authoritative.** Ignore client timestamps for ordering and staleness.
 - **The dashboard renders data as text only** (`textContent`, `createElement`). Never use `innerHTML` with data.
