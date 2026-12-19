@@ -9,10 +9,19 @@ routerAdd("POST", "/api/cote/message", (e) => {
   const kind = String(body.kind || "").trim();
   let msgBody = String(body.body || "").trim();
   const choice = String(body.choice || "").trim().slice(0, 500);
-  const requestID = String(body.request_id || "").trim();
+  let requestID = String(body.request_id || "").trim();
+  // Optional: the project and question the owner was looking at. If either has changed, nothing is queued.
+  const expect = body.expect && typeof body.expect === "object" ? body.expect : null;
 
   if (!sessionID) {
     return e.json(400, { error: "session_id_required" });
+  }
+  if (expect) {
+    const expected = String(expect.request_id || "").trim();
+    if (requestID && requestID !== expected) {
+      return e.json(400, { error: "request_id_conflict" });
+    }
+    requestID = expected;
   }
   const allowedKinds = ["instruct", "answer", "stop"];
   if (!allowedKinds.includes(kind)) {
@@ -58,6 +67,15 @@ routerAdd("POST", "/api/cote/message", (e) => {
       status = 400;
       resp = { error: "session_ended" };
       return;
+    }
+    if (expect) {
+      const questions = require(`${__hooks}/lib/questions.js`);
+      const changed = questions.checkExpected(txApp, sess, kind, expect);
+      if (changed) {
+        status = 409;
+        resp = { error: changed };
+        return;
+      }
     }
 
     const latest = txApp.findRecordsByFilter(

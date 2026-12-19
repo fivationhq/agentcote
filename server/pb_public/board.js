@@ -689,6 +689,9 @@ export function renderCard(doc, s, actions = {}) {
     reqText.textContent = String(question);
     reqBox.appendChild(reqText);
 
+    // The hub refuses the answer if the session has moved on from this.
+    const questionShown = { project_id: String(projectId || ''), request_id: String(s.requestId || '') };
+
     if (options.length > 0) {
       const optList = doc.createElement('ul');
       optList.className = 'card__options';
@@ -712,6 +715,7 @@ export function renderCard(doc, s, actions = {}) {
                 choice: label,
                 body: label,
                 request_id: s.requestId ? String(s.requestId) : '',
+                expect: questionShown,
               },
               btn
             );
@@ -752,6 +756,7 @@ export function renderCard(doc, s, actions = {}) {
             kind: 'answer',
             body: text,
             request_id: s.requestId ? String(s.requestId) : '',
+            expect: questionShown,
           },
           replyBtn,
           replyInput

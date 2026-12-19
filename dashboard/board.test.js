@@ -608,6 +608,18 @@ test('renderCard renders P2 reply chips, delivery badges, cancel, history, and s
   const chips = el.querySelectorAll('button.chip--action');
   assert.equal(chips.length, 2);
   assert.equal(chips[0].textContent, '<img src=x onerror=alert(1)>');
+
+  // Both ways to answer name the project and question that were on the card.
+  const expect = { project_id: 'p-p2', request_id: 'req-1' };
+  chips[1].click();
+  const replyForm = el.querySelector('input[aria-label="Reply to question"]').closest('form');
+  replyForm.querySelector('input').value = 'Both';
+  replyForm.dispatchEvent(new doc.defaultView.Event('submit', { cancelable: true }));
+  assert.deepEqual(calls.map(([k, p]) => [k, p.body, p.expect]), [
+    ['answer', 'Validation', expect],
+    ['answer', 'Both', expect],
+  ]);
+
   assert.ok(el.textContent.includes('1 queued'));
   assert.ok(el.textContent.includes('1 ambiguous'));
   assert.ok(el.textContent.includes('Cancel'));

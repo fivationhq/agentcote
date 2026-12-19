@@ -856,7 +856,7 @@ routerAdd("GET", "/api/cote/sessions", (e) => {
   }
 
   const openReqBySession = {};
-  const openReqs = $app.findRecordsByFilter("requests", 'status = "open"', "-id", 500, 0) || [];
+  const openReqs = $app.findRecordsByFilter("requests", 'status = "open"', "-@rowid", 500, 0) || [];
   for (let i = 0; i < openReqs.length; i++) {
     const r = openReqs[i];
     const sid = r.getString("session");
@@ -889,7 +889,7 @@ routerAdd("GET", "/api/cote/sessions", (e) => {
     if (filterWorkspaceID && wsID !== filterWorkspaceID) {
       continue;
     }
-    out.push({
+    const row = {
       id: s.id,
       project_id: pid,
       project_key: proj ? proj.getString("key") : "",
@@ -904,8 +904,13 @@ routerAdd("GET", "/api/cote/sessions", (e) => {
       state: s.getString("state"),
       last_event_at: s.getString("last_event_at"),
       open_request: openReqBySession[s.id] || null,
-    });
+    };
+    if (isOwner) {
+      row.last_status = s.getString("last_status");
+    }
+    out.push(row);
   }
 
-  return e.json(200, { sessions: out });
+  // console: 1 tells `cote console` that /api/cote/message understands `expect`.
+  return e.json(200, isOwner ? { sessions: out, console: 1 } : { sessions: out });
 });

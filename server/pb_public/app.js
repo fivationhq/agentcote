@@ -1788,7 +1788,12 @@ function renderBoard() {
           await loadBoardData();
         } catch (err) {
           logDebug('board.answer', errorMessage(err), 'error');
-          showAlert(msgBox, 'error', `Reply failed: ${errorMessage(err)}`);
+          if (err && err.status === 409) {
+            showAlert(msgBox, 'error', 'This question has changed. Nothing was sent.');
+            await loadBoardData();
+          } else {
+            showAlert(msgBox, 'error', `Reply failed: ${errorMessage(err)}`);
+          }
           if (btn) btn.disabled = false;
         }
       },
@@ -2199,7 +2204,8 @@ function renderBoard() {
           expand: 'project,project.workspace,node',
           sort: '-last_event_at',
         }),
-        pb.collection('requests').getFullList({ filter: 'status = "open"' }),
+        // Oldest first, so the map below keeps the newest one per session.
+        pb.collection('requests').getFullList({ filter: 'status = "open"', sort: '@rowid' }),
         pb.collection('projects').getFullList({
           expand: 'workspace',
           sort: 'title',
