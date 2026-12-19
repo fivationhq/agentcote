@@ -37,6 +37,11 @@ test('state lines say when and why', () => {
   assert.deepEqual(REASONS.map(([v]) => v), ['too_hard', 'too_expensive', 'waiting', 'no_demand', 'no_time', 'replaced', 'other']);
 });
 
+test('old projects without stored work days show their last work', () => {
+  assert.equal(stateLine(item({ started_on: '', quiet: true, work_days: 0, last_work_at: '2026-02-22 10:00:00.000Z' }), NOW), 'Acme · quiet · start unknown · last work 22 Feb');
+  assert.equal(stateLine(item({ work_days: 0, last_work_at: '' }), NOW), 'Acme · active · since 12 Jan · no recorded work');
+});
+
 test('each question has its own line and answers', () => {
   assert.equal(askLine(item({ ask: 'quiet', quiet_days: 41 }), NOW), 'quiet for 41 days');
   assert.equal(askLine(item({ ask: 'quiet', quiet_days: null, last_work_at: '' }), NOW), 'no recorded work');
@@ -126,7 +131,7 @@ test('app.js only imports names that exist', async () => {
 
 test('deleting keeps a history entry unless the owner unticks it', () => {
   const f = keepHistoryField(document);
-  assert.ok(f.node.textContent.includes('Keep a history entry (title, dates, outcome)'));
+  assert.ok(f.node.textContent.includes('Keep a history entry (title, repo, dates, outcome, notes)'));
   assert.ok(f.node.textContent.includes('Untick to erase its history too. Active projects are recorded as dropped.'));
   assert.equal(f.checked(), true);
   f.node.querySelector('input').checked = false;

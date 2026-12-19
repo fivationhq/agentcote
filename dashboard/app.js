@@ -7077,8 +7077,8 @@ function renderPortfolio(query) {
   const set = (item, state, extra = {}, okText) => send('state', { id: item.id, action: 'set', state, ...extra }, okText || `${item.title}: ${state}.`);
   const on = {
     keep: (i) => send('state', { id: i.id, action: 'continue' }, `${i.title} stays active. You will be asked again after 30 more quiet days.`),
-    pause: (i) => stopDialog(i, 'paused', {}, (v) => set(i, 'paused', v)),
-    drop: (i) => stopDialog(i, 'dropped', {}, (v) => set(i, 'dropped', v)),
+    pause: (i) => stopDialog(i, 'paused', { note: i.note }, (v) => set(i, 'paused', v)),
+    drop: (i) => stopDialog(i, 'dropped', { note: i.note }, (v) => set(i, 'dropped', v)),
     done: (i) => set(i, 'done', { note: i.note }),
     hide: (i) => set(i, 'hidden', { note: i.note }, `${i.title} is hidden and no longer counted. Find it with the Hidden filter.`),
     revive: (i) => set(i, 'active', {}, `${i.title} is active again. If you ran cote remove for this repo, delete its ignore rule on that machine.`),

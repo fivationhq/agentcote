@@ -76,7 +76,9 @@ export function stateLine(item, nowMs = Date.now()) {
   if (item.state === 'active') {
     parts.push(item.started_on ? `since ${item.started_estimated ? 'about ' : ''}${fmtDay(item.started_on, nowMs)}` : 'start unknown');
   }
-  parts.push(item.work_days ? plural(item.work_days, 'work day') : 'no recorded work');
+  // After an upgrade, old projects have no stored work days but do have a last session.
+  if (item.work_days) parts.push(plural(item.work_days, 'work day'));
+  else parts.push(item.last_work_at ? `last work ${fmtDay(item.last_work_at, nowMs)}` : 'no recorded work');
   if ((item.repos || []).length > 1) parts.push(`${item.repos.length} repos`);
   return parts.filter(Boolean).join(' · ');
 }
@@ -199,7 +201,7 @@ export function keepHistoryField(doc) {
   const node = make(doc, 'label', 'pf-keep', null, [
     box,
     make(doc, 'span', '', null, [
-      make(doc, 'span', '', 'Keep a history entry (title, dates, outcome)'),
+      make(doc, 'span', '', 'Keep a history entry (title, repo, dates, outcome, notes)'),
       make(doc, 'span', 'field__hint', 'Untick to erase its history too. Active projects are recorded as dropped.'),
     ]),
   ]);
