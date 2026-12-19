@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-19
+
 ### Added
 
 - **Portfolio page.** What happened to every project you started, by year: how many you started, finished, paused or dropped, why, and how many days you worked on them. It asks about projects that went quiet, and about stopped ones with new work. Several repos can be joined into one project. This history stays when old events, sessions and machines are removed.
@@ -19,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Upgrade notes
 
+- **Hub first.** Take a backup, then deploy. A migration adds the project history and fills it from your existing projects; nothing else is changed. If the dashboard says a new version is available, click **Reload to update**.
+- **CLI:** `brew upgrade fivationhq/tap/cote` (or `cote update`), then `cote update --refresh-hooks` so your agents learn about `cote outcome`.
 - The first time you open the Portfolio page after upgrading, your old, quiet and archived projects appear under "Needs an answer". Go through them once, or leave them. Start dates are estimated from the events still stored, or unknown.
 - `cote outcome` needs the upgraded hub. Older CLIs keep working.
 
