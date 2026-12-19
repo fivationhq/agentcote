@@ -41,6 +41,7 @@ func printRootHelp(w io.Writer) {
 	fmt.Fprintln(w, "  context        Show current project summary and recent updates")
 	fmt.Fprintln(w, "  scan           Discover local git repos and optionally register them")
 	fmt.Fprintln(w, "  status         Emit a short status update for the current session")
+	fmt.Fprintln(w, "  outcome        Suggest that this project is paused, dropped or done")
 	fmt.Fprintln(w, "  mode           Inspect or set local mode (monitor or control)")
 	fmt.Fprintln(w, "  collab         Inspect or set local opt-in collaboration level (Beta: off|info|act)")
 	fmt.Fprintln(w, "  chat           Read or post in workspace collaboration chatrooms (Beta)")
@@ -136,6 +137,8 @@ func dispatch(sub string, subArgs []string, stdin io.Reader, stdout, stderr io.W
 		return cmd.RunScan(subArgs, stdout, stderr)
 	case "status":
 		return cmd.RunStatus(subArgs, stdout, stderr)
+	case "outcome":
+		return cmd.RunOutcome(subArgs, stdout, stderr)
 	case "mode":
 		return cmd.RunMode(subArgs, stdout, stderr)
 	case "collab":

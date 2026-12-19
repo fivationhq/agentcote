@@ -60,6 +60,11 @@ cote scan --register .
 ```sh
 cote status "<concise summary>"
 ```
+- When the user says that work on this project is finished, paused or abandoned, suggest it to the owner:
+```sh
+cote outcome done|paused|dropped [--reason too_hard|too_expensive|waiting|no_demand|no_time|replaced|other] [--note "<short note>"]
+```
+  Only run it when the user says so. Never infer it from silence or from finishing one task. It only suggests: the project changes when the owner confirms on the Portfolio page.
 
 ## Opt-In Control Mode (P2)
 

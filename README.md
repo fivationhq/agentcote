@@ -250,6 +250,7 @@ That's it. Sessions in that project now appear on the board immediately, and act
 | `cote link <subdir>` | Link a parent/multi-repo IDE folder to a nested repo (writes `.cote.yaml`) |
 | `cote trust [--require-signed]` | Pin the hub's Ed25519 control-signing public key locally |
 | `cote status "<up to 5 lines>"` | Post a status update for the current session |
+| `cote outcome done\|paused\|dropped` | Suggest to the owner that this project is finished, paused or abandoned |
 | `cote context` | Show this project's goal, status and recent updates (useful when switching machines) |
 | `cote projects` | List the projects your enrolled machines can see |
 | `cote scan [--register] [dir]` | Find git repos under a folder, show their workspace, optionally register them |

@@ -62,6 +62,7 @@ _cote() {
     'context:Show current project summary and recent updates'
     'scan:Discover local git repos and optionally register them'
     'status:Emit a short status update for the current session'
+    'outcome:Suggest that this project is paused, dropped or done'
     'mode:Inspect or set local mode (monitor or control)'
     'collab:Inspect or set local collaboration level and hub work delegation (Beta)'
     'chat:Read or post in workspace collaboration chatrooms (Beta)'
@@ -165,7 +166,7 @@ _cote_completions() {
   prev="${COMP_WORDS[COMP_CWORD-1]}"
   cmd="${COMP_WORDS[1]}"
 
-  local commands="init login enroll rules setup-harness doctor add link remove unregister projects context scan status mode collab chat peers memory claim resources trust inbox listen emit update debug ls watch owner-login steer hook-test completion reset help version"
+  local commands="init login enroll rules setup-harness doctor add link remove unregister projects context scan status outcome mode collab chat peers memory claim resources trust inbox listen emit update debug ls watch owner-login steer hook-test completion reset help version"
 
   if [[ ${COMP_CWORD} -eq 1 ]]; then
     COMPREPLY=( $(compgen -W "${commands}" -- "${cur}") )
@@ -228,6 +229,7 @@ complete -c cote -n "__fish_use_subcommand" -a "projects" -d "List active projec
 complete -c cote -n "__fish_use_subcommand" -a "context" -d "Show current project summary and recent updates"
 complete -c cote -n "__fish_use_subcommand" -a "scan" -d "Discover local git repos and optionally register them"
 complete -c cote -n "__fish_use_subcommand" -a "status" -d "Emit a short status update for the current session"
+complete -c cote -n "__fish_use_subcommand" -a "outcome" -d "Suggest that this project is paused, dropped or done"
 complete -c cote -n "__fish_use_subcommand" -a "mode" -d "Inspect or set local mode (monitor or control)"
 complete -c cote -n "__fish_use_subcommand" -a "collab" -d "Inspect or set local collaboration level and hub work delegation (Beta)"
 complete -c cote -n "__fish_use_subcommand" -a "chat" -d "Read or post in workspace collaboration chatrooms (Beta)"

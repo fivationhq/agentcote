@@ -202,6 +202,16 @@ cote status [--session-id <id>] [--harness <name>] [--profile <name>] "<up to 5 
 
 Flags must precede the status text argument. Posts a status update and sets the session to **Working**. Without `--session-id`, it uses the last active session for this project.
 
+## `cote outcome`
+
+```bash
+cote outcome <paused|dropped|done> [--reason <reason>] [--note "<note>"] [--harness <name>] [--profile <name>]
+```
+
+Suggests that the current project is paused, dropped or done. It never changes the project: the suggestion appears on the dashboard's **Portfolio** page, where the owner confirms or dismisses it. A newer suggestion replaces an older one.
+
+Reasons: `too_hard`, `too_expensive`, `waiting`, `no_demand`, `no_time`, `replaced`, `other`. Notes can be up to 500 characters, and the hub refuses text that looks like a key or token. An older hub without this feature answers with an error that asks you to upgrade it.
+
 ## `cote emit`
 
 ```bash
