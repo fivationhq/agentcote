@@ -47,6 +47,8 @@ Open the setup link, create your owner account, and explore the board. To watch 
 
 ![Project history: a question from the agent, the owner's signed answer, and the agent's next status](docs/assets/history.jpg)
 
+![Portfolio: six projects started this year, two that need an answer, and two stopped projects with the reason and a Revive button](docs/assets/portfolio.jpg)
+
 <p align="center">
   <img src="docs/assets/hero-mobile.jpg" alt="Phone: the board with workspace filters and the bottom tab bar" width="250" />
   <img src="docs/assets/mobile-needs-you.jpg" alt="Phone: a question with answer buttons and a permission request, both waiting for the owner" width="250" />
@@ -62,6 +64,9 @@ All screenshots use made-up demo data.
 | **Monitor**: live board of every session, its state and latest status | ✅ Available |
 | **Workspaces**: separate clients, roles and personal work, assigned automatically by folder or git remote | ✅ Available |
 | **Control**: answer a session's question and queue instructions for its next turn, from the dashboard | ✅ Available, **opt-in per machine** |
+| **Collaborate**: chat rooms, verified notes and claims on branches or files, shared between sessions | 🧪 Beta, **opt-in per project and machine** |
+| **Resources**: each machine's hardware and local models, and each plan's usage and reset time | ✅ Available |
+| **Portfolio**: every project you started, by year, and how it ended | ✅ Available |
 
 ### Supported harnesses & environments
 
@@ -117,6 +122,7 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 | **Running agents unattended** | Sessions that go silent are flagged *Stale*, so a crashed or stuck run doesn't go unnoticed |
 | **Unblocking sessions while away** | Answer a waiting question or queue "then do X" for a session's next turn, without walking back to that machine |
 | **Running several agents on one codebase** | Opted-in sessions can ask each other questions in a workspace chat room, read decisions you have verified, and claim a branch or file for a while so they don't collide |
+| **Starting more projects than you finish** | The Portfolio page shows what you started each year, what you finished, paused or dropped and why, and which quiet projects may be worth reviving |
 | **Juggling plan limits, credits and GPUs** | The Resources page shows each machine's hardware, local models and CLIs, and each account's plan usage and reset time, without storing any keys |
 
 ## Features

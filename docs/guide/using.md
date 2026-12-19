@@ -82,7 +82,7 @@ Rules are local to each machine. Keep them out of public repositories if the pat
 
 ## The dashboard
 
-Open your hub's URL in any browser. On desktop (`>= 900px`) it uses a collapsible **Left Sidebar** (with an icon-rail toggle for wide Kanban boards); on phones and tablets (`< 900px`) it uses a compact header plus a 4-tab **Bottom Navigation Bar**.
+Open your hub's URL in any browser. On desktop (`>= 900px`) it uses a collapsible **Left Sidebar** (with an icon-rail toggle for wide Kanban boards); on phones and tablets (`< 900px`) it uses a compact header plus a **Bottom Navigation Bar** (the Portfolio page opens from a button on the Board).
 
 | Section / Page | What you do there |
 |---|---|
@@ -136,7 +136,8 @@ The dashboard ships as an installable Progressive Web App (`manifest.webmanifest
 
 ## Debugging Mode, FAQ & CLI updates
 
-- **Built-in FAQ (`#/help`):** Click **Help** in the top bar for a searchable FAQ covering setup, harnesses, QR login, control mode, and updates, with copyable CLI commands.
+- **Setup tour:** Six short steps, from connecting a machine to the Portfolio, Chat, Resources and Security pages. Open it anytime from **System → Help & FAQ**.
+- **Built-in FAQ (`#/help`):** Open **System → Help & FAQ** for a searchable FAQ covering setup, harnesses, QR login, control mode, collaboration, plan limits, project history and updates, with copyable CLI commands.
 - **Debugging Mode:** Enable in **Status** (`#/doctor`) to activate the live `DEBUG` pill, capture a 100-entry redacted client log (routes, SSE, API/QR errors), inspect `/api/cote/debug`, and copy a redacted diagnostic report. On the CLI side, run `cote debug on`, reproduce the issue, and inspect with `cote debug tail`.
 - **Two-way hook check:** Run `cote hook-test --two-way` to verify installed harness hooks, effective `monitor`/`control` mode, and live hub round-trip latency.
 - **Keeping `cote` up to date:** Run `cote update --check` to check for new releases (prefers your hub's `/api/cote/version` before GitHub Releases), `cote update` to install checksum-verified binaries and refresh harness hooks, or `cote update --refresh-hooks` to refresh hooks/skills only.

@@ -162,6 +162,7 @@ Now start a session in that folder. It appears on the board as **Working**, move
 
 ## Next
 
+- Take the built-in tour: open **System → Help & FAQ** (`#/help`) in the dashboard. It starts by itself on an empty hub
 - Moving from a local trial to Docker, Tailscale, or Fly.io? Run `cote reset --yes` (or `cote reset --keep-rules --yes`) to clear local CLI config and Keychain credentials cleanly before running `cote init --url https://…`
 - [Using AgentCote](using.md): workspaces, states, status updates and the dashboard
 - [Security and privacy](security.md): what the hub can and can't do

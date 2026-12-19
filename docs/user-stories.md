@@ -79,6 +79,7 @@ Phase = when it ships (design §12). Each story's acceptance check is what "done
 | X4 | Owner | cost and usage per project | I see where money goes | Telemetry view per project and workspace | P4 |
 | X5 | Owner | phone notifications without Slack | I'm alerted even if Slack isn't set up | PWA web push for questions and prompts; WhatsApp as an optional notifier | P4 |
 | X7 | Owner | to archive finished projects | the board stays focused | Archived projects leave the board; history is kept per the workspace retention setting | P1 |
+| X9 | Owner | to see which projects I started, finished and abandoned in a year, and why | I can revive a good one and learn from the rest | The Portfolio page lists them by year and keeps them after old events are removed. Sessions may suggest an outcome with `cote outcome`; only I can set it | Built |
 | X8 | Owner | to run headless or local-model sessions under the hub | GPU server jobs are steerable too | `cote run <harness>` wraps the session in a PTY with the same inbox | P4 |
 | X6 | Owner | Cowork and local-model sessions to show up too | nothing is invisible | Cowork appears as monitor-only after its spike; OpenCode on the GPU server with local models appears with control marked "best effort" | P3 |
 

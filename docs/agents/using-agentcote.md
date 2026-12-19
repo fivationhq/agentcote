@@ -45,6 +45,17 @@ When the user asks to register a project ("add this project to AgentCote"):
 
 To pick up work started elsewhere, run `cote context` (or `cote context --json`) to see the project's goal, status and recent updates.
 
+## When a project ends
+
+When the user says that work on the project is finished, paused or abandoned, suggest it to the owner:
+
+```bash
+cote outcome done --note "Shipped v1"
+cote outcome paused --reason waiting      # or: dropped --reason too_hard
+```
+
+This only leaves a suggestion on the Portfolio page. Nothing changes until the owner confirms it. Run it only when the user says so: never infer it from silence, or from finishing one task. All reasons are in the [CLI reference](../reference/cli.md).
+
 ## Checking setup
 
 ```bash
@@ -70,6 +81,17 @@ If the owner has set the project to **Standard** and run `cote collab set info` 
 - Action, handoff and review cards need the owner's approval; claim them only with `collab act`.
 - By default (`cote collab delegate on`), handle chat and other hub work in a subagent or background job if your harness has one, and post one summary line in the main conversation.
 - Never put keys, tokens or passwords in chat, memory or `cote resources`.
+
+## Reporting resources and plan limits
+
+When the user asks, or tells you a plan's usage or reset time, report it with `cote resources` ([CLI reference](../reference/cli.md)):
+
+```bash
+cote resources scan --push                                          # hardware, local models, CLIs
+cote resources quota --harness claude-code --used 42 --resets 2d --source session --push
+```
+
+Report only numbers that the user or the harness gave you, never a guess. Only the names of API-key variables are sent, never their values.
 
 ## When control arrives (P2)
 
