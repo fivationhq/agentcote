@@ -250,6 +250,22 @@ Used by harness hooks; you rarely run it yourself. With `--from-hook`, it reads 
 
 Event types: `session.start`, `turn.end`, `status`, `question`, `permission.request`, `error`, `session.end`, `heartbeat`.
 
+## `cote ask`
+
+```bash
+cote ask [--harness claude-code] [--profile <name>]
+```
+
+Claude Code's hook for a question (`PreToolUse` on `AskUserQuestion`); you never run it yourself. It reports the question to the hub like `cote emit` does. It then waits for your answer only when all of these are true:
+
+- the project is in `control` mode;
+- a [`cote console`](#cote-console) is open;
+- Claude asked one question, not several at once.
+
+While it waits, the session shows "Waiting for an answer in cote console. Esc skips the question." Your answer from the console or the dashboard goes straight to Claude. The wait ends without an answer when you close the console, when the question is closed, after 10 minutes, or after 10 seconds without a connection to the hub. Claude Code then asks in the session's own terminal, as it does without a console.
+
+It **always exits 0**. Signed control (`require_signed_control`) applies to these answers too.
+
 ## `cote mode`
 
 ```bash

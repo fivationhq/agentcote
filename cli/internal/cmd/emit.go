@@ -180,20 +180,37 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 		}
 	}
 
-	cwd := hookCWD
+	deliverEvent(ev, *harness, *profileFlag, hookCWD, start)
+	return 0
+}
+
+// delivery is an event that reached the hub, with what is needed to go on talking to it.
+type delivery struct {
+	client  *coteclient.Client
+	token   string
+	renew   func() (string, error) // signs in again, for when the token runs out
+	profile *config.Profile        // nil in headless mode
+	mode    string
+	event   coteclient.Event
+	result  coteclient.EventResult
+}
+
+// deliverEvent sends one event for the project in cwd (default: the current
+// folder). It returns nil if the event wasn't delivered; the reason is in the log.
+func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time.Time) *delivery {
 	if cwd == "" {
 		var err error
 		cwd, err = os.Getwd()
 		if err != nil {
 			logEmitError("getwd: %v", err)
-			return 0
+			return nil
 		}
 	}
 	if ev.ProjectKey == "" {
 		key, err := projectkey.Key(cwd)
 		if err != nil {
 			logEmitError("project key: %v", err)
-			return 0
+			return nil
 		}
 		ev.ProjectKey = key
 	}
@@ -207,12 +224,15 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 	// Headless / cloud proxy or token mode: zero config/rules/Keychain required.
 	if hl := ResolveHeadless(); hl.Active {
 		client := newCoteClient(hl.HubURL, emitHTTPTimeout, hl.ModeCap)
-		debuglog.Logf("emit", "headless event=%s harness=%s mode=%s project=%s", ev.Type, *harness, hl.ModeCap, ev.ProjectKey)
-		if err := client.Event(hl.Token, ev); err != nil {
+		debuglog.Logf("emit", "headless event=%s harness=%s mode=%s project=%s", ev.Type, harness, hl.ModeCap, ev.ProjectKey)
+		res, err := client.EventFull(hl.Token, ev)
+		if err != nil {
 			debuglog.Logf("emit", "headless emit error: %v", err)
 			logEmitError("headless emit: %v", err)
+			return nil
 		}
-		return 0
+		same := func() (string, error) { return hl.Token, nil }
+		return &delivery{client: client, token: hl.Token, renew: same, mode: hl.ModeCap, event: ev, result: res}
 	}
 
 	effDir := projectkey.ResolveDir(cwd)
@@ -221,28 +241,28 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 	ruleList, err := rules.LoadDefault()
 	if err != nil {
 		logEmitError("load rules: %v", err)
-		return 0
+		return nil
 	}
 	workspace, ruleStatus, ruleMode := rules.ResolveMatch(ruleList, effDir, remote)
 	if ruleStatus != rules.StatusMatched {
 		debuglog.Logf("emit", "skipped: rules status=%s cwd=%s", ruleStatus, cwd)
 		logEmitError("not enrolled for workspace (rules returned no workspace for %s)", cwd)
-		return 0
+		return nil
 	}
 
 	cfg, err := config.Load()
 	if err != nil {
 		logEmitError("load config: %v", err)
-		return 0
+		return nil
 	}
-	profile, err := cfg.Active(*profileFlag)
+	profile, err := cfg.Active(profileFlag)
 	if err != nil {
 		logEmitError("active profile: %v", err)
-		return 0
+		return nil
 	}
 
 	effMode := rules.EffectiveMode(ruleMode, profile.ModeCap)
-	h := strings.TrimSpace(*harness)
+	h := strings.TrimSpace(harness)
 	if h == "" {
 		h = "claude-code"
 	}
@@ -250,13 +270,13 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 	if !ok {
 		debuglog.Logf("emit", "skipped: not enrolled workspace=%s harness=%s", workspace, h)
 		logEmitError("not enrolled for workspace %q (harness %q)", workspace, h)
-		return 0
+		return nil
 	}
 
 	pw, err := secrets.Load(h + "/" + node.NodeID)
 	if err != nil {
 		logEmitError("load secret for %s/%s: %v", h, node.NodeID, err)
-		return 0
+		return nil
 	}
 
 	client := newCoteClient(profile.HubURL, emitHTTPTimeout, effMode)
@@ -264,24 +284,27 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 	if err != nil {
 		debuglog.Logf("emit", "auth failed node=%s err=%v", node.NodeID, err)
 		logEmitError("auth node %s: %v", node.NodeID, err)
-		return 0
+		return nil
 	}
 
-	err = client.Event(token, ev)
-	if errors.Is(err, coteclient.ErrUnauthorized) && time.Since(start) < 1500*time.Millisecond {
+	renew := func() (string, error) {
 		client.InvalidateToken(node.NodeID)
-		token, err = client.AuthNodeFor(node.NodeID, node.Identity, pw)
+		return client.AuthNodeFor(node.NodeID, node.Identity, pw)
+	}
+	res, err := client.EventFull(token, ev)
+	if errors.Is(err, coteclient.ErrUnauthorized) && time.Since(start) < 1500*time.Millisecond {
+		token, err = renew()
 		if err == nil {
-			err = client.Event(token, ev)
+			res, err = client.EventFull(token, ev)
 		}
 	}
 	if err != nil {
 		debuglog.Logf("emit", "failed event=%s harness=%s workspace=%s mode=%s err=%v", ev.Type, h, workspace, effMode, err)
 		logEmitError("emit event %s: %v", ev.Type, err)
-	} else {
-		debuglog.Logf("emit", "ok event=%s harness=%s workspace=%s mode=%s project=%s", ev.Type, h, workspace, effMode, ev.ProjectKey)
+		return nil
 	}
-	return 0
+	debuglog.Logf("emit", "ok event=%s harness=%s workspace=%s mode=%s project=%s", ev.Type, h, workspace, effMode, ev.ProjectKey)
+	return &delivery{client: client, token: token, renew: renew, profile: profile, mode: effMode, event: ev, result: res}
 }
 
 func logEmitError(format string, args ...any) {

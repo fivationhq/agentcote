@@ -164,6 +164,8 @@ func dispatch(sub string, subArgs []string, stdin io.Reader, stdout, stderr io.W
 		return cmd.RunListen(subArgs, stdin, stdout, stderr)
 	case "emit":
 		return cmd.RunEmit(subArgs, stdin, stdout)
+	case "ask":
+		return cmd.RunAsk(subArgs, stdin, stdout)
 	case "debug":
 		return cmd.RunDebug(subArgs, stdout, stderr)
 	case "ls":

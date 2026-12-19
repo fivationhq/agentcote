@@ -428,11 +428,15 @@ routerAdd("POST", "/api/cote/lease", (e) => {
     limit = 10;
   }
 
+  // With request_id, only the answer to that question: a session is waiting for it.
+  const waitFor = String(body.request_id || "").trim();
+
   if (!harnessSessionID) {
     return e.json(200, { session_id: "", lease_gen: "", messages: [] });
   }
 
   let resp = { session_id: "", lease_gen: "", messages: [] };
+  let requestOpen = false;
 
   $app.runInTransaction((txApp) => {
     let sess = null;
@@ -510,14 +514,33 @@ routerAdd("POST", "/api/cote/lease", (e) => {
     }
 
     // 3. Fetch due queued messages ordered by +seq, prioritizing kind === "stop"
-    const queued = txApp.findRecordsByFilter(
-      "messages",
-      'session = {:sid} && status = "queued"',
-      "+seq",
-      100,
-      0,
-      { sid: sess.id }
-    );
+    let queued;
+    if (waitFor) {
+      let request = null;
+      try {
+        request = txApp.findRecordById("requests", waitFor);
+      } catch (_) {
+        // unknown: answered below as a question that isn't open
+      }
+      if (!request || request.getString("session") !== sess.id) {
+        return;
+      }
+      requestOpen = request.getString("status") === "open";
+      questions.markWaiting($app, waitFor);
+      // "leased" too: the reply to an earlier check may have been lost. The CLI shows no message twice.
+      queued = txApp.findRecordsByFilter(
+        "messages",
+        'session = {:sid} && request = {:rid} && kind = "answer" && (status = "queued" || status = "leased")',
+        "+seq",
+        1,
+        0,
+        { sid: sess.id, rid: waitFor }
+      );
+    } else {
+      queued = txApp
+        .findRecordsByFilter("messages", 'session = {:sid} && status = "queued"', "+seq", 100, 0, { sid: sess.id })
+        .filter((m) => !questions.isWaitedFor($app, m));
+    }
     if (!queued || queued.length === 0) {
       resp = { session_id: sess.id, lease_gen: "", messages: [] };
       return;
@@ -569,6 +592,10 @@ routerAdd("POST", "/api/cote/lease", (e) => {
     };
   });
 
+  if (waitFor) {
+    resp.request_open = requestOpen;
+    resp.console_open = questions.consoleOpen($app);
+  }
   return e.json(200, resp);
 });
 

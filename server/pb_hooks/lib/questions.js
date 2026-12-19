@@ -60,4 +60,27 @@ function consoleOpen(app) {
   return Date.now() - Number(app.store().get(CONSOLE_KEY) || 0) < CONSOLE_TTL_MS;
 }
 
-module.exports = { newestOpen, checkExpected, questionText, closeAnswered, markConsole, consoleOpen };
+// A session that waits for the answer to one question checks every 2 seconds.
+// Until 10 seconds after its last check, nothing else is given that answer.
+// ponytail: one small number per waited-for question stays in memory until the hub restarts.
+const WAIT_TTL_MS = 10 * 1000;
+
+function markWaiting(app, requestID) {
+  app.store().set("cote_wait_" + requestID, Date.now());
+}
+
+function isWaitedFor(app, message) {
+  const id = message.getString("request");
+  return id !== "" && Date.now() - Number(app.store().get("cote_wait_" + id) || 0) < WAIT_TTL_MS;
+}
+
+module.exports = {
+  newestOpen,
+  checkExpected,
+  questionText,
+  closeAnswered,
+  markConsole,
+  consoleOpen,
+  markWaiting,
+  isWaitedFor,
+};

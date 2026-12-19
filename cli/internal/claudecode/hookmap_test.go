@@ -176,3 +176,13 @@ func TestMapPostToolUseQuestionDone(t *testing.T) {
 		t.Fatalf("overdue: ok=%v stdout=%q", ok, stdout)
 	}
 }
+
+// The hub closes an answered question by its text, so both hooks must produce the same one.
+func TestSeveralQuestionsMatchAfterAnswer(t *testing.T) {
+	in := []byte(`{"session_id":"s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"One?"},{"question":"Two?"}]}}`)
+	asked, _, ok1 := Map("PreToolUse", in)
+	done, _, ok2 := Map("PostToolUse", in)
+	if !ok1 || !ok2 || asked.Payload["text"] != done.Payload["text"] || done.Payload["question_done"] != true {
+		t.Errorf("asked %v, answered %v", asked.Payload, done.Payload)
+	}
+}

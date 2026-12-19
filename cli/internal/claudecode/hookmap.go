@@ -2,6 +2,7 @@ package claudecode
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -120,7 +121,9 @@ func Map(event string, stdin []byte) (ev coteclient.Event, stdout string, ok boo
 	}
 }
 
-func extractQuestion(raw json.RawMessage) (string, []string) {
+// Several questions asked together can't be answered from elsewhere: their
+// options are only a count, which no dashboard offers as choices.
+func extractQuestion(raw json.RawMessage) (string, any) {
 	var input struct {
 		Questions []struct {
 			Question string            `json:"question"`
@@ -131,11 +134,22 @@ func extractQuestion(raw json.RawMessage) (string, []string) {
 	if err := json.Unmarshal(raw, &input); err != nil || len(input.Questions) == 0 {
 		return "", nil
 	}
-	q := input.Questions[0]
-	text := strings.TrimSpace(q.Question)
-	if text == "" {
-		text = strings.TrimSpace(q.Text)
+	var texts []string
+	for _, q := range input.Questions {
+		text := strings.TrimSpace(q.Question)
+		if text == "" {
+			text = strings.TrimSpace(q.Text)
+		}
+		texts = append(texts, text)
 	}
+	if n := len(texts); n > 1 {
+		all := fmt.Sprintf("%d questions. Answer them in the session's own terminal.", n)
+		for i, text := range texts {
+			all += fmt.Sprintf("\n%d. %s", i+1, text)
+		}
+		return all, map[string]int{"questions": n}
+	}
+	q, text := input.Questions[0], texts[0]
 
 	var opts []string
 	for _, optRaw := range q.Options {

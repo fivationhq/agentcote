@@ -3,10 +3,14 @@ package itest
 import (
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // consoleRig is one workspace, one owner and one node with helpers for the
@@ -306,5 +310,139 @@ func TestConsoleOpenFlag(t *testing.T) {
 	}
 	if ev := r.event("s-1", demoAPI, "heartbeat", nil); ev["request_id"] != nil || ev["console_open"] != nil {
 		t.Errorf("a heartbeat got %v", ev)
+	}
+}
+
+// wait is one check of a waiting question hook.
+func (r *consoleRig) wait(sid, key, req string) map[string]any {
+	r.t.Helper()
+	st, body := r.node.Do(http.MethodPost, "/api/cote/lease", map[string]any{"harness_session_id": sid, "project_key": key, "request_id": req})
+	if st != http.StatusOK {
+		r.t.Fatalf("wait: %d %v", st, body)
+	}
+	return body
+}
+
+func TestWaitKeepsAnswerFromListener(t *testing.T) {
+	r := newConsoleRig(t)
+	sess, proj, req := r.ask("s-1", demoAPI, "question", "Which one?", "a", "b")
+	if w := r.wait("s-1", demoAPI, req); w["request_open"] != true || w["console_open"] != false || len(w["messages"].([]any)) != 0 {
+		t.Fatalf("first check: %v", w)
+	}
+	if st, body := r.send(sess, "answer", "b", proj, req); st != http.StatusOK {
+		t.Fatalf("answer: %d %v", st, body)
+	}
+	if got := r.lease("s-1", demoAPI); len(got) != 0 {
+		t.Fatalf("a listener took the answer: %v", got)
+	}
+	for i := 0; i < 2; i++ { // the second stands for a reply that got lost
+		w := r.wait("s-1", demoAPI, req)
+		msgs := w["messages"].([]any)
+		if len(msgs) != 1 || msgs[0].(map[string]any)["body"] != "b" || w["request_open"] != false {
+			t.Fatalf("check %d: %v", i+2, w)
+		}
+		if i == 1 {
+			st, body := r.node.Do(http.MethodPost, "/api/cote/ack", map[string]any{"message_ids": []string{msgs[0].(map[string]any)["id"].(string)}, "lease_gen": w["lease_gen"]})
+			if st != http.StatusOK {
+				t.Fatalf("ack: %d %v", st, body)
+			}
+		}
+	}
+	if w := r.wait("s-1", demoAPI, req); len(w["messages"].([]any)) != 0 {
+		t.Errorf("given again after it was confirmed: %v", w)
+	}
+
+	// Another session can't wait for this question, or hold its answer back.
+	_, _, req2 := r.ask("s-1", demoAPI, "question", "And now?")
+	r.event("s-2", demoAPI, "session.start", nil)
+	if w := r.wait("s-2", demoAPI, req2); w["request_open"] != false {
+		t.Errorf("another session's question: %v", w)
+	}
+	r.send(sess, "answer", "c", proj, req2)
+	if got := r.lease("s-1", demoAPI); len(got) != 1 {
+		t.Errorf("no wait was running, got %v", got)
+	}
+
+	// Ten seconds after a wait ends, its answer is an ordinary message again.
+	_, _, req3 := r.ask("s-1", demoAPI, "question", "Last one?")
+	r.wait("s-1", demoAPI, req3)
+	r.send(sess, "answer", "d", proj, req3)
+	time.Sleep(10500 * time.Millisecond)
+	if got := r.lease("s-1", demoAPI); len(got) != 1 || got[0]["body"] != "d" {
+		t.Errorf("after the wait: %v", got)
+	}
+}
+
+// TestConsoleReleasesQuestion runs the real CLI as Claude Code's question hook.
+func TestConsoleReleasesQuestion(t *testing.T) {
+	r := newConsoleRig(t)
+	tmp := t.TempDir()
+	bin, proj := filepath.Join(tmp, "cote"), filepath.Join(tmp, "demo-api")
+	build := exec.Command("go", "build", "-o", bin, "./cmd/cote")
+	build.Dir = filepath.Join("..", "..", "cli")
+	for _, c := range []*exec.Cmd{build, exec.Command("git", "init", "-q", proj), exec.Command("git", "-C", proj, "remote", "add", "origin", "https://"+demoAPI+".git")} {
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %v\n%s", c.Args, err, out)
+		}
+	}
+	cote := func(stdin string, args ...string) (string, time.Duration) {
+		start := time.Now()
+		cmd := exec.Command(bin, args...)
+		cmd.Dir = proj
+		cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+tmp+"/config", "XDG_STATE_HOME="+tmp+"/state", "COTE_SECRETS_BACKEND=file",
+			"COTE_HUB_URL="+r.hub.URL, "COTE_NODE_TOKEN="+r.node.token, "COTE_MODE=control")
+		cmd.Stdin = strings.NewReader(stdin)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Errorf("cote %v: %v", args, err)
+		}
+		return string(out), time.Since(start)
+	}
+	question := `{"session_id":"s-1","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which one?","options":[{"label":"a"},{"label":"b"}]}]}}`
+
+	sess := r.event("s-1", demoAPI, "session.start", nil)["session_id"].(string)
+	if st, body := r.owner.Do(http.MethodPost, "/api/cote/message", map[string]any{"session_id": sess, "kind": "instruct", "body": "Run the tests after this"}); st != http.StatusOK {
+		t.Fatalf("instruction: %d %v", st, body)
+	}
+
+	// No console open: the hook reports the question and is done.
+	if out, took := cote(question, "ask"); out != "" || took > 3*time.Second {
+		t.Fatalf("without a console: %q after %v", out, took)
+	}
+
+	r.owner.Do(http.MethodGet, "/api/cote/sessions?console=1", nil)
+	done := make(chan string, 1)
+	go func() { out, _ := cote(question, "ask"); done <- out }()
+	var open map[string]any
+	for i := 0; i < 50 && open == nil; i++ {
+		time.Sleep(100 * time.Millisecond)
+		if qs := r.list("requests", `status="open"`); len(qs) == 2 {
+			open = qs[1]
+		}
+	}
+	if open == nil {
+		t.Fatal("the hook reported no question")
+	}
+	project := r.list("sessions", `id="`+sess+`"`)[0]["project"].(string)
+	if st, body := r.send(sess, "answer", "b", project, open["id"].(string)); st != http.StatusOK {
+		t.Fatalf("answer: %d %v", st, body)
+	}
+	select {
+	case out := <-done:
+		if !strings.Contains(out, `"answers":{"Which one?":"b"}`) || !strings.Contains(out, `"permissionDecision":"allow"`) {
+			t.Fatalf("hook output %q", out)
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("the session is still waiting")
+	}
+
+	// The instruction queued earlier arrives at the end of the turn, without the answer.
+	stop := `{"session_id":"s-1"}`
+	out, _ := cote(stop, "inbox", "--harness", "claude-code", "--from-stop-hook")
+	if !strings.Contains(out, "Run the tests after this") || strings.Contains(out, "Owner answer") {
+		t.Errorf("at the end of the turn: %q", out)
+	}
+	if out, _ := cote(stop, "inbox", "--harness", "claude-code", "--from-stop-hook"); out != "" {
+		t.Errorf("delivered again: %q", out)
 	}
 }

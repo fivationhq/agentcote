@@ -119,6 +119,10 @@ type LeaseResult struct {
 	SessionID string          `json:"session_id"`
 	LeaseGen  string          `json:"lease_gen"`
 	Messages  []LeasedMessage `json:"messages"`
+
+	// Set by LeaseAnswer only.
+	RequestOpen bool `json:"request_open"`
+	ConsoleOpen bool `json:"console_open"`
 }
 
 // SessionSummary describes an active session returned by GET /api/cote/sessions.
@@ -361,23 +365,37 @@ func (c *Client) InvalidateToken(nodeID string) {
 
 // Event sends a session event to POST /api/hub/event.
 func (c *Client) Event(token string, ev Event) error {
+	_, err := c.EventFull(token, ev)
+	return err
+}
+
+// EventResult is what the hub says about a question that was just raised.
+// An older hub leaves both empty.
+type EventResult struct {
+	RequestID   string `json:"request_id"`
+	ConsoleOpen bool   `json:"console_open"`
+}
+
+// EventFull posts an event and returns the hub's answer.
+func (c *Client) EventFull(token string, ev Event) (EventResult, error) {
+	var resp struct {
+		EventResult
+		StatusIntervalMin int `json:"status_interval_min"`
+	}
 	status, raw, err := c.postJSON("/api/cote/event", token, ev)
 	if err != nil {
-		return err
+		return resp.EventResult, err
 	}
 	if status == http.StatusUnauthorized {
-		return ErrUnauthorized
+		return resp.EventResult, ErrUnauthorized
 	}
 	if status < 200 || status >= 300 {
-		return fmt.Errorf("event: status %d: %s", status, strings.TrimSpace(string(raw)))
-	}
-	var resp struct {
-		StatusIntervalMin int `json:"status_interval_min"`
+		return resp.EventResult, fmt.Errorf("event: status %d: %s", status, strings.TrimSpace(string(raw)))
 	}
 	if json.Unmarshal(raw, &resp) == nil && resp.StatusIntervalMin >= 5 && resp.StatusIntervalMin <= 60 {
 		_ = CacheServerIntervalMin(resp.StatusIntervalMin)
 	}
-	return nil
+	return resp.EventResult, nil
 }
 
 // UpsertProject creates or updates a project via POST /api/hub/project.
@@ -589,11 +607,24 @@ func (c *Client) Lease(token, harnessSessionID, projectKey string, limit int) (*
 	if limit <= 0 {
 		limit = 5
 	}
-	body := map[string]any{
+	return c.lease(token, map[string]any{
 		"harness_session_id": harnessSessionID,
 		"project_key":        projectKey,
 		"limit":              limit,
-	}
+	})
+}
+
+// LeaseAnswer takes only the answer to one question, for a hook that waits for
+// it. While it keeps asking, the hub gives that answer to no one else.
+func (c *Client) LeaseAnswer(token, harnessSessionID, projectKey, requestID string) (*LeaseResult, error) {
+	return c.lease(token, map[string]any{
+		"harness_session_id": harnessSessionID,
+		"project_key":        projectKey,
+		"request_id":         requestID,
+	})
+}
+
+func (c *Client) lease(token string, body map[string]any) (*LeaseResult, error) {
 	status, raw, err := c.postJSON("/api/cote/lease", token, body)
 	if err != nil {
 		return nil, err

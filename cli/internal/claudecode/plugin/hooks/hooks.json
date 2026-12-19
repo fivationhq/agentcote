@@ -50,8 +50,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cote emit --harness claude-code --from-hook PreToolUse",
-            "timeout": 5
+            "command": "cote ask --harness claude-code",
+            "statusMessage": "Waiting for an answer in cote console. Esc skips the question.",
+            "timeout": 620
           }
         ]
       }
