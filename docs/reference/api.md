@@ -286,7 +286,7 @@ When `archived` is set to `true`, all active sessions for the project are marked
 { "project_id": "…", "keep_history": true }
 ```
 
-`keep_history` is optional. Only `true` keeps the project's entry on the Portfolio page; anything else, or leaving it out, erases it.
+`keep_history` is optional. Only `true` keeps the project's entry on the Portfolio page; anything else, or leaving it out, erases it. So does deleting the record through the collection API. If the entry also holds other repos, only this repo's part is erased.
 
 Strictly owner-only (`401` unauthenticated, `403` for nodes). Atomically deletes all `messages`, `requests`, `events`, and `sessions` belonging to the project, then deletes the project itself. Response: `200 {"deleted": true, "project_id": "…", "sessions_deleted": 1}`.
 

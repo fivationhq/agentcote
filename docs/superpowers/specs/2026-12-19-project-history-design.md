@@ -104,12 +104,12 @@ None of these touch sessions, rooms, claims, memory or isolation.
 
 ### Deleting
 
-Deleting a project or workspace today erases everything, and the docs say so. The confirmation gets a checkbox, **"Keep a history entry (title, dates, outcome)"**, ticked by default. An API call that leaves the option out erases, as today.
+Deleting a project or workspace today erases everything, and the docs say so. The confirmation gets a checkbox, **"Keep a history entry (title, repo, dates, outcome, notes)"**, ticked by default. An API call that leaves the option out erases, as today.
 
 | | Box ticked | Box unticked |
 |---|---|---|
-| The only repo left in its portfolio project | The entry stays. If it was `active`, it is recorded as `dropped`, reason `other`; the dialog says so | The whole entry is erased, with its log |
-| One of several repos | Nothing changes except that the repo is marked as deleted | That repo, its start date and its work days are erased. The title, log and notes stay, because they describe the joined project |
+| The only repo in its portfolio project | The entry stays. If it was `active`, it is recorded as `dropped`, reason `other`; the dialog says so | The whole entry is erased, with its log |
+| One of several repos, including ones deleted earlier with their history kept | Nothing changes except that the repo is marked as deleted | That repo, its start date, its work days, its suggestion, and its title if the entry showed it, are erased. The log and notes stay, because they describe the joined project |
 
 A kept entry without a repo can be edited, given another state or erased, but not revived. If the same repo reports again in the same workspace, the hub attaches it to the kept entry instead of creating a second one, and the "Revive?" question follows.
 

@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- **Deleting a project or workspace in the dashboard keeps a history entry** (title, dates, work days, outcome) unless you untick the box. API calls without `keep_history` erase everything, as before.
+- **Deleting a project or workspace in the dashboard keeps a history entry** (title, repo, dates, work days, outcome, notes) unless you untick the box. API calls without `keep_history` erase everything, as before.
 
 ### Upgrade notes
 

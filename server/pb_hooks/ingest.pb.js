@@ -271,7 +271,8 @@ routerAdd("POST", "/api/cote/event", (e) => {
     evRec.set("at", now);
     txApp.save(evRec);
     eventID = evRec.id;
-    require(`${__hooks}/lib/portfolio.js`).recordWork(txApp, wsID, projectKey, evType);
+    const portfolio = require(`${__hooks}/lib/portfolio.js`);
+    portfolio.guarded(txApp, "recording work", () => portfolio.recordWork(txApp, proj, evType));
 
     // 5. Update node.last_seen & telemetry
     const freshNode = txApp.findRecordById("nodes", node.id);

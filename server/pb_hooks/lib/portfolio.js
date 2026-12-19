@@ -83,10 +83,19 @@ function attachProject(app, projectRec) {
   addLog(app, item.id, "started", "hub");
 }
 
-function recordWork(app, workspaceID, key, evType) {
+// Runs fn, and only logs a failure: history must never stop an event, a question or a new project.
+function guarded(app, what, fn) {
+  try {
+    fn();
+  } catch (err) {
+    app.logger().error("project history: " + what + " failed", "error", String(err));
+  }
+}
+
+function recordWork(app, projectRec, evType) {
   if (!WORK_TYPES.includes(evType)) return;
-  const src = findSource(app, workspaceID, key);
-  if (!src) return;
+  attachProject(app, projectRec); // only creates an entry if an earlier failure left none
+  const src = findSource(app, projectRec.getString("workspace"), projectRec.getString("key"));
   const now = nowISO();
   src.set("last_work_at", now);
   app.save(src);
@@ -364,7 +373,7 @@ function propose(app, util, node, body) {
   const src = findSource(app, node.getString("workspace"), String(body.project_key || "").trim());
   if (!src || !projectOf(app, src)) return fail(404, "project_not_found");
   const item = app.findRecordById("portfolio", src.getString("item"));
-  item.set("proposal", { state: state, reason: reason, note: note, machine: node.getString("machine"), at: nowISO() });
+  item.set("proposal", { state: state, reason: reason, note: note, machine: node.getString("machine"), at: nowISO(), key: src.getString("key") });
   app.save(item);
   return OK;
 }
@@ -375,9 +384,19 @@ function settle(app, item) {
   setState(app, item, { state: "dropped", reason: "other", note: item.getString("note"), source: "hub" });
 }
 
+// A repo that leaves an entry takes its suggestion with it, and its title if the entry showed that.
+// Returns the suggestion, or null.
+function detach(item, key, title) {
+  if (item.getString("title") === (title || lastSegment(key))) item.set("title", "");
+  const proposal = readProposal(item);
+  if (!proposal || proposal.key !== key) return null;
+  item.set("proposal", null);
+  return proposal;
+}
+
 // Owner: count two entries as one project. Only history moves; projects, rooms, claims and
 // isolation are never touched, so no session can see more than before.
-function join(app, body) {
+function join(app, util, body) {
   const into = findItem(app, body.into);
   const from = findItem(app, body.from);
   if (!into || !from) return fail(404, "not_found");
@@ -385,7 +404,7 @@ function join(app, body) {
   if (into.getString("workspace_id") !== from.getString("workspace_id")) return fail(409, "different_workspace");
 
   const shown = loadItems(app, Date.now()).find((i) => i.id === into.id);
-  into.set("title", shown.title);
+  into.set("title", util.hasSecretPattern(shown.title) ? "" : shown.title);
   const ownStart = from.getString("started_on");
   if (ownStart && !into.getString("started_on")) {
     into.set("started_on", shown.started_on && shown.started_on < ownStart ? shown.started_on : ownStart);
@@ -414,6 +433,9 @@ function split(app, body) {
 
   const own = new Record(app.findCollectionByNameOrId("portfolio"));
   for (const f of ["workspace_id", "workspace_name", "state", "state_at", "reason"]) own.set(f, item.getString(f));
+  const proj = projectOf(app, src);
+  own.set("proposal", detach(item, src.getString("key"), (proj || src).getString("title")));
+  app.save(item);
   app.save(own);
   src.set("item", own.id);
   app.save(src);
@@ -430,12 +452,19 @@ function projectDeleted(app, util, workspaceID, key, title, keep) {
   if (!src) return;
   const item = app.findRecordById("portfolio", src.getString("item"));
   if (keep) {
+    const proposal = readProposal(item);
+    if (proposal && proposal.key === key) item.set("proposal", null);
     src.set("title", title && !util.hasSecretPattern(title) ? title : lastSegment(key));
     app.save(src);
-    settle(app, item);
+  } else if (sourcesOf(app, item.id).length > 1) {
+    detach(item, key, title);
+    app.delete(src);
   } else {
-    app.delete(liveProjects(app, item.id).length > 0 ? src : item);
+    app.delete(item);
+    return;
   }
+  app.save(item);
+  settle(app, item);
 }
 
 // Call after the workspace's projects are gone, in the same transaction.
@@ -460,6 +489,7 @@ function erase(app, body) {
 }
 
 module.exports = {
+  guarded,
   attachProject,
   recordWork,
   buildPortfolio,

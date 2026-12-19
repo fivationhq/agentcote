@@ -409,9 +409,7 @@ func TestPortfolioStateRejects(t *testing.T) {
 	node, _ := hub.NewNode(t, ws)
 	id, _, _ := seedEntry(t, hub, ws, "demo-api", nil, nil)
 	gone, _, proj := seedEntry(t, hub, ws, "demo-gone", map[string]any{"state": "dropped", "reason": "other", "title": "Demo gone"}, nil)
-	if st, _ := hub.Super.Do(http.MethodDelete, "/api/collections/projects/records/"+proj, nil); st != 204 {
-		t.Fatalf("delete project: %d", st)
-	}
+	deleteProject(t, owner, proj, map[string]any{"keep_history": true})
 	type m = map[string]any
 	post(t, owner, "state", m{"id": "nope", "action": "set", "state": "done"}, 404, "not_found")
 	post(t, owner, "state", m{"id": id, "action": "jump"}, 400, "invalid_action")
@@ -691,14 +689,12 @@ func TestSplitLeavesNoActiveEntryWithoutRepo(t *testing.T) {
 	owner := hub.NewUser(t)
 	ws := newWorkspace(t, hub, "Acme")
 	a, _, _ := seedEntry(t, hub, ws, "demo-api", nil, nil)
-	b, _, projB := seedEntry(t, hub, ws, "demo-web", nil, map[string]any{"title": "Demo web"})
+	b, _, projB := seedEntry(t, hub, ws, "demo-web", nil, nil)
 	post(t, owner, "join", map[string]any{"into": a, "from": b}, 200, "")
-	if st, _ := hub.Super.Do(http.MethodDelete, "/api/collections/projects/records/"+projB, nil); st != 204 {
-		t.Fatalf("delete: %d", st)
-	}
+	deleteProject(t, owner, projB, map[string]any{"keep_history": true})
 	post(t, owner, "split", map[string]any{"id": a, "key": "demo-web"}, 200, "")
 	p := getPortfolio(t, owner, "")
-	if e := entry(p, "projects", "Demo web"); e == nil || e["state"] != "dropped" || e["reason"] != "other" {
+	if e := entry(p, "projects", "demo-web"); e == nil || e["state"] != "dropped" || e["reason"] != "other" {
 		t.Errorf("entry without a repo: %v", e)
 	}
 	if e := entry(p, "projects", "demo-api"); e == nil || e["state"] != "active" {
@@ -861,5 +857,139 @@ func TestEraseOnlyWithoutRepo(t *testing.T) {
 	post(t, owner, "erase", map[string]any{"id": id}, 200, "")
 	if n := rows(t, hub); n != [4]int{} {
 		t.Errorf("left rows: %v", n)
+	}
+}
+
+// Two joined repos, demo-api first. Returns the entry and both project ids.
+func joinedPair(t *testing.T, hub *Hub, owner *Client, ws string) (item, api, web string) {
+	t.Helper()
+	item, _, api = seedEntry(t, hub, ws, "demo-api", nil, nil)
+	from, _, web := seedEntry(t, hub, ws, "demo-web", nil, nil)
+	post(t, owner, "join", map[string]any{"into": item, "from": from}, 200, "")
+	return
+}
+
+func TestEraseLeavesKeptSibling(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	item, api, web := joinedPair(t, hub, owner, ws)
+	deleteProject(t, owner, web, map[string]any{"keep_history": true})
+	deleteProject(t, owner, api, nil)
+	p := getPortfolio(t, owner, "")
+	e := entry(p, "projects", "demo-web")
+	if e == nil || e["id"] != item || e["state"] != "dropped" || len(e["repos"].([]any)) != 1 {
+		t.Fatalf("the history kept for demo-web is gone or wrong: %v", p["projects"])
+	}
+}
+
+func TestTitleLeavesWithItsRepo(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	item, api, _ := joinedPair(t, hub, owner, ws)
+	own := post(t, owner, "split", map[string]any{"id": item, "key": "demo-api"}, 200, "")["id"]
+	p := getPortfolio(t, owner, "")
+	if a, w := entry(p, "projects", "demo-api"), entry(p, "projects", "demo-web"); a == nil || w == nil || a["id"] != own || w["id"] != item {
+		t.Fatalf("titles after split: %v", p["projects"])
+	}
+	post(t, owner, "join", map[string]any{"into": own, "from": item}, 200, "")
+	deleteProject(t, owner, api, nil)
+	if p = getPortfolio(t, owner, ""); entry(p, "projects", "demo-web") == nil || entry(p, "projects", "demo-api") != nil {
+		t.Fatalf("title of the erased repo stayed: %v", p["projects"])
+	}
+}
+
+func TestProposalLeavesWithItsRepo(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	node, _ := hub.NewNode(t, ws)
+	item, _, web := joinedPair(t, hub, owner, ws)
+	propose := map[string]any{"project_key": "demo-web", "state": "done", "note": "Web is done"}
+	post(t, node, "propose", propose, 200, "")
+	own := post(t, owner, "split", map[string]any{"id": item, "key": "demo-web"}, 200, "")["id"]
+	p := getPortfolio(t, owner, "")
+	if a, w := entry(p, "projects", "demo-api"), entry(p, "projects", "demo-web"); a["proposal"] != nil || w["proposal"] == nil {
+		t.Fatalf("after split: api %v, web %v", a["proposal"], w["proposal"])
+	}
+	post(t, owner, "join", map[string]any{"into": item, "from": own}, 200, "")
+	for _, keep := range []bool{true, false} {
+		post(t, node, "propose", propose, 200, "")
+		deleteProject(t, owner, web, map[string]any{"keep_history": keep})
+		if _, it := source(t, hub, ws, "demo-api"); it["proposal"] != nil {
+			t.Errorf("keep=%v: proposal of the deleted repo stayed: %v", keep, it["proposal"])
+		}
+		web = sendEvent(t, node, "demo-web", "status")["project_id"].(string)
+	}
+}
+
+func TestJoinDoesNotCopySecretTitle(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	a, _, proj := seedEntry(t, hub, ws, "demo-api", nil, nil)
+	b, _, _ := seedEntry(t, hub, ws, "demo-web", nil, nil)
+	patch(t, hub, "projects", proj, map[string]any{"title": "sk-" + strings.Repeat("a", 24)})
+	post(t, owner, "join", map[string]any{"into": a, "from": b}, 200, "")
+	if _, it := source(t, hub, ws, "demo-api"); it["title"] != "" {
+		t.Errorf("stored title %v", it["title"])
+	}
+}
+
+// The owner may also delete records through the collection API, which skips our delete routes.
+func TestDirectDeleteErasesHistory(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	acme, globex := newWorkspace(t, hub, "Acme"), newWorkspace(t, hub, "Globex")
+	_, _, proj := seedEntry(t, hub, acme, "demo-api", nil, nil)
+	_, _, kept := seedEntry(t, hub, globex, "demo-web", nil, nil)
+	deleteProject(t, owner, kept, map[string]any{"keep_history": true})
+	for _, path := range []string{"projects/records/" + proj, "workspaces/records/" + globex} {
+		if st, b := owner.Do(http.MethodDelete, "/api/collections/"+path, nil); st != 204 {
+			t.Fatalf("delete %s: %d %v", path, st, b)
+		}
+	}
+	if n := rows(t, hub); n != [4]int{} {
+		t.Errorf("left rows: %v", n)
+	}
+}
+
+// Monitoring comes first: a broken history table must not stop events, questions or new projects.
+func TestHistoryFailureDoesNotBlockEvents(t *testing.T) {
+	// Dropping a collection makes PocketBase write a migration file, so give this hub its own folder.
+	mig := filepath.Join(t.TempDir(), "migrations")
+	if err := os.CopyFS(mig, os.DirFS(filepath.Join("..", "pb_migrations"))); err != nil {
+		t.Fatal(err)
+	}
+	hub := startHubAt(t, t.TempDir(), mig, filepath.Join("..", "pb_hooks"), nil)
+	ws := newWorkspace(t, hub, "Acme")
+	node, _ := hub.NewNode(t, ws)
+	sendEvent(t, node, "demo-api", "session.start")
+	for _, col := range []string{"work_days", "portfolio_log"} {
+		if st, b := hub.Super.Do(http.MethodDelete, "/api/collections/"+col, nil); st != 204 {
+			t.Fatalf("drop %s: %d %v", col, st, b)
+		}
+	}
+	sendEvent(t, node, "demo-api", "question")
+	if r := listRecs(t, hub, "requests", "status='open'"); len(r) != 1 {
+		t.Errorf("want the question to reach the owner, got %d requests", len(r))
+	}
+	sendEvent(t, node, "demo-web", "status")
+}
+
+func TestMissingEntryIsCreatedOnWork(t *testing.T) {
+	hub := startHub(t)
+	ws := newWorkspace(t, hub, "Acme")
+	node, _ := hub.NewNode(t, ws)
+	sendEvent(t, node, "demo-api", "session.start")
+	_, item := source(t, hub, ws, "demo-api")
+	if st, b := hub.Super.Do(http.MethodDelete, "/api/collections/portfolio/records/"+item["id"].(string), nil); st != 204 {
+		t.Fatalf("delete entry: %d %v", st, b)
+	}
+	sendEvent(t, node, "demo-api", "status")
+	source(t, hub, ws, "demo-api")
+	if n := rows(t, hub); n != [4]int{1, 1, 1, 1} {
+		t.Errorf("rows %v", n)
 	}
 }
