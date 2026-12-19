@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **The setup tour and the built-in FAQ cover the newer pages:** Portfolio, Chat, Resources and Security. The desktop sidebar links to the Security page.
+- **The phone menu fits on one row again.** Since Chat was added, Account had wrapped onto a second row.
 - **Deleting a project or workspace in the dashboard keeps a history entry** (title, repo, dates, work days, outcome, notes) unless you untick the box. API calls without `keep_history` erase everything, as before.
 
 ### Upgrade notes
