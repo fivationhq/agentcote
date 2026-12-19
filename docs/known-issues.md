@@ -23,7 +23,7 @@ Gaps we know about in the current release, and what to do meanwhile. Fixes are p
 | Setting a quota by hand through `POST /api/cote/resources/quota` updates the old store, not the Resources page | The edit doesn't show | Edit the value on the Resources page instead |
 | Outside a folder that matches a workspace rule, `cote resources` picks a workspace on its own; `--every` always pushes | Reports can land in an unexpected workspace | Pass `--workspace`, and run `--every` only where you want pushes |
 | `--share-with-peers` can only be turned on from the CLI, and an empty model, tool or API list isn't sent | Sharing stays on, and removed items stay listed until archived | Clear `share_with_peers` on the machine's `node_resources` record in the admin UI |
-| A report with a missing or malformed `X-Cote-Install` id isn't refused, and two first runs at the same moment can create two ids | Installation pinning can be bypassed or end up pinned to the wrong id | If a machine gets `409 installation_mismatch` for no reason, clear the node's `installation` field in the admin UI |
+| A report with a missing or malformed `X-Cote-Install` id isn't refused, and two first runs at the same moment can create two ids | Installation pinning can be bypassed or end up pinned to the wrong id | If a machine gets `409 installation_mismatch` for no reason, clear the node's `installation` field in the admin UI, then run `cote resources scan --push` on that machine; until then its limits can be missing from the Security page |
 | Peer listings use the older resource snapshot, which has no 30-day archiving | Peers can see old hardware or model lists | |
 
 ## Other

@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **Deleted and revoked machines leave the Resources and Security pages.** Deleting a workspace or machine left its hardware, models, CLIs, credits and limits on both pages under a short id, and they still counted in the totals. They are now hidden at once, and the hub deletes a deleted machine's rows within about five minutes, including rows left behind by earlier versions. A revoked machine's rows are hidden too, and deleted soon after you prune it. A plan account that no machine uses any more is hidden, and deleted once it hasn't been reported for 30 days. On the Resources page, "Show gone" lists hidden rows until they are deleted.
+- **A merged plan no longer shows a removed machine's last value.** The value now comes from machines that are still active, or from your own edit, and the machine filter finds the merged row.
+
 ## [1.1.0] - 2026-12-17
 
 The first stable 1.1 release. It contains everything in 1.1.0-beta.1 and 1.1.0-beta.2 below. Homebrew and the `latest` release move to 1.1.0.

@@ -249,6 +249,16 @@ function jsonField(rec, name) {
   }
 }
 
+const nodeOfKey = (r) => (r.getString("key").match(/^node:([^/]+)\//) || [])[1] || "";
+
+// Tests whether a resource still belongs to one of the given nodes (by id): one of them reported it,
+// or it is a row of their machine. `reported` is keyed by resource id.
+function liveTest(nodes, reported) {
+  const insts = {};
+  for (const id of Object.keys(nodes)) insts[nodes[id].getString("installation")] = true;
+  return (r) => Boolean(reported[r.id] || (r.getString("installation") && insts[r.getString("installation")]) || nodes[nodeOfKey(r)]);
+}
+
 // Read model for GET /api/cote/security/overview. Read-only; mirrors the signing endpoint's "enabled" rule.
 function buildSecurityOverview(app, ownerId) {
   const wsName = {};
@@ -266,7 +276,7 @@ function buildSecurityOverview(app, ownerId) {
       mode_cap: n.getString("mode_cap"),
     });
   }
-  const machines = findAll(app, "machine_policy", "id != ''", "label").map((m) => ({
+  const machines = findAll(app, "machine_policy", "id != ''", "label").filter((m) => byInst[m.getString("installation")]).map((m) => ({
     installation: m.getString("installation"),
     label: labelOf[m.getString("installation")] || m.getString("installation").slice(0, 8),
     collab_ceiling: m.getString("collab_ceiling"),
@@ -341,6 +351,7 @@ function buildInventory(app, q) {
     }
     return r;
   };
+  const live = liveTest(nodes, access);
   const members = {};
   for (const r of all) {
     const root = rootOf(r);
@@ -354,18 +365,22 @@ function buildInventory(app, q) {
   for (const id of Object.keys(members)) {
     const target = byId[id];
     const recs = members[id];
+    const gone = !recs.some(live); // no active machine has it any more (deleted or revoked)
+    if (gone && !q.gone) continue;
     const nodeIds = {};
     for (const m of recs) for (const nid of access[m.id] || []) nodeIds[nid] = true;
     const nids = Object.keys(nodeIds);
-    let win = target;
-    for (const m of recs) if (parseTime(m.getString("value_updated_at"), 0) > parseTime(win.getString("value_updated_at"), 0)) win = m;
+    // A value that a machine reported stops counting when the machine is gone; an owner's edit stays.
+    const current = gone ? recs : recs.filter((m) => live(m) || m.getString("value_source") === "owner");
+    let win = current.includes(target) ? target : current[0];
+    for (const m of current) if (parseTime(m.getString("value_updated_at"), 0) > parseTime(win.getString("value_updated_at"), 0)) win = m;
 
     const kind = target.getString("kind");
     const scope = target.getString("scope");
     let gKey = "";
     if (scope === "machine") gKey = target.getString("installation");
     else if (scope === "node") {
-      const nid = (target.getString("key").match(/^node:([^/]+)\//) || [])[1] || "";
+      const nid = nodeOfKey(target);
       gKey = nodes[nid] && nodes[nid].getString("installation") ? nodes[nid].getString("installation") : `node:${nid}`;
     }
     const gNodes = gKey ? Object.values(nodes).filter((n) => (gKey.startsWith("node:") ? `node:${n.id}` === gKey : n.getString("installation") === gKey)) : [];
@@ -378,7 +393,7 @@ function buildInventory(app, q) {
     if (wantH && !nids.some((n) => nodes[n].getString("harness") === wantH)) continue;
     if (wantM) {
       const hit = (inst, label) => String(inst).toLowerCase() === wantM || String(label).toLowerCase() === wantM;
-      const ok = gKey ? hit(gKey, gLabel) : nids.some((n) => hit(nodes[n].getString("installation"), nodeLabel(nodes[n])));
+      const ok = (gKey && hit(gKey, gLabel)) || nids.some((n) => hit(nodes[n].getString("installation"), nodeLabel(nodes[n])));
       if (!ok) continue;
     }
 
@@ -387,7 +402,7 @@ function buildInventory(app, q) {
       installation: target.getString("installation"), label: target.getString("label"), name: target.getString("name"),
       details: jsonField(target, "details"), hub_approval: target.getString("hub_approval"),
       merged_into: target.getString("merged_into"), merged_from: recs.filter((m) => m.id !== target.id).map((m) => m.id),
-      first_seen: target.getString("first_seen"), last_seen: target.getString("last_seen"), archived: target.getBool("archived"),
+      first_seen: target.getString("first_seen"), last_seen: target.getString("last_seen"), archived: gone || target.getBool("archived"),
     };
     for (const f of VALUE_FIELDS) {
       item[f] = f === "remaining_known" ? win.getBool(f) : f === "remaining_pct" || f === "refresh_interval_min" ? win.getFloat(f) : win.getString(f);
@@ -494,4 +509,34 @@ function archiveStale(app, nowMs) {
   }
 }
 
-module.exports = { buildSecurityOverview, upsertFromReport, resourceKey, buildInventory, editResource, mergeResources, archiveStale };
+// Deletes what deleted nodes left behind: their machines' rows and limits. An account no node uses
+// may come back (a machine switching accounts), so it is deleted only once it is archived.
+// ponytail: reads whole tables, as the Resources page does; switch to a query if hubs grow to many thousands of rows.
+function removeOrphans(app) {
+  const nodes = {};
+  const insts = {};
+  for (const n of findAll(app, "nodes", "id != ''", "id")) {
+    nodes[n.id] = n;
+    insts[n.getString("installation")] = true;
+  }
+  const reported = {};
+  for (const a of findAll(app, "resource_access", "id != ''", "id")) reported[a.getString("resource")] = true;
+  const live = liveTest(nodes, reported);
+  const all = findAll(app, "resources", "id != ''", "id");
+  const byId = {};
+  for (const r of all) byId[r.id] = r;
+  // A merged row is shown and edited as its target, so a target stays while any row merged into it is live.
+  const keep = {};
+  for (const r of all) {
+    if (!live(r)) continue;
+    for (let cur = r; cur && !keep[cur.id]; cur = byId[cur.getString("merged_into")]) keep[cur.id] = true;
+  }
+  for (const r of all) {
+    if (!keep[r.id] && (r.getString("scope") !== "account" || r.getBool("archived"))) app.delete(r);
+  }
+  for (const m of findAll(app, "machine_policy", "id != ''", "id")) {
+    if (!insts[m.getString("installation")]) app.delete(m);
+  }
+}
+
+module.exports = { removeOrphans, buildSecurityOverview, upsertFromReport, resourceKey, buildInventory, editResource, mergeResources, archiveStale };

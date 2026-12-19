@@ -137,6 +137,13 @@ function runStaleAndMaintenance(app, util) {
     }
   });
 
+  // In its own transaction: a failure here must not undo or block the maintenance above.
+  try {
+    app.runInTransaction((txApp) => require(`${__hooks}/lib/resource_hub.js`).removeOrphans(txApp));
+  } catch (err) {
+    console.error("resource cleanup failed: " + err);
+  }
+
   // Dispatch stale webhooks outside the DB transaction so HTTP I/O never blocks SQLite.
   for (let i = 0; i < staleAlerts.length; i++) {
     const a = staleAlerts[i];

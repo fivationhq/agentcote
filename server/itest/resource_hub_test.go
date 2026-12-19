@@ -881,3 +881,196 @@ func TestCreditReportKeepsPlanAccess(t *testing.T) {
 		t.Fatalf("a credit report must not drop plan access")
 	}
 }
+
+// Two machines in two workspaces; B also shares one plan account with A.
+func twoMachines(t *testing.T) (hub *Hub, owner *Client, nodeB, wsB string) {
+	t.Helper()
+	hub = startHubWithEnv(t, map[string]string{"COTE_TEST": "1"})
+	owner = hub.NewUser(t)
+	wsA := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	wsB = mustCreate(t, owner, "workspaces", map[string]any{"name": "Globex", "status_interval_min": 15})
+	a, _ := hub.NewNode(t, wsA)
+	b, nodeB := hub.NewNode(t, wsB)
+	body := func(quotas ...any) map[string]any {
+		r := hwModelReport()
+		r["machine_policy"] = map[string]any{"collab_ceiling": "off", "remote_collab_change": "confirm"}
+		r["quotas"] = quotas
+		return r
+	}
+	shared := map[string]any{"harness": "claude-code", "plan": "Max", "account_fingerprint": "0123456789abcdef"}
+	ownB := map[string]any{"harness": "codex", "plan": "Pro", "account_fingerprint": "fedcba9876543210"}
+	if st, r := report(a, instA, body(shared)); st != 200 {
+		t.Fatalf("report A: %d %v", st, r)
+	}
+	rb := body(shared, ownB)
+	rb["session_items"] = []any{map[string]any{"category": "compute", "name": "demo-credits", "credits": "5 h"}}
+	if st, r := report(b, instB, rb); st != 200 {
+		t.Fatalf("report B: %d %v", st, r)
+	}
+	if got := len(getRes(t, owner, "")["machines"].([]any)); got != 2 {
+		t.Fatalf("setup: want 2 machines, got %d", got)
+	}
+	return hub, owner, nodeB, wsB
+}
+
+// Only machine A and the account it uses are left on the Resources and Security pages.
+func assertOnlyMachineA(t *testing.T, owner *Client) {
+	t.Helper()
+	res := getRes(t, owner, "")
+	if ms := res["machines"].([]any); len(ms) != 1 || ms[0].(map[string]any)["installation"] != instA {
+		t.Fatalf("want only machine A, got %v", ms)
+	}
+	acc := res["accounts"].([]any)
+	if len(acc) != 1 || itemByKey(acc, "account:claude-code:0123456789abcdef") == nil {
+		t.Fatalf("want only the account A still uses, got %v", acc)
+	}
+	if sum := res["summary"].(map[string]any); sum["machines_reporting"] != float64(1) || sum["local_models"] != float64(1) || sum["plans"] != float64(1) {
+		t.Fatalf("summary counts a removed machine: %v", sum)
+	}
+	_, sec := owner.Do(http.MethodGet, "/api/cote/security/overview", nil)
+	if ms := sec["machines"].([]any); len(ms) != 1 || ms[0].(map[string]any)["installation"] != instA {
+		t.Fatalf("security page lists a removed machine: %v", ms)
+	}
+}
+
+func runCron(t *testing.T, hub *Hub) {
+	t.Helper()
+	if st, b := hub.Anon.Do(http.MethodPost, "/api/cote/test/run-cron", nil); st != 200 {
+		t.Fatalf("cron: %d %v", st, b)
+	}
+}
+
+func TestDeletedMachineLeavesNoResources(t *testing.T) {
+	hub, owner, nodeB, wsB := twoMachines(t)
+	if st, b := owner.Do(http.MethodPost, "/api/cote/workspace/delete", map[string]any{
+		"workspace_id": wsB, "confirm_name": "Globex", "force": true,
+	}); st != 200 {
+		t.Fatalf("delete workspace: %d %v", st, b)
+	}
+	assertOnlyMachineA(t, owner) // hidden at once, before any cleanup
+
+	runCron(t, hub)
+	assertOnlyMachineA(t, owner)
+	if r := listRecs(t, hub, "resources", "installation='"+instB+"' || key~'node:"+nodeB+"/'"); len(r) != 0 {
+		t.Fatalf("rows of the deleted machine kept: %v", r)
+	}
+	if r := listRecs(t, hub, "machine_policy", "installation='"+instB+"'"); len(r) != 0 {
+		t.Fatalf("policy of the deleted machine kept: %v", r)
+	}
+	if r := listRecs(t, hub, "resources", "installation='"+instA+"'"); len(r) != 2 {
+		t.Fatalf("machine A lost rows: %v", r)
+	}
+
+	// An account nobody uses may come back (account switch), so it goes only once it is archived.
+	old := oneRes(t, hub, "account:codex:fedcba9876543210")
+	if itemByKey(getRes(t, owner, "?gone=1")["accounts"].([]any), "account:codex:fedcba9876543210") == nil {
+		t.Fatalf("unused account missing with gone=1")
+	}
+	hub.Super.Do(http.MethodPatch, "/api/collections/resources/records/"+old["id"].(string), map[string]any{
+		"last_seen": time.Now().UTC().Add(-31 * 24 * time.Hour).Format("2006-01-02 15:04:05.000Z"),
+	})
+	runCron(t, hub)
+	if r := listRecs(t, hub, "resources", "key='account:codex:fedcba9876543210'"); len(r) != 0 {
+		t.Fatalf("unused account kept after 30 days: %v", r)
+	}
+}
+
+func TestRevokedMachineIsHiddenButKept(t *testing.T) {
+	hub, owner, nodeB, _ := twoMachines(t)
+	if st, b := owner.Do(http.MethodPost, "/api/cote/node/revoke", map[string]any{"node_id": nodeB}); st != 200 {
+		t.Fatalf("revoke: %d %v", st, b)
+	}
+	assertOnlyMachineA(t, owner)
+	runCron(t, hub)
+	assertOnlyMachineA(t, owner)
+	for coll, filter := range map[string]string{
+		"machine_policy": "installation='" + instB + "'",
+		"resources":      "key~'node:" + nodeB + "/credit'",
+	} {
+		if r := listRecs(t, hub, coll, filter); len(r) != 1 {
+			t.Fatalf("%s of a revoked node must stay until it is pruned: %v", coll, r)
+		}
+	}
+	if r := listRecs(t, hub, "resources", "installation='"+instB+"'"); len(r) != 2 {
+		t.Fatalf("a revoked node still exists, its rows must stay: %v", r)
+	}
+	item := machineByInst(t, getRes(t, owner, "?gone=1"), instB)["items"].([]any)[0].(map[string]any)
+	if item["archived"] != true {
+		t.Fatalf("a revoked machine's row must read as gone: %v", item)
+	}
+}
+
+func planReport(pct int) map[string]any {
+	return map[string]any{"quotas": []any{map[string]any{"harness": "claude-code", "plan": "Pro", "remaining_pct": pct}}}
+}
+
+// Deleting the machine whose plan row others were merged into must not undo the merge or lose an edit.
+func TestCleanupKeepsMergeTargetOfLiveRows(t *testing.T) {
+	hub := startHubWithEnv(t, map[string]string{"COTE_TEST": "1"})
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	ids := []string{}
+	nodes := []string{}
+	for i := 0; i < 3; i++ {
+		n, id := hub.NewNode(t, ws)
+		if st, b := report(n, "", planReport(50)); st != 200 {
+			t.Fatalf("report: %d %v", st, b)
+		}
+		nodes = append(nodes, id)
+		ids = append(ids, oneRes(t, hub, "node:"+id+"/plan:claude-code")["id"].(string))
+	}
+	for i := 0; i < 2; i++ { // a chain: 0 -> 1 -> 2
+		if st, b := owner.Do(http.MethodPost, "/api/cote/resources/merge", map[string]any{"from": ids[i], "into": ids[i+1]}); st != 200 {
+			t.Fatalf("merge: %d %v", st, b)
+		}
+	}
+	for _, id := range nodes[1:] {
+		if st, b := hub.Super.Do(http.MethodDelete, "/api/collections/nodes/records/"+id, nil); st != 204 {
+			t.Fatalf("delete node: %d %v", st, b)
+		}
+	}
+	if st, b := owner.Do(http.MethodPost, "/api/cote/resources/edit", map[string]any{"id": ids[2], "label": "Team plan", "remaining_pct": 12}); st != 200 {
+		t.Fatalf("edit: %d %v", st, b)
+	}
+	runCron(t, hub)
+	acc := getRes(t, owner, "")["accounts"].([]any)
+	if len(acc) != 1 {
+		t.Fatalf("want one merged row, got %v", acc)
+	}
+	if r := acc[0].(map[string]any); r["id"] != ids[2] || r["label"] != "Team plan" || r["remaining_pct"] != float64(12) {
+		t.Fatalf("merged row lost its target or the edit: %v", r)
+	}
+
+	if st, b := hub.Super.Do(http.MethodDelete, "/api/collections/nodes/records/"+nodes[0], nil); st != 204 {
+		t.Fatalf("delete last node: %d %v", st, b)
+	}
+	runCron(t, hub)
+	if r := listRecs(t, hub, "resources", "id!=''"); len(r) != 0 {
+		t.Fatalf("rows kept after the last machine is gone: %v", r)
+	}
+}
+
+func TestMergedRowIgnoresRevokedMachinesReport(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	a, idA := hub.NewNode(t, ws)
+	b, idB := hub.NewNode(t, ws)
+	report(a, instA, planReport(75))
+	report(b, instB, planReport(0)) // later, so it wins while B is active
+	from := oneRes(t, hub, "node:"+idA+"/plan:claude-code")["id"]
+	into := oneRes(t, hub, "node:"+idB+"/plan:claude-code")["id"]
+	if st, r := owner.Do(http.MethodPost, "/api/cote/resources/merge", map[string]any{"from": from, "into": into}); st != 200 {
+		t.Fatalf("merge: %d %v", st, r)
+	}
+	if st, r := owner.Do(http.MethodPost, "/api/cote/node/revoke", map[string]any{"node_id": idB}); st != 200 {
+		t.Fatalf("revoke: %d %v", st, r)
+	}
+	acc := getRes(t, owner, "?machine="+instA)["accounts"].([]any)
+	if len(acc) != 1 {
+		t.Fatalf("filtering by the active machine must find the merged plan, got %v", acc)
+	}
+	if r := acc[0].(map[string]any); r["remaining_pct"] != float64(75) || r["status"] == "exhausted" {
+		t.Fatalf("a revoked machine's report still sets the value: %v", r)
+	}
+}
