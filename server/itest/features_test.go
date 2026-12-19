@@ -411,9 +411,16 @@ func TestExportRedactionAndSessionsIsolation(t *testing.T) {
 	if err := json.Unmarshal(rawExport, &exp); err != nil {
 		t.Fatalf("unmarshal export: %v", err)
 	}
-	for _, key := range []string{"exported_at", "server_version", "workspaces", "projects", "sessions", "recent_events", "recent_messages", "nodes", "audit_logs"} {
+	for _, key := range []string{"exported_at", "server_version", "workspaces", "projects", "sessions", "recent_events", "recent_messages", "nodes", "audit_logs", "portfolio", "portfolio_sources", "portfolio_log", "work_days"} {
 		if _, ok := exp[key]; !ok {
 			t.Fatalf("export missing required key %q", key)
+		}
+	}
+	projects := len(exp["projects"].([]any))
+	for _, key := range []string{"portfolio", "portfolio_sources", "portfolio_log"} {
+		rows := exp[key].([]any)
+		if projects == 0 || len(rows) != projects || rows[0].(map[string]any)["id"] == "" {
+			t.Fatalf("export %s: %d rows for %d projects", key, len(rows), projects)
 		}
 	}
 }

@@ -545,5 +545,6 @@ routerAdd("GET", "/api/cote/export", (e) => {
     recent_messages: recentMessages,
     nodes: nodes,
     audit_logs: auditLogs,
+    ...require(`${__hooks}/lib/portfolio.js`).exportRows($app),
   });
 });
