@@ -18,6 +18,7 @@ var (
 	askPoll = 2 * time.Second
 	askMax  = 10 * time.Minute
 	askLost = 10 * time.Second // without a working connection
+	askSend = 6 * time.Second  // for reporting the question: the hub sends its alerts before it replies
 )
 
 // RunAsk implements `cote ask`, the Claude Code hook for a question. It reports
@@ -56,13 +57,13 @@ func RunAsk(args []string, stdin io.Reader, stdout io.Writer) int {
 	if !ok {
 		return 0
 	}
-	d := deliverEvent(ev, *harness, *profileFlag, "", start)
+	d := deliverEvent(ev, *harness, *profileFlag, "", start, askSend)
 	if d == nil || d.mode != config.ModeControl || !d.result.ConsoleOpen || d.result.RequestID == "" {
 		return 0
 	}
 	questions, text, ok := singleQuestion(raw)
-	if !ok {
-		return 0
+	if shown, _ := ev.Payload["text"].(string); !ok || utf16Len(shown) >= maxQuestionUnits {
+		return 0 // the console can't answer it either
 	}
 	res := d.waitForAnswer()
 	if res == nil {
@@ -96,7 +97,7 @@ func RunAsk(args []string, stdin io.Reader, stdout io.Writer) int {
 func (d *delivery) waitForAnswer() *coteclient.LeaseResult {
 	start := time.Now()
 	lastReply, last := start, false
-	for {
+	for d.reload() {
 		res, err := d.client.LeaseAnswer(d.token, d.event.HarnessSessionID, d.event.ProjectKey, d.result.RequestID)
 		if errors.Is(err, coteclient.ErrUnauthorized) {
 			if token, rerr := d.renew(); rerr == nil {
@@ -122,6 +123,7 @@ func (d *delivery) waitForAnswer() *coteclient.LeaseResult {
 			time.Sleep(askPoll)
 		}
 	}
+	return nil
 }
 
 // singleQuestion returns the hook's questions and the text of the only one, both exactly as Claude Code sent them.

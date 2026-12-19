@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +20,7 @@ import (
 type askHub struct {
 	mu     sync.Mutex
 	event  map[string]any
+	slow   time.Duration // before the reply to /event
 	lease  func(n int) (int, map[string]any)
 	events []map[string]any
 	leases []map[string]any
@@ -35,6 +38,7 @@ func (h *askHub) serve(w http.ResponseWriter, r *http.Request) {
 		out = map[string]any{"token": "node-jwt", "record": map[string]any{"id": "node-acme"}}
 	case "/api/cote/event":
 		h.events = append(h.events, body)
+		time.Sleep(h.slow)
 		out = h.event
 	case "/api/cote/lease":
 		h.leases = append(h.leases, body)
@@ -150,6 +154,7 @@ func TestAskDoesNotWait(t *testing.T) {
 		{"console closed", "control", askIn, map[string]any{"request_id": "r1", "console_open": false}},
 		{"older hub", "control", askIn, map[string]any{"event_id": "e1"}},
 		{"several questions", "control", several, map[string]any{"request_id": "r1", "console_open": true}},
+		{"cut by the hub", "control", strings.Replace(askIn, "or <no>", strings.Repeat("x", 2000), 1), map[string]any{"request_id": "r1", "console_open": true}},
 		{"another tool", "control", strings.Replace(askIn, "AskUserQuestion", "Read", 1), map[string]any{"request_id": "r1", "console_open": true}},
 		{"not json", "control", "{", nil},
 	} {
@@ -274,7 +279,62 @@ func TestAskHookTiming(t *testing.T) {
 		t.Fatal(err)
 	}
 	hook := f.Hooks["PreToolUse"][0].Hooks[0]
-	if hook.Command != "cote ask --harness claude-code" || time.Duration(hook.Timeout)*time.Second < askMax+15*time.Second {
+	if hook.Command != "cote ask --harness claude-code || cote emit --harness claude-code --from-hook PreToolUse" || time.Duration(hook.Timeout)*time.Second < askMax+15*time.Second {
 		t.Errorf("hook %+v must outlast the wait of %v", hook, askMax)
+	}
+}
+
+// The hub sends its alerts before it replies, which can take longer than a hook's usual 2 seconds.
+func TestAskToleratesSlowAlerts(t *testing.T) {
+	h := newAskHub(t, "control", func(int) (int, map[string]any) { return 200, waiting(false, true, answerMsg("Yes")) })
+	h.slow = emitHTTPTimeout + 200*time.Millisecond
+	if out := ask(t, askIn); out == "" {
+		t.Fatal("did not wait for the answer")
+	}
+}
+
+// Going back to monitor mode takes effect at once, also for a session that is waiting.
+func TestAskStopsInMonitorMode(t *testing.T) {
+	h := newAskHub(t, "control", nil)
+	h.lease = func(n int) (int, map[string]any) {
+		if n == 2 {
+			cfg, _ := config.Load()
+			for name, p := range cfg.Profiles {
+				p.ModeCap = config.ModeMonitor
+				cfg.Profiles[name] = p
+			}
+			_ = cfg.Save()
+		}
+		return 200, waiting(true, true)
+	}
+	if out := ask(t, askIn); out != "" || len(h.leases) != 2 {
+		t.Fatalf("output %q after %d checks", out, len(h.leases))
+	}
+}
+
+// A cote from before `cote ask` exits with 2, which would block the question.
+func TestAskHookWithOlderCLI(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs sh")
+	}
+	dir := t.TempDir()
+	old := "#!/bin/sh\ncase $1 in emit) cat > " + dir + "/got;; *) exit 2;; esac\n"
+	if err := os.WriteFile(dir+"/cote", []byte(old), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile("../claudecode/plugin/hooks/hooks.json")
+	var f struct {
+		Hooks map[string][]struct{ Hooks []struct{ Command string } }
+	}
+	if err := json.Unmarshal(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+	c := exec.Command("sh", "-c", f.Hooks["PreToolUse"][0].Hooks[0].Command)
+	c.Env, c.Stdin = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH")), strings.NewReader("the question")
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if got, _ := os.ReadFile(dir + "/got"); string(got) != "the question" {
+		t.Errorf("reported %q", got)
 	}
 }

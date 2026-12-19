@@ -180,7 +180,7 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 		}
 	}
 
-	deliverEvent(ev, *harness, *profileFlag, hookCWD, start)
+	deliverEvent(ev, *harness, *profileFlag, hookCWD, start, emitHTTPTimeout)
 	return 0
 }
 
@@ -189,6 +189,7 @@ type delivery struct {
 	client  *coteclient.Client
 	token   string
 	renew   func() (string, error) // signs in again, for when the token runs out
+	reload  func() bool            // reads the local settings again; false if they no longer allow control
 	profile *config.Profile        // nil in headless mode
 	mode    string
 	event   coteclient.Event
@@ -197,7 +198,8 @@ type delivery struct {
 
 // deliverEvent sends one event for the project in cwd (default: the current
 // folder). It returns nil if the event wasn't delivered; the reason is in the log.
-func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time.Time) *delivery {
+// patience is the time for each request in control mode; in monitor mode it is always 2 seconds.
+func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time.Time, patience time.Duration) *delivery {
 	if cwd == "" {
 		var err error
 		cwd, err = os.Getwd()
@@ -223,7 +225,7 @@ func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start t
 
 	// Headless / cloud proxy or token mode: zero config/rules/Keychain required.
 	if hl := ResolveHeadless(); hl.Active {
-		client := newCoteClient(hl.HubURL, emitHTTPTimeout, hl.ModeCap)
+		client := newCoteClient(hl.HubURL, timeoutFor(hl.ModeCap, patience), hl.ModeCap)
 		debuglog.Logf("emit", "headless event=%s harness=%s mode=%s project=%s", ev.Type, harness, hl.ModeCap, ev.ProjectKey)
 		res, err := client.EventFull(hl.Token, ev)
 		if err != nil {
@@ -232,7 +234,7 @@ func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start t
 			return nil
 		}
 		same := func() (string, error) { return hl.Token, nil }
-		return &delivery{client: client, token: hl.Token, renew: same, mode: hl.ModeCap, event: ev, result: res}
+		return &delivery{client: client, token: hl.Token, renew: same, reload: func() bool { return true }, mode: hl.ModeCap, event: ev, result: res}
 	}
 
 	effDir := projectkey.ResolveDir(cwd)
@@ -279,7 +281,7 @@ func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start t
 		return nil
 	}
 
-	client := newCoteClient(profile.HubURL, emitHTTPTimeout, effMode)
+	client := newCoteClient(profile.HubURL, timeoutFor(effMode, patience), effMode)
 	token, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
 	if err != nil {
 		debuglog.Logf("emit", "auth failed node=%s err=%v", node.NodeID, err)
@@ -304,7 +306,30 @@ func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start t
 		return nil
 	}
 	debuglog.Logf("emit", "ok event=%s harness=%s workspace=%s mode=%s project=%s", ev.Type, h, workspace, effMode, ev.ProjectKey)
-	return &delivery{client: client, token: token, renew: renew, profile: profile, mode: effMode, event: ev, result: res}
+	d := &delivery{client: client, token: token, renew: renew, profile: profile, mode: effMode, event: ev, result: res}
+	d.reload = func() bool {
+		list, err := rules.LoadDefault()
+		if err != nil {
+			return false
+		}
+		cfg, err := config.Load()
+		if err != nil {
+			return false
+		}
+		if d.profile, err = cfg.Active(profileFlag); err != nil {
+			return false
+		}
+		_, _, mode := rules.ResolveMatch(list, effDir, remote)
+		return rules.EffectiveMode(mode, d.profile.ModeCap) == config.ModeControl
+	}
+	return d
+}
+
+func timeoutFor(mode string, patience time.Duration) time.Duration {
+	if mode == config.ModeControl {
+		return patience
+	}
+	return emitHTTPTimeout
 }
 
 func logEmitError(format string, args ...any) {
