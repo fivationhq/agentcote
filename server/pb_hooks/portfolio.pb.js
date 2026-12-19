@@ -12,3 +12,33 @@ routerAdd("GET", "/api/cote/portfolio", (e) => {
   if (year && !/^\d{4}$/.test(year)) return e.json(400, { error: "invalid_year" });
   return e.json(200, require(`${__hooks}/lib/portfolio.js`).buildPortfolio($app, year, Date.now()));
 });
+
+routerAdd("POST", "/api/cote/portfolio/state", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  util.ownerOrDeny(e);
+  const body = e.requestInfo().body || {};
+  let r;
+  $app.runInTransaction((txApp) => { r = require(`${__hooks}/lib/portfolio.js`).changeState(txApp, util, body); });
+  if (r.status === 200) util.writeAudit($app, "portfolio.state", util.actorLabel(e), String(body.id), `action=${body.action}`);
+  return e.json(r.status, r.body);
+});
+
+routerAdd("POST", "/api/cote/portfolio/edit", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  util.ownerOrDeny(e);
+  const body = e.requestInfo().body || {};
+  let r;
+  $app.runInTransaction((txApp) => { r = require(`${__hooks}/lib/portfolio.js`).editItem(txApp, util, body); });
+  if (r.status === 200) util.writeAudit($app, "portfolio.edit", util.actorLabel(e), String(body.id), "");
+  return e.json(r.status, r.body);
+});
+
+routerAdd("POST", "/api/cote/portfolio/propose", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  const node = util.nodeOrDeny(e);
+  const body = e.requestInfo().body || {};
+  let r;
+  $app.runInTransaction((txApp) => { r = require(`${__hooks}/lib/portfolio.js`).propose(txApp, util, node, body); });
+  if (r.status === 200) util.writeAudit($app, "portfolio.propose", util.actorLabel(e), node.id, `state=${body.state}`);
+  return e.json(r.status, r.body);
+});

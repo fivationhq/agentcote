@@ -346,3 +346,217 @@ func TestPortfolioSurvivesRetention(t *testing.T) {
 		t.Fatalf("changed:\n%s\n%s", before, after)
 	}
 }
+
+// post sends a portfolio request and fails unless the status and error match ("" for none).
+func post(t *testing.T, c *Client, route string, body map[string]any, wantStatus int, wantErr string) map[string]any {
+	t.Helper()
+	st, b := c.Do(http.MethodPost, "/api/cote/portfolio/"+route, body)
+	got, _ := b["error"].(string)
+	if st != wantStatus || got != wantErr {
+		t.Fatalf("%s %v: want %d %q, got %d %v", route, body, wantStatus, wantErr, st, b)
+	}
+	return b
+}
+
+func TestPortfolioStateChanges(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	node, _ := hub.NewNode(t, ws)
+	id, _, proj := seedEntry(t, hub, ws, "demo-api", map[string]any{"ask_after": ago(-days(3)), "proposal": map[string]any{"state": "done", "at": ago(0)}}, nil)
+	set := func(body map[string]any) map[string]any {
+		body["id"], body["action"] = id, "set"
+		post(t, owner, "state", body, 200, "")
+		_, item := source(t, hub, ws, "demo-api")
+		return item
+	}
+	it := set(map[string]any{"state": "paused", "reason": "waiting", "note": "Waiting on the client"})
+	if it["state"] != "paused" || it["reason"] != "waiting" || it["note"] != "Waiting on the client" || it["ask_after"] != "" || it["proposal"] != nil {
+		t.Fatalf("paused: %v", it)
+	}
+	set(map[string]any{"state": "dropped", "reason": "too_hard"})
+	if it = set(map[string]any{"state": "done", "reason": "too_hard"}); it["reason"] != "" {
+		t.Errorf("done kept a reason: %v", it)
+	}
+	set(map[string]any{"state": "hidden"})
+	patch(t, hub, "projects", proj, map[string]any{"archived": true})
+	if it = set(map[string]any{"state": "active"}); it["state"] != "active" || it["note"] != "" {
+		t.Errorf("revived: %v", it)
+	}
+	if b := sendEvent(t, node, "demo-api", "status"); b["ignored_archived"] == true || b["event_id"] == nil || b["event_id"] == "" {
+		t.Errorf("event after revive: %v", b)
+	}
+	got := map[string]int{}
+	for _, l := range listRecs(t, hub, "portfolio_log", "item='"+id+"' && source='owner'") {
+		got[l["type"].(string)]++
+	}
+	for _, typ := range []string{"paused", "dropped", "done", "hidden", "revived"} {
+		if got[typ] != 1 {
+			t.Errorf("log %s: %d", typ, got[typ])
+		}
+	}
+	for _, a := range listRecs(t, hub, "audit_logs", "action~'portfolio'") {
+		if strings.Contains(a["detail"].(string), "client") {
+			t.Errorf("audit log holds the note: %v", a)
+		}
+	}
+}
+
+func TestPortfolioStateRejects(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	node, _ := hub.NewNode(t, ws)
+	id, _, _ := seedEntry(t, hub, ws, "demo-api", nil, nil)
+	gone, _, proj := seedEntry(t, hub, ws, "demo-gone", map[string]any{"state": "dropped", "reason": "other", "title": "Demo gone"}, nil)
+	if st, _ := hub.Super.Do(http.MethodDelete, "/api/collections/projects/records/"+proj, nil); st != 204 {
+		t.Fatalf("delete project: %d", st)
+	}
+	type m = map[string]any
+	post(t, owner, "state", m{"id": "nope", "action": "set", "state": "done"}, 404, "not_found")
+	post(t, owner, "state", m{"id": id, "action": "jump"}, 400, "invalid_action")
+	post(t, owner, "state", m{"id": id, "action": "set", "state": "lost"}, 400, "invalid_state")
+	post(t, owner, "state", m{"id": id, "action": "set", "state": "active"}, 400, "invalid_state")
+	post(t, owner, "state", m{"id": id, "action": "set", "state": "paused"}, 400, "reason_required")
+	post(t, owner, "state", m{"id": id, "action": "set", "state": "dropped", "reason": "bored"}, 400, "invalid_reason")
+	post(t, owner, "state", m{"id": id, "action": "confirm", "proposal_at": "x"}, 409, "proposal_changed")
+	post(t, owner, "state", m{"id": gone, "action": "set", "state": "active"}, 409, "no_repo")
+	post(t, owner, "state", m{"id": gone, "action": "continue"}, 400, "invalid_state")
+	post(t, owner, "edit", m{"id": id, "started_on": "2026-02-30"}, 400, "invalid_date")
+	post(t, owner, "edit", m{"id": id, "started_on": "2999-01-01"}, 400, "invalid_date")
+	post(t, owner, "edit", m{"id": gone, "title": " "}, 400, "title_required")
+	post(t, node, "propose", m{"project_key": "demo-api", "state": "active"}, 400, "invalid_state")
+	post(t, node, "propose", m{"project_key": "demo-api", "state": "hidden"}, 400, "invalid_state")
+	post(t, node, "propose", m{"project_key": "demo-api", "state": "done", "reason": "bored"}, 400, "invalid_reason")
+	post(t, node, "propose", m{"project_key": "demo-nope", "state": "done"}, 404, "project_not_found")
+	post(t, node, "propose", m{"project_key": "demo-gone", "state": "done"}, 404, "project_not_found")
+	for _, route := range []string{"state", "edit"} {
+		if st, _ := node.Do(http.MethodPost, "/api/cote/portfolio/"+route, m{"id": id, "action": "set", "state": "done", "title": "x"}); st != 401 && st != 403 {
+			t.Errorf("node reached %s: %d", route, st)
+		}
+	}
+	if st, _ := hub.Anon.Do(http.MethodPost, "/api/cote/portfolio/propose", m{"project_key": "demo-api", "state": "done"}); st != 401 && st != 403 {
+		t.Errorf("anonymous reached propose: %d", st)
+	}
+	if _, it := source(t, hub, ws, "demo-api"); it["state"] != "active" || it["proposal"] != nil {
+		t.Errorf("a refused request changed the entry: %v", it)
+	}
+}
+
+func TestPortfolioEdit(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	id, _, _ := seedEntry(t, hub, ws, "demo-api", nil, map[string]any{"started_on": "2026-03-01", "started_estimated": true})
+	post(t, owner, "edit", map[string]any{"id": id, "title": "Booking app", "started_on": "2026-01-12", "note": "First client project"}, 200, "")
+	e := entry(getPortfolio(t, owner, ""), "projects", "Booking app")
+	if e == nil || e["started_on"] != "2026-01-12" || e["started_estimated"] != false || e["note"] != "First client project" {
+		t.Fatalf("edited: %v", e)
+	}
+	post(t, owner, "edit", map[string]any{"id": id, "title": "", "started_on": ""}, 200, "")
+	e = entry(getPortfolio(t, owner, ""), "projects", "demo-api")
+	if e == nil || e["started_on"] != "2026-03-01" || e["started_estimated"] != true || e["note"] != "First client project" {
+		t.Fatalf("reset: %v", e)
+	}
+}
+
+func TestProposalNeedsOwner(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	node, _ := hub.NewNode(t, ws)
+	id, _, _ := seedEntry(t, hub, ws, "demo-api", nil, nil)
+	if b := post(t, node, "propose", map[string]any{"project_key": "demo-api", "state": "dropped", "note": "User said to stop"}, 200, ""); len(b) != 1 || b["ok"] != true {
+		t.Fatalf("propose must return only ok: %v", b)
+	}
+	e := entry(getPortfolio(t, owner, ""), "needs_answer", "demo-api")
+	if e == nil || e["ask"] != "proposal" || e["state"] != "active" {
+		t.Fatalf("entry %v", e)
+	}
+	p := e["proposal"].(map[string]any)
+	if p["machine"] == "" || p["note"] != "User said to stop" {
+		t.Errorf("proposal %v", p)
+	}
+	confirm := map[string]any{"id": id, "action": "confirm", "proposal_at": p["at"]}
+	post(t, owner, "state", confirm, 400, "reason_required")
+	confirm["reason"] = "no_time"
+	post(t, owner, "state", confirm, 200, "")
+	_, it := source(t, hub, ws, "demo-api")
+	if it["state"] != "dropped" || it["reason"] != "no_time" || it["note"] != "User said to stop" || it["proposal"] != nil {
+		t.Fatalf("confirmed: %v", it)
+	}
+	if l := listRecs(t, hub, "portfolio_log", "item='"+id+"' && type='dropped'"); len(l) != 1 || l[0]["source"] != "session" {
+		t.Errorf("log %v", l)
+	}
+}
+
+func TestProposalReplacedBeforeConfirm(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	node, _ := hub.NewNode(t, ws)
+	id, _, _ := seedEntry(t, hub, ws, "demo-api", nil, nil)
+	post(t, node, "propose", map[string]any{"project_key": "demo-api", "state": "done", "note": "Shipped"}, 200, "")
+	seen := entry(getPortfolio(t, owner, ""), "needs_answer", "demo-api")["proposal"].(map[string]any)["at"]
+	time.Sleep(5 * time.Millisecond)
+	post(t, node, "propose", map[string]any{"project_key": "demo-api", "state": "dropped", "reason": "other"}, 200, "")
+	post(t, owner, "state", map[string]any{"id": id, "action": "confirm", "proposal_at": seen}, 409, "proposal_changed")
+	post(t, owner, "state", map[string]any{"id": id, "action": "dismiss", "proposal_at": seen}, 409, "proposal_changed")
+	if _, it := source(t, hub, ws, "demo-api"); it["state"] != "active" || it["proposal"] == nil {
+		t.Fatalf("entry changed: %v", it)
+	}
+}
+
+func TestProposalStaysInWorkspace(t *testing.T) {
+	hub := startHub(t)
+	acme, globex := newWorkspace(t, hub, "Acme"), newWorkspace(t, hub, "Globex")
+	nodeG, _ := hub.NewNode(t, globex)
+	seedEntry(t, hub, acme, "demo-api", nil, nil)
+	post(t, nodeG, "propose", map[string]any{"project_key": "demo-api", "state": "done"}, 404, "project_not_found")
+	seedEntry(t, hub, globex, "demo-api", nil, nil)
+	post(t, nodeG, "propose", map[string]any{"project_key": "demo-api", "state": "done"}, 200, "")
+	if _, it := source(t, hub, acme, "demo-api"); it["proposal"] != nil {
+		t.Fatalf("the other workspace's entry got the proposal: %v", it)
+	}
+}
+
+func TestPortfolioRejectsSecrets(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	node, _ := hub.NewNode(t, ws)
+	id, _, _ := seedEntry(t, hub, ws, "demo-api", nil, nil)
+	secret := "key sk-" + strings.Repeat("a", 24)
+	post(t, owner, "state", map[string]any{"id": id, "action": "set", "state": "done", "note": secret}, 400, "secret_rejected")
+	post(t, owner, "edit", map[string]any{"id": id, "note": secret}, 400, "secret_rejected")
+	post(t, owner, "edit", map[string]any{"id": id, "title": secret}, 400, "secret_rejected")
+	post(t, node, "propose", map[string]any{"project_key": "demo-api", "state": "done", "note": secret}, 400, "secret_rejected")
+}
+
+func TestContinueAndDismiss(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	quiet, _, _ := seedEntry(t, hub, ws, "demo-quiet", map[string]any{"state_at": ago(days(90))}, map[string]any{"last_work_at": ago(days(40))})
+	back, backSrc, _ := seedEntry(t, hub, ws, "demo-back", map[string]any{"state": "dropped", "reason": "other", "state_at": ago(days(9))}, map[string]any{"last_work_at": ago(days(1))})
+	asked := func(title string) bool { return entry(getPortfolio(t, owner, ""), "needs_answer", title) != nil }
+	if !asked("demo-quiet") || !asked("demo-back") {
+		t.Fatal("expected two questions")
+	}
+	post(t, owner, "state", map[string]any{"id": quiet, "action": "continue"}, 200, "")
+	post(t, owner, "state", map[string]any{"id": back, "action": "dismiss"}, 200, "")
+	if asked("demo-quiet") || asked("demo-back") {
+		t.Fatal("an answered question is still listed")
+	}
+	_, it := source(t, hub, ws, "demo-quiet")
+	if d := time.Until(parsePBTime(t, it["ask_after"])); d < days(30)-time.Hour || d > days(30) {
+		t.Errorf("continue waits %v", d)
+	}
+	// Time passes: move the answers back instead of waiting.
+	patch(t, hub, "portfolio", quiet, map[string]any{"ask_after": ago(time.Minute)})
+	patch(t, hub, "portfolio", back, map[string]any{"ask_after": ago(days(1))})
+	patch(t, hub, "portfolio_sources", backSrc, map[string]any{"last_work_at": ago(time.Hour)})
+	if !asked("demo-quiet") || !asked("demo-back") {
+		t.Error("the questions did not come back")
+	}
+}

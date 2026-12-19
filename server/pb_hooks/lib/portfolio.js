@@ -233,4 +233,140 @@ function exportRows(app) {
   return out;
 }
 
-module.exports = { attachProject, recordWork, buildPortfolio, exportRows };
+const STATES = ["active", "paused", "dropped", "done", "hidden"];
+const PROPOSABLE = ["paused", "dropped", "done"];
+const REASONS = ["too_hard", "too_expensive", "waiting", "no_demand", "no_time", "replaced", "other"];
+
+const fail = (status, error) => ({ status: status, body: { error: error } });
+const OK = { status: 200, body: { ok: true } };
+const text = (v, max) => String(v === undefined || v === null ? "" : v).trim().slice(0, max);
+const needsReason = (state) => state === "paused" || state === "dropped";
+
+function findItem(app, id) {
+  try {
+    return app.findRecordById("portfolio", String(id || ""));
+  } catch (_) {
+    return null;
+  }
+}
+
+function sourcesOf(app, itemID) {
+  return app.findRecordsByFilter("portfolio_sources", "item = {:id}", "", 0, 0, { id: itemID }) || [];
+}
+
+function projectOf(app, source) {
+  const r = app.findRecordsByFilter("projects", "workspace = {:ws} && key = {:key}", "", 1, 0, {
+    ws: source.getString("workspace_id"),
+    key: source.getString("key"),
+  }) || [];
+  return r.length > 0 ? r[0] : null;
+}
+
+// The entry's projects that still exist on the hub.
+function liveProjects(app, itemID) {
+  return sourcesOf(app, itemID).map((s) => projectOf(app, s)).filter(Boolean);
+}
+
+function setState(app, item, next) {
+  const reason = needsReason(next.state) ? next.reason : "";
+  item.set("state", next.state);
+  item.set("state_at", nowISO());
+  item.set("reason", reason);
+  item.set("note", next.note);
+  item.set("ask_after", "");
+  item.set("proposal", null);
+  app.save(item);
+  addLog(app, item.id, next.state === "active" ? "revived" : next.state, next.source, reason, next.note);
+  if (next.state !== "active") return;
+  // The hub ignores events for archived projects, so reviving has to unarchive them.
+  for (const p of liveProjects(app, item.id)) {
+    if (!p.getBool("archived")) continue;
+    p.set("archived", false);
+    app.save(p);
+  }
+}
+
+// Owner: set a state, continue, or answer a session's proposal.
+function changeState(app, util, body) {
+  const item = findItem(app, body.id);
+  if (!item) return fail(404, "not_found");
+  const current = item.getString("state");
+  const proposal = readProposal(item);
+  const next = { state: String(body.state || ""), reason: String(body.reason || ""), note: text(body.note, 500), source: "owner" };
+
+  if (body.action === "continue") {
+    if (current !== "active") return fail(400, "invalid_state");
+    item.set("ask_after", iso(Date.now() + QUIET_DAYS * DAY_MS));
+    app.save(item);
+    return OK;
+  }
+  // The owner answers the proposal they saw; a newer one needs a new look.
+  if (body.action === "confirm" && (!proposal || proposal.at !== body.proposal_at)) return fail(409, "proposal_changed");
+  if (body.action === "dismiss") {
+    if (body.proposal_at && (!proposal || proposal.at !== body.proposal_at)) return fail(409, "proposal_changed");
+    if (proposal && !body.proposal_at) return fail(409, "proposal_changed");
+    if (proposal) item.set("proposal", null);
+    else item.set("ask_after", iso(Date.now() + DAY_MS));
+    app.save(item);
+    return OK;
+  }
+  if (body.action === "confirm") {
+    next.state = proposal.state;
+    next.reason = next.reason || proposal.reason || "";
+    if (body.note === undefined) next.note = proposal.note || "";
+    next.source = "session";
+  } else if (body.action !== "set") {
+    return fail(400, "invalid_action");
+  }
+
+  if (!STATES.includes(next.state) || (next.state === "active" && current === "active")) return fail(400, "invalid_state");
+  if (next.reason && !REASONS.includes(next.reason)) return fail(400, "invalid_reason");
+  if (needsReason(next.state) && !next.reason) return fail(400, "reason_required");
+  if (util.hasSecretPattern(next.note)) return fail(400, "secret_rejected");
+  if (next.state === "active" && liveProjects(app, item.id).length === 0) return fail(409, "no_repo");
+  setState(app, item, next);
+  return OK;
+}
+
+function validDay(s) {
+  const d = new Date(s + "T00:00:00Z");
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s && s <= nowISO().slice(0, 10);
+}
+
+// Owner: title, start date, note. An empty title or start date goes back to the automatic one.
+function editItem(app, util, body) {
+  const item = findItem(app, body.id);
+  if (!item) return fail(404, "not_found");
+  if (util.hasSecretPattern([body.title, body.note])) return fail(400, "secret_rejected");
+  if (body.title !== undefined) {
+    const title = text(body.title, 200);
+    if (!title && liveProjects(app, item.id).length === 0) return fail(400, "title_required");
+    item.set("title", title);
+  }
+  if (body.started_on !== undefined) {
+    const day = text(body.started_on, 20);
+    if (day && !validDay(day)) return fail(400, "invalid_date");
+    item.set("started_on", day);
+  }
+  if (body.note !== undefined) item.set("note", text(body.note, 500));
+  app.save(item);
+  return OK;
+}
+
+// Node: suggest a state for one of its workspace's projects. Never changes the state.
+function propose(app, util, node, body) {
+  const state = String(body.state || "");
+  const reason = String(body.reason || "");
+  const note = text(body.note, 500);
+  if (!PROPOSABLE.includes(state)) return fail(400, "invalid_state");
+  if (reason && !REASONS.includes(reason)) return fail(400, "invalid_reason");
+  if (util.hasSecretPattern(note)) return fail(400, "secret_rejected");
+  const src = findSource(app, node.getString("workspace"), String(body.project_key || "").trim());
+  if (!src || !projectOf(app, src)) return fail(404, "project_not_found");
+  const item = app.findRecordById("portfolio", src.getString("item"));
+  item.set("proposal", { state: state, reason: reason, note: note, machine: node.getString("machine"), at: nowISO() });
+  app.save(item);
+  return OK;
+}
+
+module.exports = { attachProject, recordWork, buildPortfolio, exportRows, changeState, editItem, propose };
