@@ -640,27 +640,39 @@ func (c *Client) ListSessions(token, workspace string) ([]SessionSummary, error)
 	if ws := strings.TrimSpace(workspace); ws != "" {
 		path += "?workspace=" + url.QueryEscape(ws)
 	}
+	list, _, err := c.listSessions(path, token)
+	return list, err
+}
+
+// ConsoleSessions lists sessions for `cote console` and tells the hub that a
+// console is open. supported is false if the hub is too old for the console.
+func (c *Client) ConsoleSessions(token string) (list []SessionSummary, supported bool, err error) {
+	return c.listSessions("/api/cote/sessions?console=1", token)
+}
+
+func (c *Client) listSessions(path, token string) ([]SessionSummary, bool, error) {
 	status, raw, err := c.getJSON(path, token)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if status == http.StatusUnauthorized {
-		return nil, ErrUnauthorized
+		return nil, false, ErrUnauthorized
 	}
 	if status < 200 || status >= 300 {
-		return nil, fmt.Errorf("list sessions: status %d: %s", status, strings.TrimSpace(string(raw)))
+		return nil, false, fmt.Errorf("list sessions: status %d: %s", status, strings.TrimSpace(string(raw)))
 	}
 	var resp struct {
 		Sessions []SessionSummary `json:"sessions"`
 		Items    []SessionSummary `json:"items"`
+		Console  int              `json:"console"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("list sessions decode: %w", err)
+		return nil, false, fmt.Errorf("list sessions decode: %w", err)
 	}
 	if resp.Sessions != nil {
-		return resp.Sessions, nil
+		return resp.Sessions, resp.Console > 0, nil
 	}
-	return resp.Items, nil
+	return resp.Items, resp.Console > 0, nil
 }
 
 // RedeemQRCode exchanges a single-use 8-char PC QR pairing code for an owner JWT
@@ -692,6 +704,37 @@ func (c *Client) SendMessage(token, sessionID, kind, body string) (string, error
 
 // SendSignedMessage sends an owner-only steering message (with optional Ed25519 signature fields) via POST /api/cote/message.
 func (c *Client) SendSignedMessage(token string, env signing.Envelope) (string, error) {
+	status, raw, err := c.postJSON("/api/cote/message", token, messagePayload(env))
+	if err != nil {
+		return "", err
+	}
+	return parseMessageReply(status, raw)
+}
+
+// SendExpected sends a message only if the session is still in projectID with
+// requestID as its open question ("" for none); otherwise ErrSessionChanged.
+// With ErrNoReply the message may or may not have been queued.
+func (c *Client) SendExpected(token string, env signing.Envelope, projectID, requestID string) error {
+	payload := messagePayload(env)
+	payload["expect"] = map[string]string{"project_id": projectID, "request_id": requestID}
+	if requestID != "" {
+		payload["request_id"] = requestID
+	}
+	status, raw, err := c.postJSON("/api/cote/message", token, payload)
+	if err != nil && status == 0 || status >= http.StatusBadGateway {
+		return fmt.Errorf("%w: %v", ErrNoReply, err)
+	}
+	if err != nil {
+		return err
+	}
+	if status == http.StatusConflict {
+		return ErrSessionChanged
+	}
+	_, err = parseMessageReply(status, raw)
+	return err
+}
+
+func messagePayload(env signing.Envelope) map[string]any {
 	payload := map[string]any{
 		"session_id": strings.TrimSpace(env.SessionID),
 		"kind":       strings.TrimSpace(env.Kind),
@@ -708,10 +751,10 @@ func (c *Client) SendSignedMessage(token string, env signing.Envelope) (string, 
 		payload["sig_expires"] = env.SigExpires
 		payload["signature"] = env.Signature
 	}
-	status, raw, err := c.postJSON("/api/cote/message", token, payload)
-	if err != nil {
-		return "", err
-	}
+	return payload
+}
+
+func parseMessageReply(status int, raw []byte) (string, error) {
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
 		return "", fmt.Errorf("%w: owner authentication required", ErrUnauthorized)
 	}

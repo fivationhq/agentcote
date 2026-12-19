@@ -281,3 +281,30 @@ func TestQuestionDoneClosesRequest(t *testing.T) {
 		t.Errorf("last question done: %s, state %v", r.requestStatus(only), s2["state"])
 	}
 }
+
+func TestConsoleOpenFlag(t *testing.T) {
+	r := newConsoleRig(t)
+	open := func() any { return r.event("s-1", demoAPI, "question", map[string]any{"text": "Q?"})["console_open"] }
+	list := func(c *Client, path string) {
+		t.Helper()
+		if st, body := c.Do(http.MethodGet, path, nil); st != http.StatusOK {
+			t.Fatalf("%s: %d %v", path, st, body)
+		}
+	}
+	list(r.node, "/api/cote/sessions?console=1")
+	list(r.owner, "/api/cote/sessions")
+	if got := open(); got != false {
+		t.Fatalf("console_open = %v before any console", got)
+	}
+	list(r.owner, "/api/cote/sessions?console=1")
+	if got := open(); got != true {
+		t.Fatalf("console_open = %v with a console", got)
+	}
+	ev := r.event("s-1", demoAPI, "question", map[string]any{"text": "Newest?"})
+	if want := r.list("requests", `summary="Newest?"`)[0]["id"]; ev["request_id"] != want {
+		t.Errorf("request_id = %v, want %v", ev["request_id"], want)
+	}
+	if ev := r.event("s-1", demoAPI, "heartbeat", nil); ev["request_id"] != nil || ev["console_open"] != nil {
+		t.Errorf("a heartbeat got %v", ev)
+	}
+}

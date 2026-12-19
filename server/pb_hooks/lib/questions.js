@@ -48,4 +48,16 @@ function closeAnswered(app, sess, text) {
   }
 }
 
-module.exports = { newestOpen, checkExpected, questionText, closeAnswered };
+// `cote console` asks for the list every few seconds. While it does, sessions may wait for its answer.
+const CONSOLE_KEY = "cote_console_seen";
+const CONSOLE_TTL_MS = 20 * 1000;
+
+function markConsole(app) {
+  app.store().set(CONSOLE_KEY, Date.now());
+}
+
+function consoleOpen(app) {
+  return Date.now() - Number(app.store().get(CONSOLE_KEY) || 0) < CONSOLE_TTL_MS;
+}
+
+module.exports = { newestOpen, checkExpected, questionText, closeAnswered, markConsole, consoleOpen };

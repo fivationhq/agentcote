@@ -79,6 +79,7 @@ _cote() {
     'ls:List active sessions across enrolled workspaces'
     'watch:Continuously refresh active sessions table'
     'owner-login:Redeem a single-use pairing code for owner CLI access'
+    'console:See, answer and steer every session from one terminal'
     'steer:Send an owner instruction or answer to an active session'
     'hook-test:Validate installed hooks, effective mode, and hub reachability'
     'completion:Generate shell completion script (zsh, bash, fish)'
@@ -137,6 +138,11 @@ _cote() {
         '--workspace[filter by workspace]:workspace:' \
         '--profile[profile name]:profile:'
       ;;
+    console)
+      _arguments \
+        '--pair[Sign in with a pairing code instead of a browser]' \
+        '--profile[profile name]:profile:'
+      ;;
     owner-login)
       _arguments \
         '--code[8-char pairing code]:code:' \
@@ -167,7 +173,7 @@ _cote_completions() {
   prev="${COMP_WORDS[COMP_CWORD-1]}"
   cmd="${COMP_WORDS[1]}"
 
-  local commands="init login enroll rules setup-harness doctor add link remove unregister projects context scan status outcome mode collab chat peers memory claim resources trust inbox listen emit update debug ls watch owner-login steer hook-test completion reset help version"
+  local commands="init login enroll rules setup-harness doctor add link remove unregister projects context scan status outcome mode collab chat peers memory claim resources trust inbox listen emit update debug ls watch console owner-login steer hook-test completion reset help version"
 
   if [[ ${COMP_CWORD} -eq 1 ]]; then
     COMPREPLY=( $(compgen -W "${commands}" -- "${cur}") )
@@ -198,6 +204,9 @@ _cote_completions() {
       ;;
     watch)
       COMPREPLY=( $(compgen -W "--interval --workspace --profile --harness" -- "${cur}") )
+      ;;
+    console)
+      COMPREPLY=( $(compgen -W "--pair --profile" -- "${cur}") )
       ;;
     owner-login)
       COMPREPLY=( $(compgen -W "--code --clear --url --profile" -- "${cur}") )
@@ -246,6 +255,7 @@ complete -c cote -n "__fish_use_subcommand" -a "debug" -d "Inspect or toggle red
 complete -c cote -n "__fish_use_subcommand" -a "ls" -d "List active sessions across enrolled workspaces"
 complete -c cote -n "__fish_use_subcommand" -a "watch" -d "Continuously refresh active sessions table"
 complete -c cote -n "__fish_use_subcommand" -a "owner-login" -d "Redeem a single-use pairing code for owner CLI access"
+complete -c cote -n "__fish_use_subcommand" -a "console" -d "See, answer and steer every session from one terminal"
 complete -c cote -n "__fish_use_subcommand" -a "steer" -d "Send an owner instruction or answer to an active session"
 complete -c cote -n "__fish_use_subcommand" -a "hook-test" -d "Validate installed hooks, effective mode, and hub reachability"
 complete -c cote -n "__fish_use_subcommand" -a "completion" -d "Generate shell completion script (zsh, bash, fish)"

@@ -19,6 +19,12 @@ import (
 	"time"
 )
 
+// ErrSessionChanged means the session moved on from what the sender was looking at. Nothing was queued.
+var ErrSessionChanged = errors.New("the session has changed")
+
+// ErrNoReply means the hub didn't answer, so it is unknown whether it acted.
+var ErrNoReply = errors.New("no reply from the hub")
+
 // LoginAllowed refuses a hub address over which a login would travel unprotected.
 func (c *Client) LoginAllowed() error {
 	u, err := url.Parse(c.baseURL)

@@ -170,6 +170,32 @@ cote watch [--interval 5s] [--workspace <name-or-id>] [--harness <name>] [--prof
 
 Continuously refreshes the `cote ls` session table in the terminal (minimum interval `1s`, default `5s`).
 
+## `cote console`
+
+```
+cote console [--pair] [--profile <name>]
+```
+
+See, answer and steer every session from one terminal. It signs in each time it starts and saves no login or signing key.
+
+1. It opens the dashboard in your browser. Check that the page shows the same code as the terminal, then click Approve. With `--pair`, or over SSH, you type a pairing code from **Account > Session & Mobile** instead.
+2. If the hub signs messages, it asks for your signing passphrase. Press Enter to skip; machines that require signatures then refuse your messages.
+3. It lists the sessions and tells you when one starts to need you.
+
+| You type | It does |
+|---|---|
+| `ls`, or Enter | Shows the list, sessions that need you first |
+| `1` | Shows session 1 with its question and choices |
+| `1 2` | Picks choice 2 of the question. A number that isn't a choice sends nothing |
+| `1 some text` | Answers the question in your words, or sends an instruction if nothing is asked |
+| `?`, `quit` | Help; leave |
+
+- A session keeps its number until you close the console.
+- A message is sent only if the session is still as you last saw it: same project, same open question. Otherwise nothing is sent and the console shows the session again.
+- Permission prompts, calls with several questions, and questions of 2000 characters or more have to be answered in the session's own terminal.
+- It needs a terminal, so it can't be used in scripts; use `cote steer` there.
+- Signing in needs `https`, except for a hub on the same computer.
+
 ## `cote owner-login`
 
 ```bash

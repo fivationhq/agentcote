@@ -128,6 +128,7 @@ routerAdd("POST", "/api/cote/event", (e) => {
   const telemetry = util.extractNodeTelemetry(e, body);
 
   let eventID = "";
+  let requestID = "";
   let sessionID = "";
   let projectID = "";
   let ignoredArchived = false;
@@ -304,6 +305,7 @@ routerAdd("POST", "/api/cote/event", (e) => {
       }
       reqRec.set("status", "open");
       txApp.save(reqRec);
+      requestID = reqRec.id;
     } else if (nextState === "working" || nextState === "idle" || nextState === "ended") {
       const openReqs = txApp.findRecordsByFilter(
         "requests",
@@ -374,7 +376,7 @@ routerAdd("POST", "/api/cote/event", (e) => {
     });
   }
 
-  return e.json(200, {
+  const reply = {
     ok: true,
     event_id: eventID,
     session_id: sessionID,
@@ -382,7 +384,12 @@ routerAdd("POST", "/api/cote/event", (e) => {
     sensitivity: projSensitivityOut,
     truncated: trunc.truncated,
     status_interval_min: effectiveIntervalMin,
-  });
+  };
+  if (evType === "question") {
+    reply.request_id = requestID;
+    reply.console_open = require(`${__hooks}/lib/questions.js`).consoleOpen($app);
+  }
+  return e.json(200, reply);
 });
 
 routerAdd("POST", "/api/cote/project/archive", (e) => {
@@ -913,6 +920,10 @@ routerAdd("GET", "/api/cote/sessions", (e) => {
       row.last_status = s.getString("last_status");
     }
     out.push(row);
+  }
+
+  if (isOwner && e.request.url.query().get("console") === "1") {
+    require(`${__hooks}/lib/questions.js`).markConsole($app);
   }
 
   // console: 1 tells `cote console` that /api/cote/message understands `expect`.

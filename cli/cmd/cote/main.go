@@ -55,6 +55,7 @@ func printRootHelp(w io.Writer) {
 	fmt.Fprintln(w, "  emit           Emit a session event (monitor-only, always exits 0)")
 	fmt.Fprintln(w, "  ls             List active sessions across enrolled workspaces")
 	fmt.Fprintln(w, "  watch          Continuously refresh active sessions table")
+	fmt.Fprintln(w, "  console        See, answer and steer every session from one terminal")
 	fmt.Fprintln(w, "  owner-login    Redeem a single-use pairing code for owner CLI access")
 	fmt.Fprintln(w, "  steer          Send an owner instruction or answer to an active session")
 	fmt.Fprintln(w, "  hook-test      Validate installed hooks, effective mode, and hub reachability")
@@ -169,6 +170,8 @@ func dispatch(sub string, subArgs []string, stdin io.Reader, stdout, stderr io.W
 		return cmd.RunLs(subArgs, stdout, stderr)
 	case "watch":
 		return cmd.RunWatch(subArgs, stdout, stderr)
+	case "console":
+		return cmd.RunConsole(subArgs, stdin, stdout, stderr)
 	case "owner-login":
 		return cmd.RunOwnerLogin(subArgs, stdout, stderr)
 	case "steer":

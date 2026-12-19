@@ -12,7 +12,7 @@ func TestCompletionZshBashFish(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("COTE_ANTIGRAVITY_HOOKS_FILE", filepath.Join(t.TempDir(), "hooks.json"))
 
-	required := []string{"debug", "ls", "watch", "owner-login", "steer", "hook-test", "completion", "update"}
+	required := []string{"debug", "ls", "watch", "owner-login", "steer", "console", "hook-test", "completion", "update"}
 	for _, shell := range []string{"zsh", "bash", "fish"} {
 		var out, errBuf bytes.Buffer
 		if code := RunCompletion([]string{shell}, &out, &errBuf); code != 0 {
