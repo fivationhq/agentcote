@@ -705,3 +705,161 @@ func TestSplitLeavesNoActiveEntryWithoutRepo(t *testing.T) {
 		t.Errorf("entry with a repo: %v", e)
 	}
 }
+
+func deleteProject(t *testing.T, owner *Client, projID string, body map[string]any) {
+	t.Helper()
+	if body == nil {
+		body = map[string]any{}
+	}
+	body["project_id"] = projID
+	if st, b := owner.Do(http.MethodPost, "/api/cote/project/delete", body); st != 200 {
+		t.Fatalf("delete project: %d %v", st, b)
+	}
+}
+
+func rows(t *testing.T, hub *Hub) (n [4]int) {
+	t.Helper()
+	for i, col := range []string{"portfolio", "portfolio_sources", "portfolio_log", "work_days"} {
+		n[i] = len(listRecs(t, hub, col, "id!=''"))
+	}
+	return
+}
+
+func TestDeleteErasesByDefault(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	node, _ := hub.NewNode(t, ws)
+	for _, body := range []map[string]any{nil, {"keep_history": false}, {"keep_history": "yes"}} {
+		ev := sendEvent(t, node, "demo-api", "status")
+		deleteProject(t, owner, ev["project_id"].(string), body)
+		if n := rows(t, hub); n != [4]int{} {
+			t.Fatalf("%v left rows: %v", body, n)
+		}
+	}
+}
+
+func TestDeleteKeepsHistory(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	node, _ := hub.NewNode(t, ws)
+	ev := sendEvent(t, node, "demo-api", "status")
+	patch(t, hub, "projects", ev["project_id"].(string), map[string]any{"title": "Booking app"})
+	deleteProject(t, owner, ev["project_id"].(string), map[string]any{"keep_history": true})
+	_, _, done := seedEntry(t, hub, ws, "demo-done", map[string]any{"state": "done"}, nil)
+	deleteProject(t, owner, done, map[string]any{"keep_history": true})
+
+	p := getPortfolio(t, owner, "")
+	e := entry(p, "projects", "Booking app")
+	if e == nil || e["state"] != "dropped" || e["reason"] != "other" || e["work_days"] != 1.0 || e["workspace"] != "Acme" {
+		t.Fatalf("kept entry %v", e)
+	}
+	if r := e["repos"].([]any)[0].(map[string]any); r["deleted"] != true {
+		t.Errorf("repo %v", r)
+	}
+	if e = entry(p, "projects", "demo-done"); e == nil || e["state"] != "done" {
+		t.Errorf("done entry %v", e)
+	}
+	if len(p["needs_answer"].([]any)) != 0 {
+		t.Errorf("kept entries ask: %v", p["needs_answer"])
+	}
+
+	// A title that looks like a secret is not copied into the history.
+	_, _, odd := seedEntry(t, hub, ws, "github.com/acme/demo-odd", nil, nil)
+	patch(t, hub, "projects", odd, map[string]any{"title": "sk-" + strings.Repeat("a", 24)})
+	deleteProject(t, owner, odd, map[string]any{"keep_history": true})
+	if entry(getPortfolio(t, owner, ""), "projects", "demo-odd") == nil {
+		t.Error("secret-shaped title was kept")
+	}
+}
+
+func TestDeleteOneOfTwo(t *testing.T) {
+	for _, keep := range []bool{true, false} {
+		hub := startHub(t)
+		owner := hub.NewUser(t)
+		ws := newWorkspace(t, hub, "Acme")
+		node, _ := hub.NewNode(t, ws)
+		sendEvent(t, node, "demo-api", "status")
+		web := sendEvent(t, node, "demo-web", "status")["project_id"].(string)
+		_, a := source(t, hub, ws, "demo-api")
+		_, b := source(t, hub, ws, "demo-web")
+		post(t, owner, "join", map[string]any{"into": a["id"], "from": b["id"]}, 200, "")
+		deleteProject(t, owner, web, map[string]any{"keep_history": keep})
+
+		want := [4]int{1, 2, 3, 2}
+		if !keep {
+			want = [4]int{1, 1, 3, 1}
+		}
+		if n := rows(t, hub); n != want {
+			t.Errorf("keep=%v: rows %v, want %v", keep, n, want)
+		}
+		if e := entry(getPortfolio(t, owner, ""), "projects", "demo-api"); e == nil || e["state"] != "active" || e["work_days"] != 1.0 {
+			t.Errorf("keep=%v: entry %v", keep, e)
+		}
+	}
+}
+
+func TestDeleteWorkspaceHistory(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	del := func(ws, name string, keep bool) {
+		t.Helper()
+		if st, b := owner.Do(http.MethodPost, "/api/cote/workspace/delete", map[string]any{"workspace_id": ws, "confirm_name": name, "force": true, "keep_history": keep}); st != 200 {
+			t.Fatalf("delete workspace: %d %v", st, b)
+		}
+	}
+	acme, globex := newWorkspace(t, hub, "Old name"), newWorkspace(t, hub, "Globex")
+	patch(t, hub, "workspaces", acme, map[string]any{"name": "Acme"})
+	seedEntry(t, hub, acme, "demo-api", nil, nil)
+	seedEntry(t, hub, globex, "demo-web", nil, nil)
+	_, _, early := seedEntry(t, hub, globex, "demo-early", nil, nil)
+	deleteProject(t, owner, early, map[string]any{"keep_history": true})
+
+	del(acme, "Acme", true)
+	if e := entry(getPortfolio(t, owner, ""), "projects", "demo-api"); e == nil || e["workspace"] != "Acme" || e["state"] != "dropped" {
+		t.Errorf("kept %v", e)
+	}
+	del(globex, "Globex", false)
+	if l := listRecs(t, hub, "portfolio", "id!=''"); len(l) != 1 || l[0]["workspace_id"] != acme {
+		t.Errorf("after erasing Globex: %v", l)
+	}
+}
+
+func TestReturningRepoIsCountedOnce(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	node, _ := hub.NewNode(t, ws)
+	proj := sendEvent(t, node, "demo-api", "status")["project_id"].(string)
+	deleteProject(t, owner, proj, map[string]any{"keep_history": true})
+	_, item := source(t, hub, ws, "demo-api")
+	patch(t, hub, "portfolio", item["id"].(string), map[string]any{"state_at": ago(days(2))})
+	sendEvent(t, node, "demo-api", "status")
+
+	p := getPortfolio(t, owner, "")
+	if p["counts"].(map[string]any)["started"] != 1.0 || len(p["projects"].([]any)) != 1 {
+		t.Fatalf("counted twice: %v", p["counts"])
+	}
+	if e := entry(p, "needs_answer", "demo-api"); e == nil || e["ask"] != "revive" {
+		t.Errorf("no revive question: %v", p["needs_answer"])
+	}
+}
+
+func TestEraseOnlyWithoutRepo(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	node, _ := hub.NewNode(t, ws)
+	id, _, proj := seedEntry(t, hub, ws, "demo-api", nil, nil)
+	post(t, owner, "erase", map[string]any{"id": id}, 409, "has_repo")
+	post(t, owner, "erase", map[string]any{"id": "nope"}, 404, "not_found")
+	if st, _ := node.Do(http.MethodPost, "/api/cote/portfolio/erase", map[string]any{"id": id}); st != 401 && st != 403 {
+		t.Errorf("node reached erase: %d", st)
+	}
+	deleteProject(t, owner, proj, map[string]any{"keep_history": true})
+	post(t, owner, "erase", map[string]any{"id": id}, 200, "")
+	if n := rows(t, hub); n != [4]int{} {
+		t.Errorf("left rows: %v", n)
+	}
+}

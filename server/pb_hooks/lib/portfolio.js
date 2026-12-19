@@ -424,4 +424,52 @@ function split(app, body) {
   return { status: 200, body: { ok: true, id: own.id } };
 }
 
-module.exports = { attachProject, recordWork, buildPortfolio, exportRows, changeState, editItem, propose, join, split };
+// Call after the project row is gone, in the same transaction.
+function projectDeleted(app, util, workspaceID, key, title, keep) {
+  const src = findSource(app, workspaceID, key);
+  if (!src) return;
+  const item = app.findRecordById("portfolio", src.getString("item"));
+  if (keep) {
+    src.set("title", title && !util.hasSecretPattern(title) ? title : lastSegment(key));
+    app.save(src);
+    settle(app, item);
+  } else {
+    app.delete(liveProjects(app, item.id).length > 0 ? src : item);
+  }
+}
+
+// Call after the workspace's projects are gone, in the same transaction.
+function workspaceDeleted(app, workspaceID, name, keep) {
+  for (const item of app.findRecordsByFilter("portfolio", "workspace_id = {:ws}", "", 0, 0, { ws: workspaceID }) || []) {
+    if (keep) {
+      item.set("workspace_name", name);
+      app.save(item);
+    } else {
+      app.delete(item);
+    }
+  }
+}
+
+// Owner: remove an entry whose repos are all gone from the hub.
+function erase(app, body) {
+  const item = findItem(app, body.id);
+  if (!item) return fail(404, "not_found");
+  if (liveProjects(app, item.id).length > 0) return fail(409, "has_repo");
+  app.delete(item);
+  return OK;
+}
+
+module.exports = {
+  attachProject,
+  recordWork,
+  buildPortfolio,
+  exportRows,
+  changeState,
+  editItem,
+  propose,
+  join,
+  split,
+  projectDeleted,
+  workspaceDeleted,
+  erase,
+};

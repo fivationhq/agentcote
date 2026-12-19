@@ -62,3 +62,13 @@ routerAdd("POST", "/api/cote/portfolio/split", (e) => {
   if (r.status === 200) util.writeAudit($app, "portfolio.split", util.actorLabel(e), String(body.id), `new=${r.body.id}`);
   return e.json(r.status, r.body);
 });
+
+routerAdd("POST", "/api/cote/portfolio/erase", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  util.ownerOrDeny(e);
+  const body = e.requestInfo().body || {};
+  let r;
+  $app.runInTransaction((txApp) => { r = require(`${__hooks}/lib/portfolio.js`).erase(txApp, body); });
+  if (r.status === 200) util.writeAudit($app, "portfolio.erase", util.actorLabel(e), String(body.id), "");
+  return e.json(r.status, r.body);
+});

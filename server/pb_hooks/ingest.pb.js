@@ -539,6 +539,7 @@ routerAdd("POST", "/api/cote/project/delete", (e) => {
   if (!projectID) {
     return e.json(400, { error: "project_id_required" });
   }
+  const keepHistory = body.keep_history === true;
 
   let notFound = false;
   let sessionsDeleted = 0;
@@ -594,6 +595,9 @@ routerAdd("POST", "/api/cote/project/delete", (e) => {
     }
 
     txApp.delete(proj);
+    require(`${__hooks}/lib/portfolio.js`).projectDeleted(
+      txApp, util, proj.getString("workspace"), proj.getString("key"), proj.getString("title"), keepHistory
+    );
   });
 
   if (notFound) {
@@ -617,6 +621,7 @@ routerAdd("POST", "/api/cote/workspace/delete", (e) => {
   const workspaceID = String(body.workspace_id || "").trim();
   const confirmName = String(body.confirm_name || "");
   const force = body.force === true;
+  const keepHistory = body.keep_history === true;
 
   if (!workspaceID) {
     return e.json(400, { error: "workspace_id_required" });
@@ -662,6 +667,7 @@ routerAdd("POST", "/api/cote/workspace/delete", (e) => {
       }
     }
 
+    const portfolio = require(`${__hooks}/lib/portfolio.js`);
     const deleteSessionChildren = (sessID) => {
       const cols = ["messages", "requests", "events"];
       for (let c = 0; c < cols.length; c++) {
@@ -727,8 +733,12 @@ routerAdd("POST", "/api/cote/workspace/delete", (e) => {
           }
         }
         txApp.delete(p);
+        if (keepHistory) {
+          portfolio.projectDeleted(txApp, util, ws.id, p.getString("key"), p.getString("title"), true);
+        }
       }
     }
+    portfolio.workspaceDeleted(txApp, ws.id, wsNameOut, keepHistory);
 
     // 3. Delete all nodes and any remaining sessions attached to them
     while (true) {
