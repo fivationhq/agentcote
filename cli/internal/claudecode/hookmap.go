@@ -79,6 +79,10 @@ func Map(event string, stdin []byte) (ev coteclient.Event, stdout string, ok boo
 		}, "", true
 
 	case "PermissionRequest":
+		// Claude Code's question dialog fires this too; PreToolUse has reported the question.
+		if in.ToolName == "AskUserQuestion" {
+			return coteclient.Event{}, "", false
+		}
 		summary := strings.TrimSpace(in.ToolName)
 		if short := shortenJSON(in.ToolInput, 200); short != "" {
 			if summary != "" {

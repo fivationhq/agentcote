@@ -186,3 +186,12 @@ func TestSeveralQuestionsMatchAfterAnswer(t *testing.T) {
 		t.Errorf("asked %v, answered %v", asked.Payload, done.Payload)
 	}
 }
+
+// Claude Code also fires PermissionRequest when it opens its question dialog.
+// The question is already on the hub; a permission prompt on top would hide it.
+func TestQuestionDialogIsNotAPermissionPrompt(t *testing.T) {
+	ev, out, ok := Map("PermissionRequest", []byte(`{"session_id":"s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"One?"}]}}`))
+	if ok || out != "" {
+		t.Errorf("got %+v %q", ev, out)
+	}
+}
