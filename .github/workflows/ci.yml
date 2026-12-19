@@ -104,9 +104,7 @@ jobs:
       - name: Test dashboard
         run: |
           if [ -d dashboard ]; then
-            for f in index.html style.css app.js board.js portfolio.js crypto.js sw.js; do
-              cmp -s "dashboard/$f" "server/pb_public/$f"
-            done
+            diff -r -x node_modules -x '*.test.js' -x 'package*.json' -x .gitkeep dashboard server/pb_public
             ! grep -rn --exclude-dir=node_modules 'innerHTML' dashboard/ server/pb_public/
             (cd dashboard && npm ci --no-audit --no-fund)
             node --test dashboard/*.test.js

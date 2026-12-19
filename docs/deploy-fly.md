@@ -2,7 +2,7 @@
 
 Run separate Fly apps for **staging** (`<name>-staging`) and **production** (`<name>-prod`), each with its own persistent volume and optional S3 backup bucket/prefix.
 
-Always run `fly deploy` from the **repository root** because `server/Dockerfile` uses a repo-root build context (copying `server/` and `dashboard/` runtime assets).
+Always run `fly deploy` from the **repository root** because `server/Dockerfile` uses a repo-root build context (copying `server/` and `VERSION`).
 
 ## Prerequisites & requirements
 

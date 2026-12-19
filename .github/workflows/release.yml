@@ -33,9 +33,7 @@ jobs:
 
       - name: Test dashboard
         run: |
-          for f in index.html style.css app.js board.js crypto.js sw.js; do
-            cmp -s "dashboard/$f" "server/pb_public/$f"
-          done
+          diff -r -x node_modules -x '*.test.js' -x 'package*.json' -x .gitkeep dashboard server/pb_public
           (cd dashboard && npm ci --no-audit --no-fund)
           node --test dashboard/*.test.js
 

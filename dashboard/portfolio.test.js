@@ -144,3 +144,14 @@ test('every delete request says whether to keep history', () => {
   assert.equal(calls.length, 3);
   for (const c of calls) assert.match(c, /keep_history/);
 });
+
+test('the Docker image and the release check cover every dashboard file', () => {
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+  assert.match(read('../server/Dockerfile'), /^COPY server\/pb_public \/pb\/pb_public$/m);
+  const assets = [...read('./sw.js').match(/SHELL_ASSETS = \[([^\]]*)\]/)[1].matchAll(/'\.\/([^']+\.(?:js|css|html))'/g)].map((m) => m[1]);
+  assert.ok(assets.includes('portfolio.js'));
+  for (const f of assets) assert.equal(read(`../server/pb_public/${f}`), read(`./${f}`), f);
+  for (const wf of ['ci', 'release']) {
+    assert.match(read(`../.github/workflows/${wf}.yml`), /diff -r .*dashboard server\/pb_public/, wf);
+  }
+});
