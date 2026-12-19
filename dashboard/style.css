@@ -2883,3 +2883,80 @@ body.nav-active .app {
   text-align: center;
   color: var(--text-muted);
 }
+
+/* Portfolio */
+.pf-year {
+  width: auto;
+}
+
+.pf-panels .panel {
+  max-width: none;
+}
+
+.pf-counts {
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+}
+
+.pf-unknown {
+  margin: -6px 0 16px;
+}
+
+.pf-row,
+.pf-detail,
+.pf-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.pf-row,
+.pf-project {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.pf-row__text,
+.pf-pick .pf-project {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.pf-row__title {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pf-row__line {
+  font-size: 13px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.pf-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pf-project summary {
+  cursor: pointer;
+}
+
+.pf-project summary .pf-row__title {
+  display: inline;
+  margin-right: 8px;
+}
+
+.pf-project__body {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0 4px 16px;
+}
+
+.pf-note {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

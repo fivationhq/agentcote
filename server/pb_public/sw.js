@@ -1,10 +1,11 @@
-const CACHE_NAME = 'agentcote-shell-v11';
+const CACHE_NAME = 'agentcote-shell-v12';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './style.css',
   './app.js',
   './board.js',
+  './portfolio.js',
   './crypto.js',
   './manifest.webmanifest',
   './logo.svg',

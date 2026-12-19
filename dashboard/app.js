@@ -41,6 +41,7 @@ import {
   renderSecurityOverview,
   buildModerationPayload,
 } from './board.js';
+import { REASONS, STATES, portfolioError, renderCounts, renderAsk, renderStopped, renderPortfolioProject, filterProjects } from './portfolio.js';
 import {
   isEd25519Supported,
   formatKeyId,
@@ -707,6 +708,9 @@ function parseRoute() {
   }
   if (path === '/chat') {
     return { name: 'chat', path, query };
+  }
+  if (path === '/portfolio') {
+    return { name: 'portfolio', path, query };
   }
   if (path === '/resources') {
     return { name: 'resources', path, query };
@@ -2346,9 +2350,18 @@ function renderBoard() {
     onClick: () => loadBoardData(),
   });
 
+  // The way to the Portfolio on a phone, where the bottom bar has no room for it.
+  const portfolioLink = el('a', { className: 'btn btn--sm', href: '#/portfolio', text: 'Portfolio' });
+  pb.send('/api/cote/portfolio', { method: 'GET' })
+    .then((p) => {
+      const n = p.needs_answer.length;
+      if (n) portfolioLink.textContent = `Portfolio (${n} ${n === 1 ? 'needs' : 'need'} an answer)`;
+    })
+    .catch(() => {}); // the plain link still works
+
   const header = el('div', { className: 'page-header' }, [
     el('h1', { className: 'page-title', text: 'Sessions' }),
-    el('div', { className: 'actions' }, [sseStatusEl, signingPillEl, sessionPillEl, notifyBtn, refreshBtn]),
+    el('div', { className: 'actions' }, [portfolioLink, sseStatusEl, signingPillEl, sessionPillEl, notifyBtn, refreshBtn]),
   ]);
 
   try {
@@ -6980,6 +6993,203 @@ function renderChat(initialRoomId = '') {
   };
 }
 
+function renderPortfolio(query) {
+  let disposed = false;
+  let seq = 0; // newest request wins; older responses are dropped
+  let data = null;
+  let showAllAsks = false;
+  let joining = null; // picked projects while joining, in tick order
+  const thisYear = String(new Date().getUTCFullYear());
+  const filters = { year: query && query.year !== undefined ? String(query.year) : thisYear, q: '', state: '', workspace: '' };
+  const msgBox = el('div', { 'aria-live': 'polite' });
+  const yearSel = el('select', { className: 'select input--sm pf-year', 'aria-label': 'Year' });
+  const countsHost = el('div');
+  const asksHost = el('div');
+  const stoppedHost = el('div');
+  const filterHost = el('div');
+  const listHost = el('div');
+  const errorCode = (err) => (err && err.response && err.response.error) || '';
+  const errorText = (err) => (errorCode(err) ? portfolioError(errorCode(err)) : errorMessage(err));
+
+  async function load() {
+    const my = ++seq;
+    try {
+      const next = await pb.send(`/api/cote/portfolio${filters.year && filters.year !== 'all' ? `?year=${encodeURIComponent(filters.year)}` : ''}`, { method: 'GET' });
+      if (disposed || my !== seq) return;
+      data = next;
+      draw();
+    } catch (err) {
+      if (!disposed && my === seq) showAlert(msgBox, 'error', `Failed to load the portfolio: ${errorText(err)}`);
+    }
+  }
+
+  // Sends a change and reloads. Returns an error text, or '' when it worked.
+  async function send(route, body, okText) {
+    try {
+      await pb.send(`/api/cote/portfolio/${route}`, { method: 'POST', body });
+      showAlert(msgBox, 'success', okText);
+      msgBox.scrollIntoView({ block: 'nearest' });
+      await load();
+      return '';
+    } catch (err) {
+      const text = errorText(err);
+      showAlert(msgBox, 'error', text);
+      if (['proposal_changed', 'not_found'].includes(errorCode(err))) await load();
+      return text;
+    }
+  }
+
+  // A form in a dialog. onSave returns an error text to show, or '' to close.
+  function formDialog(title, subtitle, fields, saveText, onSave, danger = false) {
+    const err = el('div');
+    const save = el('button', { type: 'submit', className: danger ? 'btn btn--danger' : 'btn btn--primary', text: saveText });
+    openModal(title, subtitle, el('form', {
+      className: 'form',
+      onSubmit: async (ev) => {
+        ev.preventDefault();
+        save.disabled = true;
+        const text = await onSave();
+        if (text) {
+          showAlert(err, 'error', text);
+          save.disabled = false;
+        } else {
+          closeActiveModal();
+        }
+      },
+    }, [err, ...fields, el('div', { className: 'actions' }, [save, el('button', { type: 'button', className: 'btn', text: 'Cancel', onClick: closeActiveModal })])]));
+  }
+  const field = (label, input) => el('label', { className: 'field' }, [el('span', { className: 'field__label', text: label }), input]);
+
+  function stopDialog(item, state, preset, submit) {
+    const reason = el('select', { className: 'select', required: 'required' }, [['', 'Choose a reason'], ...REASONS].map(([v, t]) => el('option', { value: v, text: t })));
+    reason.value = preset.reason || '';
+    const note = el('textarea', { className: 'input', rows: '3', maxlength: '500', value: preset.note || '' });
+    formDialog(`${state === 'paused' ? 'Pause' : 'Drop'} ${item.title}`, 'The reason helps you decide later whether to pick it up again.',
+      [field('Why?', reason), field('Note (optional)', note)], state === 'paused' ? 'Pause' : 'Drop',
+      () => submit({ reason: reason.value, note: note.value }));
+  }
+
+  const set = (item, state, extra = {}, okText) => send('state', { id: item.id, action: 'set', state, ...extra }, okText || `${item.title}: ${state}.`);
+  const on = {
+    keep: (i) => send('state', { id: i.id, action: 'continue' }, `${i.title} stays active. You will be asked again after 30 more quiet days.`),
+    pause: (i) => stopDialog(i, 'paused', {}, (v) => set(i, 'paused', v)),
+    drop: (i) => stopDialog(i, 'dropped', {}, (v) => set(i, 'dropped', v)),
+    done: (i) => set(i, 'done', { note: i.note }),
+    hide: (i) => set(i, 'hidden', { note: i.note }, `${i.title} is hidden and no longer counted. Find it with the Hidden filter.`),
+    revive: (i) => set(i, 'active', {}, `${i.title} is active again. If you ran cote remove for this repo, delete its ignore rule on that machine.`),
+    dismiss: (i) => send('state', { id: i.id, action: 'dismiss', proposal_at: i.proposal ? i.proposal.at : undefined }, 'Dismissed.'),
+    confirm: (i) => {
+      const p = i.proposal;
+      const confirm = (v = {}) => send('state', { id: i.id, action: 'confirm', proposal_at: p.at, ...v }, `${i.title}: ${p.state}.`);
+      if (p.state !== 'done' && !p.reason) stopDialog(i, p.state, p, confirm);
+      else confirm();
+    },
+    edit: (i) => {
+      const title = el('input', { className: 'input', maxlength: '200', value: i.title });
+      const start = el('input', { className: 'input', type: 'date', value: i.started_on });
+      const note = el('textarea', { className: 'input', rows: '3', maxlength: '500', value: i.note });
+      formDialog(`Edit ${i.title}`, 'Clear the title or start date to go back to the automatic one.',
+        [field('Title', title), field('Started on', start), field('Note', note)], 'Save', () => {
+          const body = { id: i.id };
+          if (title.value !== i.title) body.title = title.value;
+          if (start.value !== i.started_on) body.started_on = start.value;
+          if (note.value !== i.note) body.note = note.value;
+          return send('edit', body, 'Saved.');
+        });
+    },
+    erase: (i) => formDialog(`Erase ${i.title}?`, 'Its title, dates, notes and work days are deleted for good.', [], 'Erase',
+      () => send('erase', { id: i.id }, 'Erased.'), true),
+    split: (i, key) => send('split', { id: i.id, key }, 'Split off. It is a project of its own again.'),
+  };
+
+  function pick(item, checked, box) {
+    joining = joining.filter((p) => p.item.id !== item.id);
+    if (checked) joining.push({ item, box });
+    if (joining.length < 2) return;
+    const [into, from] = joining.map((p) => p.item);
+    box.checked = false; // the dialog decides; cancelling leaves the first one ticked
+    joining.pop();
+    formDialog(`Join ${from.title} into ${into.title}?`, `They count as one project that keeps the title "${into.title}" and its state (${into.state}). You can split them again.`, [
+      el('p', { className: 'field__hint', text: 'Only the history is joined. Sessions, chat, claims and permissions stay separate for each repo.' }),
+    ], 'Join', async () => {
+      const text = await send('join', { into: into.id, from: from.id }, `${from.title} is now part of ${into.title}.`);
+      if (!text) { joining = null; draw(); }
+      return text;
+    });
+  }
+
+  function panel(title, rows, extra) {
+    return el('section', { className: 'panel panel--wide' }, [el('h2', { className: 'panel__title', text: title }), ...rows, extra]);
+  }
+
+  function drawList() {
+    const list = filterProjects(data.projects, filters);
+    const joinBtn = el('button', {
+      type: 'button', className: 'btn btn--sm', text: joining ? 'Cancel joining' : 'Join two…',
+      onClick: () => { joining = joining ? null : []; drawList(); },
+    });
+    listHost.replaceChildren(panel('All projects', [
+      el('div', { className: 'res-merge' }, [joinBtn, joining ? el('span', { className: 'field__hint', text: 'Tick two projects. The first one you tick keeps its title and state.' }) : null]),
+      ...(list.length
+        ? list.map((i) => renderPortfolioProject(document, i, joining ? { ...on, pick } : on))
+        : [el('p', { className: 'field__hint', text: data.projects.length ? 'No projects match these filters.' : 'No projects started in this year.' })]),
+    ]));
+  }
+
+  function drawFilters() {
+    const select = (key, label, options) => {
+      const s = el('select', { className: 'select input--sm', 'aria-label': label }, [['', label], ...options].map(([v, t]) => el('option', { value: v, text: t })));
+      s.value = filters[key];
+      s.addEventListener('change', () => { filters[key] = s.value; drawList(); });
+      return s;
+    };
+    const search = el('input', { type: 'search', className: 'input input--sm', 'aria-label': 'Search projects', placeholder: 'Search', value: filters.q });
+    search.addEventListener('input', () => { filters.q = search.value; drawList(); });
+    const names = [...new Set(data.projects.map((i) => i.workspace).filter(Boolean))].sort();
+    if (filters.workspace && !names.includes(filters.workspace)) names.push(filters.workspace);
+    filterHost.replaceChildren(el('div', { className: 'res-filters' }, [search, select('state', 'State', STATES), select('workspace', 'Workspace', names.map((n) => [n, n]))]));
+  }
+
+  function draw() {
+    const years = data.years.includes(filters.year) || filters.year === 'all' ? data.years : [filters.year, ...data.years];
+    yearSel.replaceChildren(...years.map((y) => el('option', { value: y, text: y })), el('option', { value: 'all', text: 'All years' }));
+    yearSel.value = filters.year;
+    countsHost.replaceChildren(renderCounts(document, data));
+
+    const asks = showAllAsks ? data.needs_answer : data.needs_answer.slice(0, 5);
+    asksHost.replaceChildren(data.needs_answer.length
+      ? panel(`Needs an answer (${data.needs_answer.length})`, asks.map((i) => renderAsk(document, i, on)),
+        asks.length < data.needs_answer.length
+          ? el('button', { type: 'button', className: 'btn btn--sm', text: `Show all ${data.needs_answer.length}`, onClick: () => { showAllAsks = true; draw(); } })
+          : null)
+      : '');
+    stoppedHost.replaceChildren(data.stopped.length ? panel('Stopped projects', data.stopped.map((i) => renderStopped(document, i, on))) : '');
+    drawFilters();
+    drawList();
+  }
+
+  yearSel.addEventListener('change', () => {
+    filters.year = yearSel.value;
+    window.history.replaceState(null, '', `#/portfolio?year=${filters.year}`);
+    load();
+  });
+
+  appEl.replaceChildren(
+    el('div', { className: 'page-header' }, [
+      el('div', {}, [
+        el('h1', { className: 'page-title', text: 'Portfolio' }),
+        el('p', { className: 'page-subtitle', text: 'What happened to every project you started. This history stays when old events, sessions and machines are removed.' }),
+      ]),
+      el('div', { className: 'actions' }, [yearSel, el('button', { type: 'button', className: 'btn btn--sm', text: 'Refresh', onClick: () => load() })]),
+    ]),
+    msgBox, countsHost, el('div', { className: 'pf-panels' }, [asksHost, stoppedHost, filterHost, listHost])
+  );
+  load();
+  return () => {
+    disposed = true;
+  };
+}
+
 const RESOURCE_KINDS = [['hardware', 'Hardware'], ['local_model', 'Local model'], ['hosted_model', 'Hosted model'], ['cloud_cli', 'Cloud CLI'], ['api', 'API'], ['plan', 'Plan'], ['credit', 'Credit']];
 const RESOURCE_STATUSES = [['available', 'Available'], ['in_use', 'In use'], ['exhausted', 'Exhausted'], ['unknown', 'Unknown']];
 
@@ -7242,6 +7452,8 @@ function renderRoute() {
     renderNodes();
   } else if (route.name === 'chat') {
     activeCleanup = renderChat(route.query && route.query.room ? route.query.room : '');
+  } else if (route.name === 'portfolio') {
+    activeCleanup = renderPortfolio(route.query);
   } else if (route.name === 'resources') {
     activeCleanup = renderResources(route.query);
   } else if (route.name === 'security') {
@@ -7322,6 +7534,7 @@ function openShortcutsModal() {
   const rows = [
     { keys: ['/'], desc: 'Focus Board search bar' },
     { keys: ['g', 'b'], desc: 'Go to Board' },
+    { keys: ['g', 'p'], desc: 'Go to Portfolio' },
     { keys: ['g', 'f'], desc: 'Go to Fleet (Nodes)' },
     { keys: ['g', 's'], desc: 'Go to System (Status & Debug)' },
     { keys: ['g', 'h'], desc: 'Go to Help & FAQ' },
@@ -7630,6 +7843,7 @@ document.addEventListener('keydown', (ev) => {
     const key = String(ev.key || '').toLowerCase();
     const map = {
       b: '#/',
+      p: '#/portfolio',
       c: '#/chat',
       f: '#/nodes',
       r: '#/resources',

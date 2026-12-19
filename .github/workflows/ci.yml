@@ -104,7 +104,7 @@ jobs:
       - name: Test dashboard
         run: |
           if [ -d dashboard ]; then
-            for f in index.html style.css app.js board.js crypto.js sw.js; do
+            for f in index.html style.css app.js board.js portfolio.js crypto.js sw.js; do
               cmp -s "dashboard/$f" "server/pb_public/$f"
             done
             ! grep -rn --exclude-dir=node_modules 'innerHTML' dashboard/ server/pb_public/

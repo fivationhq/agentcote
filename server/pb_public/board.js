@@ -2090,6 +2090,7 @@ export function formatDebugReport({
 
 export const NAV_SECTIONS = {
   board: { id: 'board', label: 'Board', defaultRoute: '#/' },
+  portfolio: { id: 'portfolio', label: 'Portfolio', defaultRoute: '#/portfolio' },
   chat: { id: 'chat', label: 'Chat', defaultRoute: '#/chat' },
   fleet: {
     id: 'fleet',
@@ -2123,6 +2124,7 @@ export function resolveNavSection(routePath) {
   if (!raw || raw === '/') return 'board';
   if (!raw.startsWith('/')) raw = '/' + raw;
   if (raw === '/login' || raw.startsWith('/setup/')) return '';
+  if (raw === '/portfolio') return 'portfolio';
   if (raw === '/chat') return 'chat';
   if (raw === '/nodes' || raw === '/enroll' || raw === '/workspaces' || raw === '/resources') return 'fleet';
   if (raw === '/doctor' || raw === '/help' || raw === '/security') return 'system';
