@@ -110,7 +110,17 @@ Claude Code's documentation gives one way to fix this: a `PreToolUse` hook on `A
 - A call that asks several questions together opens its dialog at once. The console says to answer it there and refuses an answer. Today only the first of them reaches the hub, so the hook also reports how many there are.
 - Permission prompts are not touched.
 
-**Not proven yet.** The documentation doesn't say what the terminal shows while the hook waits, whether you can break off the wait at that terminal, or whether a free-text answer is accepted. The first step of the build is a throwaway test of these three in a real session. If you can't break off the wait at the terminal, or the answer isn't accepted, the build stops and this section comes back to the owner.
+**Tested** on 2026-12-19 with Claude Code 2.1.353, in interactive sessions with a hook that waited 20 seconds:
+
+| Case | Result |
+|---|---|
+| The hook returns one of the choices | Claude continues with it. No dialog |
+| The hook returns other text | Accepted as the answer. No dialog |
+| The hook returns nothing | The normal dialog opens |
+| Esc during the wait | The question is declined and the turn ends. The terminal works normally. The dialog does not open |
+| `PostToolUse` | Runs after a hook answer and after a dialog answer, not after Esc. `Stop` runs after Esc |
+
+During the wait the terminal shows only that a hook is running, not the question. The hook therefore sets a status line: "Waiting for an answer in cote console. Esc skips the question."
 
 ## Existing problems the review found
 
