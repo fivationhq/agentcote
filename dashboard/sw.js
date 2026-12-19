@@ -6,6 +6,7 @@ const SHELL_ASSETS = [
   './app.js',
   './board.js',
   './portfolio.js',
+  './consolelogin.js',
   './crypto.js',
   './manifest.webmanifest',
   './logo.svg',

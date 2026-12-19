@@ -2978,3 +2978,10 @@ body.nav-active .app {
 .pf-keep .field__hint {
   display: block;
 }
+
+.console-code {
+  margin: 12px 0 20px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 1.75rem;
+  letter-spacing: 0.08em;
+}

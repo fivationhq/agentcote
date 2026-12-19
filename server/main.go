@@ -102,6 +102,7 @@ func main() {
 		Func: func(e *core.ServeEvent) error {
 			registerTOTPRoutes(e)
 			registerQRLoginRoutes(e)
+			registerConsoleLoginRoutes(e)
 			registerSigningRoutes(e)
 			if !e.Router.HasRoute(http.MethodGet, "/{path...}") {
 				static := apis.Static(os.DirFS(publicDir), indexFallback)

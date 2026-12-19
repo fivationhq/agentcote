@@ -665,7 +665,7 @@ func (c *Client) ListSessions(token, workspace string) ([]SessionSummary, error)
 // RedeemQRCode exchanges a single-use 8-char PC QR pairing code for an owner JWT
 // via POST /api/cote/auth/qr/redeem.
 func (c *Client) RedeemQRCode(code string) (token, email string, err error) {
-	status, raw, err := c.postJSON("/api/cote/auth/qr/redeem", "", map[string]string{
+	status, raw, err := c.redeemLogin("/api/cote/auth/qr/redeem", map[string]string{
 		"code": strings.TrimSpace(code),
 	})
 	if err != nil {
@@ -677,23 +677,7 @@ func (c *Client) RedeemQRCode(code string) (token, email string, err error) {
 	if status == http.StatusTooManyRequests {
 		return "", "", errors.New("pairing code locked out after too many failed attempts; generate a new code on the dashboard")
 	}
-	if status < 200 || status >= 300 {
-		return "", "", fmt.Errorf("redeem qr code: status %d: %s", status, strings.TrimSpace(string(raw)))
-	}
-	var resp struct {
-		OK     bool   `json:"ok"`
-		Token  string `json:"token"`
-		Record struct {
-			Email string `json:"email"`
-		} `json:"record"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", "", fmt.Errorf("redeem qr code decode: %w", err)
-	}
-	if strings.TrimSpace(resp.Token) == "" {
-		return "", "", errors.New("redeem qr code: empty token in response")
-	}
-	return resp.Token, resp.Record.Email, nil
+	return parseLogin(status, raw)
 }
 
 // SendMessage sends an owner-only steering message via POST /api/cote/message.

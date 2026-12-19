@@ -44,6 +44,7 @@ import {
   editedMessage,
 } from './board.js';
 import { REASONS, STATES, portfolioError, renderCounts, renderAsk, renderStopped, renderPortfolioProject, filterProjects, keepHistoryField } from './portfolio.js';
+import { callbackURL, keepReturn, matchCode, parseConsoleLink, renderConsoleLogin, takeReturn } from './consolelogin.js';
 import {
   isEd25519Supported,
   formatKeyId,
@@ -704,6 +705,9 @@ function parseRoute() {
   }
   if (path.startsWith('/p/')) {
     return { name: 'project', id: decodeURIComponent(path.slice('/p/'.length)), path, query };
+  }
+  if (path === '/console') {
+    return { name: 'console', path, query };
   }
   if (path === '/nodes') {
     return { name: 'nodes', path, query };
@@ -2441,6 +2445,30 @@ function renderBoard() {
     pb.collection('projects').unsubscribe('*').catch(() => {});
     pb.collection('messages').unsubscribe('*').catch(() => {});
   };
+}
+
+async function renderConsole(query) {
+  const hash = window.location.hash;
+  const link = parseConsoleLink(query);
+  const msgBox = el('div');
+  const match = link ? await matchCode(link.challenge) : '';
+  if (window.location.hash !== hash) return;
+  const page = renderConsoleLogin(document, link, match, {
+    onApprove: async (btn) => {
+      try {
+        const res = await pb.send('/api/cote/auth/console/approve', {
+          method: 'POST',
+          body: { challenge: link.challenge },
+        });
+        window.location.href = callbackURL(link, res.code);
+      } catch (err) {
+        showAlert(msgBox, 'error', `Sign-in failed: ${errorMessage(err)}`);
+        btn.disabled = false;
+      }
+    },
+  });
+  page.append(msgBox);
+  appEl.replaceChildren(page);
 }
 
 function renderEnroll(prefillCode = '', requestedWorkspacesParam = '') {
@@ -7429,12 +7457,19 @@ function renderRoute() {
   const isPublic = route.name === 'setup' || route.name === 'login';
 
   if (!isPublic && !pb.authStore.isValid) {
+    if (route.name === 'console') keepReturn(sessionStorage, window.location.hash);
     setNavState('/login');
     if (window.location.hash !== '#/login') {
       window.location.hash = '#/login';
       return;
     }
     renderLogin();
+    return;
+  }
+
+  const returnTo = isPublic ? '' : takeReturn(sessionStorage);
+  if (returnTo && returnTo !== window.location.hash) {
+    window.location.hash = returnTo;
     return;
   }
 
@@ -7451,6 +7486,8 @@ function renderRoute() {
     );
   } else if (route.name === 'project') {
     renderProject(route.id, route.query && route.query.tab ? route.query.tab : '');
+  } else if (route.name === 'console') {
+    renderConsole(route.query);
   } else if (route.name === 'nodes') {
     renderNodes();
   } else if (route.name === 'chat') {
