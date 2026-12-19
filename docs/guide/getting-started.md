@@ -69,7 +69,7 @@ APP_URL="http://agentcote.<your-tailnet>.ts.net:8080" \
 docker compose -f docker-compose.yml -f docker-compose.tailscale.yml up -d --build
 ```
 
-Traffic between your machines is encrypted by Tailscale (WireGuard), so plain `http://` inside the tailnet is acceptable. If you want an `https://` address, add `tailscale serve` (or a `TS_SERVE_CONFIG`) to the sidecar yourself, then set `APP_URL` to that address.
+Traffic between your machines is encrypted by Tailscale (WireGuard), so plain `http://` inside the tailnet is acceptable. If you want an `https://` address, add `tailscale serve` (or a `TS_SERVE_CONFIG`) to the sidecar yourself, then set `APP_URL` to that address. [`cote console`](using.md#one-terminal-for-all-sessions-cote-console) signs in only over `https://`, so it needs this step unless the hub runs on the same computer.
 
 ### Option D: Fly.io
 

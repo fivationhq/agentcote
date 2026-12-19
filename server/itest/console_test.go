@@ -446,3 +446,55 @@ func TestConsoleReleasesQuestion(t *testing.T) {
 		t.Errorf("delivered again: %q", out)
 	}
 }
+
+// What the owner and the session are told about an answer: is anyone waiting for it, and is it over?
+func TestAnswerAndWait(t *testing.T) {
+	r := newConsoleRig(t)
+	state := func(id string) string { return r.list("sessions", `id="`+id+`"`)[0]["state"].(string) }
+
+	// Nobody waits: the session is still at its own dialog.
+	sess, proj, req := r.ask("s-1", demoAPI, "question", "Which one?")
+	if st, body := r.send(sess, "answer", "b", proj, req); st != http.StatusOK || body["waiting"] != false {
+		t.Fatalf("no wait: %d %v", st, body)
+	}
+	if got := state(sess); got != "needs_you" {
+		t.Errorf("still at its dialog, but %s", got)
+	}
+	// Its dialog is closed at the terminal, although the hub has closed the question already.
+	r.event("s-1", demoAPI, "heartbeat", map[string]any{"question_done": true, "text": "Which one?"})
+	if got := state(sess); got != "working" {
+		t.Errorf("after the dialog closed: %s", got)
+	}
+	r.lease("s-1", demoAPI)
+
+	_, _, req = r.ask("s-1", demoAPI, "question", "And now?")
+	r.wait("s-1", demoAPI, req)
+	if _, body := r.send(sess, "answer", "c", proj, req); body["waiting"] != true {
+		t.Errorf("while waiting: %v", body)
+	}
+	r.event("s-1", demoAPI, "turn.end", nil)
+	r.event("s-1", demoAPI, "heartbeat", map[string]any{"question_done": true, "text": "And now?"})
+	if got := state(sess); got != "idle" {
+		t.Errorf("a late report changed an idle session to %s", got)
+	}
+
+	// `cote steer` names no question; the newest one is meant.
+	_, _, req = r.ask("s-1", demoAPI, "question", "Last one?")
+	r.wait("s-1", demoAPI, req)
+	r.owner.Do(http.MethodPost, "/api/cote/message", map[string]any{"session_id": sess, "kind": "answer", "body": "d"})
+	if msgs := r.wait("s-1", demoAPI, req)["messages"].([]any); len(msgs) != 1 {
+		t.Errorf("the wait got %v", msgs)
+	}
+}
+
+// PocketBase's filter language can't express every character, so texts are compared in the hook.
+func TestQuestionDoneAnyText(t *testing.T) {
+	r := newConsoleRig(t)
+	for _, text := range []string{"Use\u00a0this?", "👩\u200d💻 ok?", `Say "a\b"` + "\n\tnow?", "{:sid} || 1=1"} {
+		ev := r.event("s-1", demoAPI, "question", map[string]any{"text": text})
+		r.event("s-1", demoAPI, "heartbeat", map[string]any{"question_done": true, "text": text})
+		if got := r.requestStatus(ev["request_id"].(string)); got != "closed" {
+			t.Errorf("%q is still %s", text, got)
+		}
+	}
+}

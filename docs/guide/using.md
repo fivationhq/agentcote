@@ -229,7 +229,6 @@ cote console
 Your browser opens on the dashboard. Check that the page shows the same code as the terminal, then click **Approve**. Over SSH, use `cote console --pair` and type a pairing code from **Account > Session & Mobile**.
 
 ```
- #  project      harness      machine        state      age  question / last status
  1  demo-api     claude-code  workstation-a  NEEDS YOU   2m  Which data split?
  2  demo-paper   codex        workstation-b  working     6m  Comparing two data splits
 ```
@@ -243,8 +242,9 @@ Your browser opens on the dashboard. Check that the page shows the same code as 
 
 What to expect:
 
-- **Claude Code in `control` mode** gets your answer within about 2 seconds. The session shows "Waiting for an answer in cote console. Esc skips the question." If you close the console, it asks in its own terminal after about 20 seconds.
-- **Machines in `monitor` mode** show up in the list, but your messages wait in the queue until control mode is turned on there, for at most 24 hours.
+- **Claude Code in `control` mode** gets your answer within about 2 seconds, if the console was open when it asked. The session shows "Waiting for an answer in cote console. Esc skips the question." If you close the console, it asks in its own terminal within about 25 seconds.
+- **A question that was asked before you opened the console** is already open in the session's own terminal. Your answer is queued and the console says so, but the session goes on only after you close its dialog there.
+- **Machines in `monitor` mode** show up in the list, but the console sends them nothing. Run `cote mode set control` on such a machine first.
 - **Permission prompts and several questions at once** can only be answered in the session's own terminal.
 - **Codex and Antigravity** read messages when the agent runs `cote inbox` or ends a turn. See the [known limits](../known-issues.md#console).
 - The console sends nothing if the session has moved on since you last saw it. It shows you the session again instead.

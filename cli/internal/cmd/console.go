@@ -33,6 +33,9 @@ quit            leave
 // can act on it. A line typed ahead was not an answer to what appeared since.
 var consoleLookTime = 300 * time.Millisecond
 
+// A person needs longer than this to begin the next line after Enter.
+const consolePasteTime = 20 * time.Millisecond
+
 const consoleSignInTime = 15 * time.Minute
 
 // consoleIO is the terminal, so tests can stand in for it.
@@ -133,10 +136,11 @@ func startConsole(ctx context.Context, client *coteclient.Client, pair bool, pol
 		return fail(err.Error())
 	}
 	defer restore()
+	keys := &pasteReader{r: tio.in}
 	t := term.NewTerminal(struct {
 		io.Reader
 		io.Writer
-	}{&pasteReader{r: tio.in}, tio.out}, "> ")
+	}{keys, tio.out}, "> ")
 	t.SetBracketedPasteMode(true)
 	defer t.SetBracketedPasteMode(false)
 
@@ -144,7 +148,7 @@ func startConsole(ctx context.Context, client *coteclient.Client, pair bool, pol
 	if !ok {
 		return 1
 	}
-	c := &consoleLoop{client: client, token: token, priv: priv, t: t, width: tio.width, state: newConsoleState()}
+	c := &consoleLoop{client: client, token: token, priv: priv, t: t, keys: keys, width: tio.width, state: newConsoleState()}
 	return c.run(ctx, poll)
 }
 
@@ -221,6 +225,7 @@ type consoleLoop struct {
 	token   string
 	priv    ed25519.PrivateKey
 	t       *term.Terminal
+	keys    *pasteReader
 	width   func() int
 	state   *consoleState
 	lost    bool      // the hub couldn't be reached at the last try
@@ -228,8 +233,9 @@ type consoleLoop struct {
 }
 
 type consoleLine struct {
-	text string
-	at   time.Time
+	text   string
+	began  time.Time // when its first key was typed
+	pasted bool      // came in together with the line before it
 }
 
 type consoleList struct {
@@ -286,13 +292,21 @@ func (c *consoleLoop) run(ctx context.Context, poll time.Duration) int {
 	defer close(stop)
 	go func() {
 		defer close(lines)
+		var before time.Time // when the previous line ended
 		for {
+			c.keys.first = time.Time{}
 			text, err := c.t.ReadLine()
 			if err != nil {
 				return
 			}
+			line := consoleLine{text: text, began: c.keys.first}
+			if line.began.IsZero() { // it was read in one go with the previous line
+				line.began = before
+			}
+			line.pasted = line.began.Sub(before) < consolePasteTime
+			before = time.Now()
 			select {
-			case lines <- consoleLine{text, time.Now()}:
+			case lines <- line:
 			case <-stop:
 				return
 			}
@@ -376,8 +390,12 @@ func (c *consoleLoop) update(list []coteclient.SessionSummary, err error) (code 
 
 func (c *consoleLoop) handle(line consoleLine) (code int, done, sent bool) {
 	act := c.state.Parse(SanitizePeerText(line.text))
-	if act.Send != nil && line.at.Before(c.shownAt.Add(consoleLookTime)) {
+	if act.Send != nil && line.began.Before(c.shownAt.Add(consoleLookTime)) {
 		c.say("Nothing was sent. Something new appeared while you were typing; check it and try again.")
+		return 0, false, false
+	}
+	if act.Send != nil && line.pasted {
+		c.say("Nothing was sent. This line came in together with the one before it; send pasted lines one at a time.")
 		return 0, false, false
 	}
 	if act.Say != "" {
@@ -409,7 +427,7 @@ func (c *consoleLoop) send(m consoleSend) (code int, done bool) {
 		}
 		env = signed
 	}
-	err := c.client.SendExpected(c.token, env, m.ProjectID, m.RequestID)
+	waiting, err := c.client.SendExpected(c.token, env, m.ProjectID, m.RequestID)
 	switch {
 	case err == nil:
 		note := ""
@@ -418,6 +436,10 @@ func (c *consoleLoop) send(m consoleSend) (code int, done bool) {
 			note = "\n" + `Codex reads it when its agent runs "cote inbox".`
 		case "antigravity":
 			note = "\nIt is read when the turn ends."
+		default:
+			if m.Kind == "answer" && !waiting {
+				note = "\nThe question is already open in its own terminal. Answer it there too, or it stays there; yours arrives when the turn ends."
+			}
 		}
 		c.say(fmt.Sprintf("Queued for %s: %s%s", m.Label, oneLine(m.Body), note))
 	case errors.Is(err, coteclient.ErrSessionChanged):
@@ -443,10 +465,14 @@ type pasteReader struct {
 	r       io.Reader
 	last    string
 	pasting bool
+	first   time.Time // of the first key since this was last cleared
 }
 
 func (p *pasteReader) Read(buf []byte) (int, error) {
 	n, err := p.r.Read(buf)
+	if p.first.IsZero() {
+		p.first = time.Now()
+	}
 	for i, b := range buf[:n] {
 		p.last += string(rune(b))
 		if len(p.last) > 12 {

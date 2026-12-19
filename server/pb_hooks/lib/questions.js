@@ -33,16 +33,15 @@ function questionText(app, message) {
 // The harness says this question was answered or skipped in its own terminal.
 // Closes only that question, then moves the session on if nothing else is open.
 function closeAnswered(app, sess, text) {
-  const done = app.findRecordsByFilter("requests", 'session = {:sid} && status = "open" && kind = "question" && summary = {:text}', "", 100, 0, {
-    sid: sess.id,
-    text: text,
-  });
-  if (!done || done.length === 0) return;
-  for (let i = 0; i < done.length; i++) {
-    done[i].set("status", "closed");
-    app.save(done[i]);
+  // Compared here: a filter can't express every character.
+  const open = app.findRecordsByFilter("requests", 'session = {:sid} && status = "open" && kind = "question"', "", 100, 0, { sid: sess.id });
+  for (let i = 0; i < open.length; i++) {
+    if (open[i].getString("summary") !== text) continue;
+    open[i].set("status", "closed");
+    app.save(open[i]);
   }
-  if (!newestOpen(app, sess.id)) {
+  // Also when the owner's answer had closed the question: only now has the session moved on.
+  if (sess.getString("state") === "needs_you" && !newestOpen(app, sess.id)) {
     sess.set("state", "working");
     app.save(sess);
   }
@@ -69,8 +68,7 @@ function markWaiting(app, requestID) {
   app.store().set("cote_wait_" + requestID, Date.now());
 }
 
-function isWaitedFor(app, message) {
-  const id = message.getString("request");
+function isWaitedFor(app, id) {
   return id !== "" && Date.now() - Number(app.store().get("cote_wait_" + id) || 0) < WAIT_TTL_MS;
 }
 

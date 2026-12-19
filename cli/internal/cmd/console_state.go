@@ -96,6 +96,10 @@ func (c *consoleState) Update(list []coteclient.SessionSummary) (needs []int) {
 			needs = append(needs, c.number(s.ID))
 		}
 		c.alerted[s.ID] = id
+		// Even if it changes back: the owner may be answering what came in between.
+		if was, ok := c.shown[s.ID]; ok && was != targetOf(s) {
+			delete(c.shown, s.ID)
+		}
 	}
 	return needs
 }
@@ -140,8 +144,8 @@ func stateLabel(s coteclient.SessionSummary) string {
 	if openRequestOf(s).id != "" {
 		return "NEEDS YOU"
 	}
-	if s.State == "needs_you" { // its question was answered; the session hasn't reported since
-		return "working"
+	if s.State == "needs_you" { // answered, but the session hasn't read that yet
+		return "waiting"
 	}
 	return firstText(s.State)
 }

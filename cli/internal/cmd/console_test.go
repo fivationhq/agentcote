@@ -34,6 +34,9 @@ type fakeConsoleHub struct {
 	status   int           // reply to /message
 	listing  int           // reply to /sessions
 	delay    time.Duration // before the reply to /message
+	waiting  bool          // the session waits for the answer
+	old      bool          // has no console routes
+	onSend   func()        // runs, locked, when a message arrives
 	sent     []map[string]any
 	tokens   map[string]bool
 	seen     int
@@ -75,6 +78,10 @@ func (h *fakeConsoleHub) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(v)
 	}
+	if h.old && r.URL.Path == "/api/cote/auth/console/redeem" {
+		reply(404, map[string]any{"status": 404, "message": "The requested resource wasn't found.", "data": map[string]any{}})
+		return
+	}
 	switch r.URL.Path {
 	case "/api/cote/auth/qr/redeem", "/api/cote/auth/console/redeem":
 		reply(200, map[string]any{"token": "new-owner-login", "record": map[string]any{"email": "owner@example.com"}})
@@ -99,13 +106,16 @@ func (h *fakeConsoleHub) serve(w http.ResponseWriter, r *http.Request) {
 		var m map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&m)
 		h.sent = append(h.sent, m)
+		if h.onSend != nil {
+			h.onSend()
+		}
 		if h.delay > 0 {
 			h.mu.Unlock()
 			time.Sleep(h.delay)
 			h.mu.Lock()
 		}
 		errText := map[int]string{409: "session_changed", 400: "session_ended"}[h.status]
-		reply(h.status, map[string]any{"error": errText, "message_id": "m1"})
+		reply(h.status, map[string]any{"error": errText, "message_id": "m1", "waiting": h.waiting})
 	default:
 		reply(404, map[string]any{})
 	}
@@ -442,5 +452,79 @@ func TestConsoleSavesNothing(t *testing.T) {
 			}
 			return nil
 		})
+	}
+}
+
+// An old hub's dashboard has no approval page, so waiting for it would hang.
+func TestConsoleOldHubBeforeSignIn(t *testing.T) {
+	h := newFakeConsoleHub(t, false)
+	h.old = true
+	r := runTestConsole(t, h, false)
+	r.expect("upgrade the hub")
+	r.exit(1)
+	if r.opened != 0 {
+		t.Error("opened a browser")
+	}
+}
+
+// A session whose own dialog is already open doesn't see the answer until its turn ends.
+func TestConsoleSaysWhenNothingWaits(t *testing.T) {
+	const late = "already open in its own terminal"
+	for _, waiting := range []bool{false, true} {
+		h := newFakeConsoleHub(t, false)
+		h.waiting = waiting
+		r := runTestConsole(t, h, false)
+		r.expect("needs you")
+		r.enter("1")
+		r.expect("2) Validation")
+		r.enter("1 2")
+		r.expect("Queued for demo-a: Validation")
+		r.enter("quit")
+		r.exit(0)
+		if strings.Contains(r.out.String(), late) == waiting {
+			t.Errorf("waiting %v: %q", waiting, r.out.String())
+		}
+	}
+}
+
+// Lines pasted into a terminal that doesn't mark pasted text.
+func TestConsoleUnmarkedPasteSendsOneMessage(t *testing.T) {
+	h := newFakeConsoleHub(t, false)
+	h.sessions = []coteclient.SessionSummary{sess("a", nil), sess("b", nil)}
+	r := runTestConsole(t, h, false)
+	r.expect("demo-b")
+	r.enter("1 review this\r2 delete it\r2 and this")
+	r.expect("Queued for demo-a: review this")
+	r.expect("Nothing was sent")
+	r.expect("Nothing was sent")
+	r.enter("quit")
+	r.exit(0)
+	if n := len(h.messages()); n != 1 {
+		t.Fatalf("sent %v", h.messages())
+	}
+}
+
+// The owner starts a reply, another question takes its place on the screen, then Enter.
+func TestConsoleRefusesALineBegunBeforeTheChange(t *testing.T) {
+	h := newFakeConsoleHub(t, false)
+	h.status, h.delay = 409, 150*time.Millisecond
+	h.onSend = func() {
+		h.sessions = []coteclient.SessionSummary{sess("a", openReq("r2", "question", "Delete it?", "Yes", "No"))}
+	}
+	r := runTestConsole(t, h, false)
+	r.expect("needs you")
+	r.enter("1")
+	r.expect("2) Validation")
+	r.enter("1 1")
+	time.Sleep(40 * time.Millisecond)
+	_, _ = io.WriteString(r.keys, "1 ")
+	r.expect("2) No")
+	time.Sleep(60 * time.Millisecond)
+	_, _ = io.WriteString(r.keys, "1\r")
+	r.expect("Something new appeared while you were typing")
+	r.enter("quit")
+	r.exit(0)
+	if n := len(h.messages()); n != 1 {
+		t.Fatalf("sent %v", h.messages())
 	}
 }

@@ -744,25 +744,32 @@ func (c *Client) SendSignedMessage(token string, env signing.Envelope) (string, 
 
 // SendExpected sends a message only if the session is still in projectID with
 // requestID as its open question ("" for none); otherwise ErrSessionChanged.
-// With ErrNoReply the message may or may not have been queued.
-func (c *Client) SendExpected(token string, env signing.Envelope, projectID, requestID string) error {
+// With ErrNoReply the message may or may not have been queued. waiting says that
+// the session waits for this answer, so it gets it at once.
+func (c *Client) SendExpected(token string, env signing.Envelope, projectID, requestID string) (waiting bool, err error) {
 	payload := messagePayload(env)
 	payload["expect"] = map[string]string{"project_id": projectID, "request_id": requestID}
 	if requestID != "" {
 		payload["request_id"] = requestID
 	}
 	status, raw, err := c.postJSON("/api/cote/message", token, payload)
-	if err != nil && status == 0 || status >= http.StatusBadGateway {
-		return fmt.Errorf("%w: %v", ErrNoReply, err)
+	if errors.Is(err, ErrHubMissingRoute) {
+		return false, err
 	}
-	if err != nil {
-		return err
+	if err != nil || status >= http.StatusBadGateway {
+		return false, fmt.Errorf("%w: %v", ErrNoReply, err)
 	}
 	if status == http.StatusConflict {
-		return ErrSessionChanged
+		return false, ErrSessionChanged
 	}
-	_, err = parseMessageReply(status, raw)
-	return err
+	if _, err = parseMessageReply(status, raw); err != nil {
+		return false, err
+	}
+	var reply struct {
+		Waiting bool `json:"waiting"`
+	}
+	_ = json.Unmarshal(raw, &reply)
+	return reply.Waiting, nil
 }
 
 func messagePayload(env signing.Envelope) map[string]any {

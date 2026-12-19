@@ -17,9 +17,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An answer that reaches a session at the end of its turn now says which question it belongs to.
 - A question that was answered in the session's own terminal is closed on the dashboard right away.
 - Several questions asked at once show as "3 questions. Answer them in the session's own terminal." with each question listed.
+- The dashboard offers no reply to several questions asked at once, or to one that was too long to show in full. Only the session's own terminal can answer those.
+- `cote steer --kind answer` is linked to the session's newest open question.
 
 ### Fixed
 
+- A session no longer stays on "Needs you" until its next report after you answered its question.
 - The README said that an answer from the dashboard frees a session that is waiting at a question. It only arrives at the end of the turn, unless a console is open.
 - `cote ls`, `cote watch` and peer text no longer pass terminal control characters or direction overrides to your terminal.
 - Claude Code's question dialog no longer shows up on the dashboard as a second entry, a permission prompt with raw JSON.

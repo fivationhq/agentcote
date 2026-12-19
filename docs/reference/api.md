@@ -398,6 +398,8 @@ Queues an owner message (`kind`: `instruct`, `answer`, or `stop`) with a monoton
 
 Optional `"expect": {"project_id": "…", "request_id": "…"}` says what the owner was looking at. The message is only queued if the session is still in that project and `request_id` is its newest open question. For an instruction, `request_id` is `""` and no question may be open. Otherwise nothing is queued: `409 session_changed`. A top-level `request_id` that differs from the one in `expect` returns `400 request_id_conflict`.
 
+For an `answer` the response also has `waiting`: `true` if the session is waiting for this answer and gets it at once, `false` if it reads it when its turn ends. An answer without a `request_id` is linked to the session's newest open question.
+
 ### `POST /api/cote/message/update` (owner)
 
 ```json

@@ -43,9 +43,6 @@ func (c *Client) LoginAllowed() error {
 // redeemLogin exchanges a code for an owner login. It never follows a redirect:
 // the code must reach this hub and no other.
 func (c *Client) redeemLogin(path string, payload any) (int, []byte, error) {
-	if err := c.LoginAllowed(); err != nil {
-		return 0, nil, err
-	}
 	direct := &Client{baseURL: c.baseURL, mode: c.mode, cliVersion: c.cliVersion, memTokens: map[string]string{}}
 	direct.httpClient = &http.Client{
 		Timeout:       c.httpClient.Timeout,
@@ -107,6 +104,12 @@ func (c *Client) BrowserLogin(ctx context.Context, open func(link, match string)
 	}
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+
+	// An older hub has no approval page either, and the owner would wait for nothing.
+	// A hub that has the route refuses an empty code.
+	if _, _, err := c.redeemLogin("/api/cote/auth/console/redeem", map[string]string{}); err != nil {
+		return "", "", err
+	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

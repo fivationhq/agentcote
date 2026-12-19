@@ -127,11 +127,14 @@ routerAdd("POST", "/api/cote/message", (e) => {
         const openQuestions = txApp.findRecordsByFilter(
           "requests",
           'session = {:sid} && kind = "question" && status = "open"',
-          "",
+          "-@rowid",
           100,
           0,
           { sid: sess.id }
         );
+        if (openQuestions.length > 0) {
+          rec.set("request", openQuestions[0].id);
+        }
         for (let i = 0; i < openQuestions.length; i++) {
           openQuestions[i].set("status", "closed");
           txApp.save(openQuestions[i]);
@@ -147,6 +150,10 @@ routerAdd("POST", "/api/cote/message", (e) => {
       seq: nextSeq,
       status: "queued",
     };
+    if (kind === "answer") {
+      // false: the session asks at its own terminal, and reads this when its turn ends
+      resp.waiting = require(`${__hooks}/lib/questions.js`).isWaitedFor($app, rec.getString("request"));
+    }
   });
 
   if (status === 200) {
@@ -539,7 +546,7 @@ routerAdd("POST", "/api/cote/lease", (e) => {
     } else {
       queued = txApp
         .findRecordsByFilter("messages", 'session = {:sid} && status = "queued"', "+seq", 100, 0, { sid: sess.id })
-        .filter((m) => !questions.isWaitedFor($app, m));
+        .filter((m) => !questions.isWaitedFor($app, m.getString("request")));
     }
     if (!queued || queued.length === 0) {
       resp = { session_id: sess.id, lease_gen: "", messages: [] };

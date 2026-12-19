@@ -173,7 +173,25 @@ func TestConsoleStateNames(t *testing.T) {
 	stale.State = "needs_you" // but nothing is open
 	c.Update([]coteclient.SessionSummary{sess("a", openReq("r1", "question", "Q?")), stale})
 	table := c.Table(time.Now())
-	if !strings.Contains(table, "NEEDS YOU") || !strings.Contains(table, "working") || strings.Contains(table, "needs_you") {
+	if !strings.Contains(table, "NEEDS YOU") || !strings.Contains(table, "waiting") || strings.Contains(table, "needs_you") {
 		t.Fatalf("table: %q", table)
+	}
+}
+
+// A question that came and went leaves the session as it was shown before, but
+// the owner may be answering that question.
+func TestConsoleQuestionThatCameAndWent(t *testing.T) {
+	c := newConsoleState()
+	idle := []coteclient.SessionSummary{sess("a", nil)}
+	c.Update(idle)
+	c.Table(time.Now())
+	c.Update([]coteclient.SessionSummary{sess("a", openReq("r1", "question", "Delete it?"))})
+	c.Update(idle)
+	if act := c.Parse("1 yes"); act.Send != nil || act.Show != 1 {
+		t.Fatalf("got %+v", act)
+	}
+	c.Detail(1, time.Now())
+	if act := c.Parse("1 yes"); act.Send == nil {
+		t.Fatalf("after a new look: %+v", act)
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"agentcote/cli/internal/signing"
 )
 
 func TestConsoleMatchCode(t *testing.T) {
@@ -91,7 +93,9 @@ func TestBrowserLogin(t *testing.T) {
 func TestBrowserLoginCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	start := time.Now()
-	_, _, err := New("http://127.0.0.1:1", time.Second).BrowserLogin(ctx, func(string, string) error { cancel(); return errors.New("no browser") })
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer hub.Close()
+	_, _, err := New(hub.URL, time.Second).BrowserLogin(ctx, func(string, string) error { cancel(); return errors.New("no browser") })
 	if !errors.Is(err, context.Canceled) || time.Since(start) > time.Second {
 		t.Fatalf("err %v after %v", err, time.Since(start))
 	}
@@ -123,3 +127,30 @@ func TestRedeemDoesNotFollowRedirects(t *testing.T) {
 		t.Fatalf("err %v, code sent to the other host: %v", err, leaked)
 	}
 }
+
+// A pairing code works over plain http as before: a hub inside a tailnet has no https.
+func TestPairingOverPlainHTTP(t *testing.T) {
+	c := New("http://cote.example.com", time.Second)
+	c.httpClient.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"token":"t","record":{"email":"owner@example.com"}}`))}, nil
+	})
+	if token, _, err := c.RedeemQRCode("ABCD-EFGH"); err != nil || token != "t" {
+		t.Fatalf("got %q %v", token, err)
+	}
+}
+
+// The hub said 200 but the rest got lost: the message may well be queued.
+func TestSendExpectedLostReply(t *testing.T) {
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		_, _ = w.Write([]byte(`{"mess`))
+	}))
+	defer hub.Close()
+	if _, err := New(hub.URL, time.Second).SendExpected("t", signing.Envelope{SessionID: "s", Kind: "instruct", Body: "x"}, "p", ""); !errors.Is(err, ErrNoReply) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
