@@ -24,7 +24,7 @@
 AgentCote is a small hub you run yourself. Each agent session checks in to it, the way a homing pigeon returns to its cote, and reports its project, whether it's working, idle or waiting for you, and a short status. Sessions are grouped into **workspaces**, for example one per client plus your personal work.
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="Demo: an agent on a MacBook asks a question, the owner answers it from a phone, and the signed answer reaches the agent, which carries on" width="360" />
+  <img src="docs/assets/demo.gif" alt="Demo: an agent on a MacBook asks a question, the owner answers it from a phone, and the signed answer reaches the agent, which carries on; the last frame shows the Portfolio page" width="360" />
 </p>
 
 ### Try it in a minute
@@ -43,16 +43,16 @@ Open the setup link, create your owner account, and explore the board. To watch 
 
 ![Desktop board: eight sessions across the Acme, Globex and Personal workspaces in Needs you, Working, Idle and Stale columns, with signed control active](docs/assets/hero.jpg)
 
-![Nodes: five machines running Claude Code, Codex and Antigravity, including a monitor-only GPU server running a local model](docs/assets/nodes.jpg)
+![Nodes: five nodes on four machines running Claude Code, Codex and Antigravity, including a monitor-only GPU server running a local model](docs/assets/nodes.jpg)
 
 ![Project history: a question from the agent, the owner's signed answer, and the agent's next status](docs/assets/history.jpg)
 
-![Portfolio: six projects started this year, two that need an answer, and two stopped projects with the reason and a Revive button](docs/assets/portfolio.jpg)
+![Portfolio: twelve projects started this year, two that need an answer, and two stopped projects with the reason and a Revive button](docs/assets/portfolio.jpg)
 
 <p align="center">
   <img src="docs/assets/hero-mobile.jpg" alt="Phone: the board with workspace filters and the bottom tab bar" width="250" />
   <img src="docs/assets/mobile-needs-you.jpg" alt="Phone: a question with answer buttons and a permission request, both waiting for the owner" width="250" />
-  <img src="docs/assets/mobile-steer.jpg" alt="Phone: steering an idle session with quick prompts and a queued instruction" width="250" />
+  <img src="docs/assets/mobile-steer.jpg" alt="Phone: steering an idle session with quick prompts and a typed instruction" width="250" />
 </p>
 
 All screenshots use made-up demo data.
