@@ -47,6 +47,7 @@ import {
   isResourceStale,
   buildModerationPayload,
   editedMessage,
+  answerElsewhere,
 } from './board.js';
 import {
   hexToBytes,
@@ -1645,4 +1646,21 @@ test('editedMessage drops the choice that the new text replaces', () => {
     choice: '',
   });
   assert.deepEqual(editedMessage(undefined, 'Go on'), { kind: 'instruct', body: 'Go on', choice: '' });
+});
+
+test('a question that only its own terminal can answer offers no reply', () => {
+  assert.equal(answerElsewhere({ summary: 'Which?', options: ['a'] }), false);
+  assert.equal(answerElsewhere({ summary: 'Which?', options: null }), false);
+  assert.equal(answerElsewhere({ summary: '2 questions…', options: { questions: 2 } }), true);
+  assert.equal(answerElsewhere({ summary: 'x'.repeat(2000), options: [] }), true);
+
+  const { document: doc } = parseHTML('<!doctype html><html><body></body></html>');
+  const card = renderCard(
+    doc,
+    { id: 's1', state: 'needs_you', question: '2 questions…', questionKind: 'question', requestId: 'r1', answerElsewhere: true, options: ['a'] },
+    { onAnswer: () => {}, onSend: () => {} }
+  );
+  assert.equal(card.querySelector('input[aria-label="Reply to question"]'), null);
+  assert.equal(card.querySelector('.card__options button'), null);
+  assert.ok(card.textContent.includes("Answer this in the session's own terminal."));
 });

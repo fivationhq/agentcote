@@ -314,6 +314,12 @@ export function ageLabel(iso, now = Date.now()) {
   return `${days}d`;
 }
 
+// Several questions at once, or one the hub had to cut: only the session's own terminal has it all.
+export function answerElsewhere(request) {
+  const options = request.options;
+  return Boolean(options && !Array.isArray(options)) || String(request.summary || '').length >= 2000;
+}
+
 // A queued message after the owner typed over it. The old choice goes: the new text replaces it.
 export function editedMessage(message, newBody) {
   return { kind: (message && message.kind) || 'instruct', body: newBody, choice: '' };
@@ -694,6 +700,14 @@ export function renderCard(doc, s, actions = {}) {
     reqText.textContent = String(question);
     reqBox.appendChild(reqText);
 
+    const canAnswer = questionKind === 'question' && !s.answerElsewhere && typeof actions.onAnswer === 'function' && s.id;
+    if (questionKind === 'question' && s.answerElsewhere) {
+      const note = doc.createElement('p');
+      note.className = 'card__request-text';
+      note.textContent = "Answer this in the session's own terminal.";
+      reqBox.appendChild(note);
+    }
+
     // The hub refuses the answer if the session has moved on from this.
     const questionShown = { project_id: String(projectId || ''), request_id: String(s.requestId || '') };
 
@@ -706,7 +720,7 @@ export function renderCard(doc, s, actions = {}) {
             ? String(opt.label)
             : String(opt);
         const li = doc.createElement('li');
-        if (questionKind === 'question' && typeof actions.onAnswer === 'function' && s.id) {
+        if (canAnswer) {
           const btn = doc.createElement('button');
           btn.setAttribute('type', 'button');
           btn.className = 'chip chip--action';
@@ -735,7 +749,7 @@ export function renderCard(doc, s, actions = {}) {
       reqBox.appendChild(optList);
     }
 
-    if (questionKind === 'question' && typeof actions.onAnswer === 'function' && s.id) {
+    if (canAnswer) {
       const replyForm = doc.createElement('form');
       replyForm.className = 'card__reply-form';
 

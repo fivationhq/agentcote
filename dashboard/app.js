@@ -41,6 +41,7 @@ import {
   resourceEditBody,
   renderSecurityOverview,
   buildModerationPayload,
+  answerElsewhere,
   editedMessage,
 } from './board.js';
 import { REASONS, STATES, portfolioError, renderCounts, renderAsk, renderStopped, renderPortfolioProject, filterProjects, keepHistoryField } from './portfolio.js';
@@ -2250,6 +2251,7 @@ function renderBoard() {
           question: req ? req.summary : '',
           questionKind: req ? req.kind : '',
           options: req && Array.isArray(req.options) ? req.options : [],
+          answerElsewhere: Boolean(req) && answerElsewhere(req),
           messages: msgsBySession.get(s.id) || [],
         };
       });
