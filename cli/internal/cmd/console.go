@@ -123,7 +123,10 @@ func startConsole(ctx context.Context, client *coteclient.Client, pair bool, pol
 	if err != nil {
 		return fail("sign-in failed: " + err.Error())
 	}
-	fmt.Fprintf(tio.out, "Signed in as %s.\n", firstText(email))
+	if email = oneLine(email); email != "" {
+		email = " as " + email
+	}
+	fmt.Fprintf(tio.out, "Signed in%s.\n", email)
 
 	restore, err := tio.raw()
 	if err != nil {
@@ -412,9 +415,9 @@ func (c *consoleLoop) send(m consoleSend) (code int, done bool) {
 		note := ""
 		switch c.state.sessions[m.SessionID].Harness {
 		case "codex":
-			note = ` Codex reads it when its agent runs "cote inbox".`
+			note = "\n" + `Codex reads it when its agent runs "cote inbox".`
 		case "antigravity":
-			note = " It is read when the turn ends."
+			note = "\nIt is read when the turn ends."
 		}
 		c.say(fmt.Sprintf("Queued for %s: %s%s", m.Label, oneLine(m.Body), note))
 	case errors.Is(err, coteclient.ErrSessionChanged):

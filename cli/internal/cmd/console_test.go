@@ -266,6 +266,19 @@ func TestConsoleTimeoutNoRetry(t *testing.T) {
 	}
 }
 
+func TestConsoleSaysWhenItIsRead(t *testing.T) {
+	h := newFakeConsoleHub(t, false)
+	codex := sess("a", nil)
+	codex.Harness = "codex"
+	h.sessions = []coteclient.SessionSummary{codex}
+	r := runTestConsole(t, h, false)
+	r.expect("codex")
+	r.enter("1 Add tests")
+	r.expect("Queued for demo-a: Add tests\r\nCodex reads it when its agent runs \"cote inbox\".")
+	r.enter("quit")
+	r.exit(0)
+}
+
 func TestConsoleRefusedByHub(t *testing.T) {
 	h := newFakeConsoleHub(t, false)
 	h.status = 400

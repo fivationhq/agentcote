@@ -56,7 +56,7 @@ export function renderConsoleLogin(doc, link, match, { onApprove } = {}) {
   const card = make('section', 'panel');
   if (!link) {
     card.append(
-      make('h1', '', 'Sign in the console'),
+      make('h1', 'page-title', 'Sign in the console'),
       make('p', '', 'This sign-in link is not valid. Start cote console again.')
     );
     return card;
@@ -73,7 +73,7 @@ export function renderConsoleLogin(doc, link, match, { onApprove } = {}) {
   const actions = make('div', 'actions');
   actions.append(approve, cancel);
   card.append(
-    make('h1', '', 'Sign in the console on this computer?'),
+    make('h1', 'page-title', 'Sign in the console on this computer?'),
     make(
       'p',
       '',

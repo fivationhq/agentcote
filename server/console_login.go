@@ -145,6 +145,7 @@ func registerConsoleLoginRoutes(e *core.ServeEvent) {
 		if err != nil {
 			return re.JSON(http.StatusInternalServerError, map[string]any{"error": "token_issue_failed"})
 		}
+		user.IgnoreEmailVisibility(true) // the console says who it signed in as
 		writeAuditLog(re.App, "console.redeem", user.Email(), user.Id, "signed in a console")
 		return re.JSON(http.StatusOK, map[string]any{"ok": true, "token": token, "record": user})
 	})

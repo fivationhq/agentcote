@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -57,6 +58,9 @@ func TestConsoleLogin(t *testing.T) {
 	token, _ := res["token"].(string)
 	if st != http.StatusOK || token == "" || res["record"] == nil {
 		t.Fatalf("redeem: %d %v", st, res)
+	}
+	if email, _ := res["record"].(map[string]any)["email"].(string); !strings.HasSuffix(email, "@example.com") {
+		t.Errorf("the owner can't see who they signed in as: %v", res["record"])
 	}
 	if st, _ := newClient(hub.URL, token).Do(http.MethodGet, "/api/cote/sessions", nil); st != http.StatusOK {
 		t.Errorf("the login doesn't work: %d", st)
