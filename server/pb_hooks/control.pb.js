@@ -128,16 +128,14 @@ routerAdd("POST", "/api/cote/message", (e) => {
           "requests",
           'session = {:sid} && kind = "question" && status = "open"',
           "-@rowid",
-          100,
+          1,
           0,
           { sid: sess.id }
         );
         if (openQuestions.length > 0) {
           rec.set("request", openQuestions[0].id);
-        }
-        for (let i = 0; i < openQuestions.length; i++) {
-          openQuestions[i].set("status", "closed");
-          txApp.save(openQuestions[i]);
+          openQuestions[0].set("status", "closed");
+          txApp.save(openQuestions[0]);
         }
       }
     }

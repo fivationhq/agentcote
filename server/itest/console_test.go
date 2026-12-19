@@ -478,12 +478,16 @@ func TestAnswerAndWait(t *testing.T) {
 		t.Errorf("a late report changed an idle session to %s", got)
 	}
 
-	// `cote steer` names no question; the newest one is meant.
+	// `cote steer` names no question; the newest one is meant, and only that one is over.
+	_, _, older := r.ask("s-1", demoAPI, "question", "Older one?")
 	_, _, req = r.ask("s-1", demoAPI, "question", "Last one?")
 	r.wait("s-1", demoAPI, req)
 	r.owner.Do(http.MethodPost, "/api/cote/message", map[string]any{"session_id": sess, "kind": "answer", "body": "d"})
 	if msgs := r.wait("s-1", demoAPI, req)["messages"].([]any); len(msgs) != 1 {
 		t.Errorf("the wait got %v", msgs)
+	}
+	if a, b := r.requestStatus(older), r.requestStatus(req); a != "open" || b != "closed" {
+		t.Errorf("after answering the newest: older %s, newest %s", a, b)
 	}
 }
 

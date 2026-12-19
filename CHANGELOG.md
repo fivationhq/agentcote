@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A question that was answered in the session's own terminal is closed on the dashboard right away.
 - Several questions asked at once show as "3 questions. Answer them in the session's own terminal." with each question listed.
 - The dashboard offers no reply to several questions asked at once, or to one that was too long to show in full. Only the session's own terminal can answer those.
-- `cote steer --kind answer` is linked to the session's newest open question.
+- `cote steer --kind answer` answers the session's newest open question. Older open questions stay open; before, it closed them all.
 
 ### Fixed
 

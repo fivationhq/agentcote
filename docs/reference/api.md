@@ -394,11 +394,11 @@ Errors: `400 invalid_json` / `totp_not_enabled`, `403 invalid_current_password`.
 { "session_id": "…", "kind": "answer", "choice": "Held-out", "body": "Held-out", "request_id": "…" }
 ```
 
-Queues an owner message (`kind`: `instruct`, `answer`, or `stop`) with a monotonic `seq` and 24-hour expiry. Rejects `ended` sessions (`400 session_ended`). When `kind` is `answer`, closes the matching open `question` request(s) on that session. Returns `200 {"message_id": "…", "seq": 1, "status": "queued"}`.
+Queues an owner message (`kind`: `instruct`, `answer`, or `stop`) with a monotonic `seq` and 24-hour expiry. Rejects `ended` sessions (`400 session_ended`). When `kind` is `answer`, closes the question it answers; other open questions stay open. Returns `200 {"message_id": "…", "seq": 1, "status": "queued"}`.
 
 Optional `"expect": {"project_id": "…", "request_id": "…"}` says what the owner was looking at. The message is only queued if the session is still in that project and `request_id` is its newest open question. For an instruction, `request_id` is `""` and no question may be open. Otherwise nothing is queued: `409 session_changed`. A top-level `request_id` that differs from the one in `expect` returns `400 request_id_conflict`.
 
-For an `answer` the response also has `waiting`: `true` if the session is waiting for this answer and gets it at once, `false` if it reads it when its turn ends. An answer without a `request_id` is linked to the session's newest open question.
+For an `answer` the response also has `waiting`: `true` if the session has asked for this answer in the last 10 seconds, so it normally gets it at once; `false` if not, so it normally reads it when its turn ends. It is no proof of delivery. An answer without a `request_id` is linked to the session's newest open question.
 
 ### `POST /api/cote/message/update` (owner)
 
