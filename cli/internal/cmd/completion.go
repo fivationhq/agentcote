@@ -140,6 +140,7 @@ _cote() {
     owner-login)
       _arguments \
         '--code[8-char pairing code]:code:' \
+        '--clear[Remove the saved owner login and signing key]' \
         '--url[hub URL]:url:' \
         '--profile[profile name]:profile:'
       ;;
@@ -199,7 +200,7 @@ _cote_completions() {
       COMPREPLY=( $(compgen -W "--interval --workspace --profile --harness" -- "${cur}") )
       ;;
     owner-login)
-      COMPREPLY=( $(compgen -W "--code --url --profile" -- "${cur}") )
+      COMPREPLY=( $(compgen -W "--code --clear --url --profile" -- "${cur}") )
       ;;
     steer)
       COMPREPLY=( $(compgen -W "--session --text --kind --profile --json" -- "${cur}") )

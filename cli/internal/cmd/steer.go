@@ -30,15 +30,20 @@ func RunOwnerLogin(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	codeFlag := fs.String("code", "", "8-character single-use pairing code from the AgentCote dashboard")
 	urlFlag := fs.String("url", "", "AgentCote hub URL (defaults to active profile)")
+	clearFlag := fs.Bool("clear", false, "remove the saved owner login and signing key from this computer")
 	profileFlag := fs.String("profile", "", "profile name")
 	setUsage(fs,
-		"cote owner-login --code <XXXX-XXXX> [--url <hub-url>] [--profile <name>]",
-		"Redeem a single-use PC pairing code from the AgentCote dashboard and save an owner token in the local keyring.",
-		"  cote owner-login --code ABCD-EFGH\n  cote owner-login --url https://cote.example.com --code ABCD-EFGH",
+		"cote owner-login (--code <XXXX-XXXX> | --clear) [--url <hub-url>] [--profile <name>]",
+		"Redeem a single-use PC pairing code from the AgentCote dashboard and save an owner token in the local keyring. Programs you run on this computer can read it; `cote console` doesn't save one.",
+		"  cote owner-login --code ABCD-EFGH\n  cote owner-login --clear\n  cote owner-login --url https://cote.example.com --code ABCD-EFGH",
 	)
 
 	if done, code := parseFlags(fs, args); done {
 		return code
+	}
+
+	if *clearFlag {
+		return clearOwnerCredentials(*profileFlag, stdout, stderr)
 	}
 
 	pairingCode := strings.TrimSpace(*codeFlag)
@@ -106,7 +111,36 @@ func RunOwnerLogin(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "✓ Owner token saved for profile %q.\n", profileName)
 	}
 	fmt.Fprintln(stdout, "You can now run `cote ls` across all workspaces and `cote steer --session <id> --text \"...\"`.")
+	fmt.Fprintln(stdout, savedCredentialNote)
 	return 0
+}
+
+const savedCredentialNote = "Note: programs you run on this computer, including agents, can read this and act as you. " +
+	"`cote console` doesn't save it. Remove it with `cote owner-login --clear`."
+
+// clearOwnerCredentials removes what lets this computer act as the owner. The
+// pinned key and the rule that messages must be signed stay as they are.
+func clearOwnerCredentials(profileFlag string, stdout, stderr io.Writer) int {
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintf(stderr, "error: load config: %v\n", err)
+		return 1
+	}
+	name := resolveProfileName(cfg, profileFlag)
+	code := 0
+	for _, c := range []struct{ what, id string }{
+		{"owner login", ownerSecretKey(name)},
+		{"signing key", signingSeedKeyPrefix + name},
+	} {
+		if err := secrets.Delete(c.id); err != nil {
+			fmt.Fprintf(stderr, "error: the saved %s was not removed: %v\n", c.what, err)
+			code = 1
+		}
+	}
+	if code == 0 {
+		fmt.Fprintf(stdout, "✓ Removed the saved owner login and signing key for profile %q.\n", name)
+	}
+	return code
 }
 
 // RunSteer implements `cote steer --session <id> --text "..." [--kind instruction|answer] [--profile <name>] [--json]`.

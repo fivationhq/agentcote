@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/coteclient"
+	"agentcote/cli/internal/secrets"
 )
 
 func TestOwnerLoginLsWatchAndSteer(t *testing.T) {
@@ -89,6 +92,9 @@ func TestOwnerLoginLsWatchAndSteer(t *testing.T) {
 	if !strings.Contains(out.String(), "owner@example.com") {
 		t.Fatalf("expected email in owner-login output, got %q", out.String())
 	}
+	if !strings.Contains(out.String(), "cote owner-login --clear") {
+		t.Fatalf("expected a note about the saved login, got %q", out.String())
+	}
 
 	// 3. cote ls prints active session table
 	out.Reset()
@@ -130,5 +136,84 @@ func TestOwnerLoginLsWatchAndSteer(t *testing.T) {
 	}
 	if gotAuth != "Bearer owner-jwt-123" || gotSession != "sess_1" || gotKind != "instruct" || gotBody != "Run go test" {
 		t.Fatalf("unexpected steer request: auth=%q sess=%q kind=%q body=%q", gotAuth, gotSession, gotKind, gotBody)
+	}
+}
+
+func TestSessionsTableCleansEveryField(t *testing.T) {
+	evil := "x\x1b[2J\x1b]0;title\x07\u009b1Ay"
+	var out bytes.Buffer
+	printSessionsTable(&out, []coteclient.SessionSummary{
+		{ID: evil, ProjectTitle: evil, State: evil, Harness: evil, NodeLabel: evil, LastEventAt: evil, OpenRequest: map[string]any{"summary": evil}},
+		{ID: "s2", ProjectKey: evil, Machine: evil, OpenRequest: evil},
+	}, time.Now())
+	if strings.ContainsAny(out.String(), "\x1b\x07\u009b") {
+		t.Fatalf("control codes reach the terminal: %q", out.String())
+	}
+	if !strings.Contains(out.String(), "x1Ay") {
+		t.Fatalf("the text itself is missing: %q", out.String())
+	}
+}
+
+// ownerCreds saves a login, a signing key and a pinned key the way the real commands leave them.
+func ownerCreds(t *testing.T) {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("COTE_SECRETS_BACKEND", "file")
+	cfg := &config.Config{Default: "prod", Profiles: map[string]config.Profile{
+		"prod": {HubURL: "https://cote.example.com", OwnerPubKey: "pub", OwnerKeyID: "id", RequireSignedControl: true},
+	}}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"owner:prod", "signing-seed:prod", "claude-code/node1"} {
+		if err := secrets.Store(id, "demo"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestOwnerLoginClear(t *testing.T) {
+	ownerCreds(t)
+	for i := 0; i < 2; i++ { // the second time there is nothing to remove
+		var out, errBuf bytes.Buffer
+		if code := RunOwnerLogin([]string{"--clear"}, &out, &errBuf); code != 0 {
+			t.Fatalf("run %d: exit %d, %s", i+1, code, errBuf.String())
+		}
+		if want := "✓ Removed the saved owner login and signing key for profile \"prod\".\n"; out.String() != want {
+			t.Fatalf("output %q", out.String())
+		}
+	}
+	for id, kept := range map[string]bool{"owner:prod": false, "signing-seed:prod": false, "claude-code/node1": true} {
+		if v, _ := secrets.Load(id); (v != "") != kept {
+			t.Errorf("%s: value %q, kept should be %v", id, v, kept)
+		}
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := cfg.Profiles["prod"]; p.OwnerPubKey != "pub" || p.OwnerKeyID != "id" || !p.RequireSignedControl {
+		t.Errorf("the signature rule must stay: %+v", p)
+	}
+}
+
+func TestOwnerLoginClearReportsFailure(t *testing.T) {
+	ownerCreds(t)
+	path := filepath.Join(config.ConfigDir(), "secrets.json")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var out, errBuf bytes.Buffer
+	if code := RunOwnerLogin([]string{"--clear"}, &out, &errBuf); code != 1 || out.Len() != 0 {
+		t.Fatalf("exit %d, output %q", code, out.String())
+	}
+	for _, want := range []string{"owner login", "signing key"} {
+		if !strings.Contains(errBuf.String(), want) {
+			t.Errorf("stderr doesn't name the %s: %q", want, errBuf.String())
+		}
 	}
 }

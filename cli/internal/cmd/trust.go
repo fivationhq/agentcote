@@ -199,6 +199,7 @@ func RunTrust(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if unlocked {
 		fmt.Fprintln(stdout, "  Local signing seed unlocked in keychain (`cote steer` will sign messages automatically).")
+		fmt.Fprintln(stdout, "  "+savedCredentialNote)
 	}
 	return 0
 }

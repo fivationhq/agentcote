@@ -173,10 +173,12 @@ Continuously refreshes the `cote ls` session table in the terminal (minimum inte
 ## `cote owner-login`
 
 ```bash
-cote owner-login --code <XXXX-XXXX> [--url <hub-url>] [--profile <name>]
+cote owner-login (--code <XXXX-XXXX> | --clear) [--url <hub-url>] [--profile <name>]
 ```
 
 Redeems a single-use 8-character pairing code generated on `#/account` (`POST /api/cote/auth/qr/redeem`) and stores the owner auth token in the credential store under `owner:<profile>`, enabling `cote ls` across all workspaces and `cote steer`.
+
+Programs you run on this computer, including agents, can read the saved login and act as you. `--clear` removes it together with a signing key saved by `cote trust --unlock-passphrase`. The pinned owner key and the rule that messages must be signed stay.
 
 ## `cote steer`
 

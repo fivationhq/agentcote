@@ -59,7 +59,7 @@ func Load(id string) (string, error) {
 	return strings.TrimRight(out.String(), "\r\n"), nil
 }
 
-// Delete removes a secret by id.
+// Delete removes a secret by id. An id that isn't there is not an error.
 func Delete(id string) error {
 	if id == "" {
 		return errors.New("secret id is required")
@@ -69,6 +69,10 @@ func Delete(id string) error {
 	}
 	cmd := exec.Command("security", "delete-generic-password", "-s", keychainService, "-a", id)
 	if out, err := cmd.CombinedOutput(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 44 { // errSecItemNotFound: nothing to delete
+			return nil
+		}
 		return fmt.Errorf("keychain delete: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil

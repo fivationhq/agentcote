@@ -107,6 +107,10 @@ func TestTrustModeAndStrictInboxVerification(t *testing.T) {
 	// 1. `cote trust --require-signed --unlock-passphrase`
 	t.Setenv("TEST_SIGN_PASS", "test-passphrase-123")
 	var out, errBuf bytes.Buffer
+	if code := RunTrust([]string{"--unlock-passphrase", "--passphrase-env", "TEST_SIGN_PASS"}, nil, &out, &errBuf); code != 0 || !strings.Contains(out.String(), "cote owner-login --clear") {
+		t.Fatalf("expected a note about the saved key: exit %d, %q", code, out.String())
+	}
+	out.Reset()
 	code := RunTrust([]string{"--require-signed", "--unlock-passphrase", "--passphrase-env", "TEST_SIGN_PASS", "--json"}, nil, &out, &errBuf)
 	if code != 0 {
 		t.Fatalf("RunTrust failed (%d): %s", code, errBuf.String())
