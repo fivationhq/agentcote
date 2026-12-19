@@ -109,6 +109,9 @@ func (d *delivery) waitForAnswer() *coteclient.LeaseResult {
 			lastReply = time.Now()
 			for _, m := range res.Messages {
 				if m.Kind == "answer" {
+					if !d.reload() { // changed while the hub was replying
+						return nil
+					}
 					res.Messages = []coteclient.LeasedMessage{m}
 					return res
 				}

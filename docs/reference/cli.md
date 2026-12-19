@@ -191,7 +191,7 @@ See, answer and steer every session from one terminal. It signs in each time it 
 | `?`, `quit` | Help; leave |
 
 - A session keeps its number until you close the console.
-- If the session's question was already open in its own terminal before the console was, the console says so: your answer then arrives when the turn ends.
+- If the session's question was already open in its own terminal before the console was, the console warns you when you answer: your answer then arrives when the turn ends.
 - Pasted text stays one message. In a terminal that doesn't mark pasted text, only its first line is sent.
 - A message is sent only if the session is still as you last saw it: same project, same open question. Otherwise nothing is sent and the console shows the session again.
 - Permission prompts, calls with several questions, and questions of 2000 characters or more have to be answered in the session's own terminal.
@@ -264,7 +264,7 @@ Claude Code's hook for a question (`PreToolUse` on `AskUserQuestion`); you never
 - a [`cote console`](#cote-console) is open;
 - Claude asked one question, not several at once, and not a text of 2000 characters or more.
 
-While it waits, the session shows "Waiting for an answer in cote console. Esc skips the question." Your answer from the console or the dashboard goes straight to Claude. The wait ends without an answer when you close the console, when the question is closed, after 10 minutes, after 10 seconds without a connection to the hub, or when the machine goes back to `monitor` mode. Claude Code then asks in the session's own terminal, as it does without a console.
+While it waits, the session shows "Waiting for an answer in cote console. Esc skips the question." Your answer from the console or the dashboard goes straight to Claude. The wait ends without an answer when you close the console, when the question is closed, after 10 minutes, after 10 seconds without a connection to the hub, or when you change the machine's settings: back to `monitor` mode, another hub, or another workspace for this folder. Claude Code then asks in the session's own terminal, as it does without a console.
 
 It **always exits 0**. In `control` mode it gives the hub up to 6 seconds to take the question, because the hub sends its alerts first. Signed control (`require_signed_control`) applies to these answers too.
 

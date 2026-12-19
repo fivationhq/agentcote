@@ -279,7 +279,8 @@ func TestAskHookTiming(t *testing.T) {
 		t.Fatal(err)
 	}
 	hook := f.Hooks["PreToolUse"][0].Hooks[0]
-	if hook.Command != "cote ask --harness claude-code || cote emit --harness claude-code --from-hook PreToolUse" || time.Duration(hook.Timeout)*time.Second < askMax+15*time.Second {
+	// Besides the wait, at worst: sign in, report, two checks that each sign in again, confirm.
+	if hook.Command != "cote ask --harness claude-code || cote emit --harness claude-code --from-hook PreToolUse" || time.Duration(hook.Timeout)*time.Second < askMax+askPoll+9*askSend {
 		t.Errorf("hook %+v must outlast the wait of %v", hook, askMax)
 	}
 }
@@ -336,5 +337,38 @@ func TestAskHookWithOlderCLI(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(dir + "/got"); string(got) != "the question" {
 		t.Errorf("reported %q", got)
+	}
+}
+
+// What the owner of the machine changes while a check is on its way counts for the answer it brings.
+func TestAskRefusesAnAnswerAfterALocalChange(t *testing.T) {
+	profiles := func(change func(*config.Profile)) func() {
+		return func() {
+			cfg, _ := config.Load()
+			for name, p := range cfg.Profiles {
+				change(&p)
+				cfg.Profiles[name] = p
+			}
+			_ = cfg.Save()
+		}
+	}
+	rules := func(text string) func() {
+		return func() { _ = os.WriteFile(config.ConfigDir()+"/rules.yaml", []byte(text), 0o600) }
+	}
+	for name, change := range map[string]func(){
+		"monitor mode":      profiles(func(p *config.Profile) { p.ModeCap = config.ModeMonitor }),
+		"another hub":       profiles(func(p *config.Profile) { p.HubURL = "https://cote.example.com" }),
+		"folder ignored":    rules("- match: \"*\"\n  workspace: ignore\n"),
+		"another workspace": rules("- match: \"*\"\n  workspace: Globex\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newAskHub(t, "control", func(int) (int, map[string]any) {
+				change()
+				return 200, waiting(false, true, answerMsg("Yes"))
+			})
+			if out := ask(t, askIn); out != "" || len(h.leases) != 1 || len(h.acked) != 0 {
+				t.Fatalf("output %q after %d checks, confirmed %v", out, len(h.leases), h.acked)
+			}
+		})
 	}
 }

@@ -189,7 +189,7 @@ type delivery struct {
 	client  *coteclient.Client
 	token   string
 	renew   func() (string, error) // signs in again, for when the token runs out
-	reload  func() bool            // reads the local settings again; false if they no longer allow control
+	reload  func() bool            // reads the local settings again; false if they no longer allow control from this hub and workspace
 	profile *config.Profile        // nil in headless mode
 	mode    string
 	event   coteclient.Event
@@ -316,11 +316,11 @@ func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start t
 		if err != nil {
 			return false
 		}
-		if d.profile, err = cfg.Active(profileFlag); err != nil {
+		if d.profile, err = cfg.Active(profileFlag); err != nil || d.profile.HubURL != profile.HubURL {
 			return false
 		}
-		_, _, mode := rules.ResolveMatch(list, effDir, remote)
-		return rules.EffectiveMode(mode, d.profile.ModeCap) == config.ModeControl
+		ws, status, mode := rules.ResolveMatch(list, effDir, remote)
+		return status == rules.StatusMatched && ws == workspace && rules.EffectiveMode(mode, d.profile.ModeCap) == config.ModeControl
 	}
 	return d
 }
