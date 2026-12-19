@@ -91,9 +91,9 @@ func TestTOTPZeroSMTPSetupLoginRecoveryAndLockout(t *testing.T) {
 		t.Fatalf("setup token should still be valid after bad TOTP code, got %d", infoSt2)
 	}
 
-	// 4. Valid TOTP code (using curStep-1 so curStep is available immediately for login!) -> 200 + 8 recovery codes
+	// 4. Valid TOTP code (login uses curStep+1: both codes stay valid if a 30-second mark passes meanwhile) -> 200 + 8 recovery codes
 	curStep := time.Now().Unix() / 30
-	setupCode := computeTestTOTP(t, secret, curStep-1)
+	setupCode := computeTestTOTP(t, secret, curStep)
 
 	okSt, okBody := hub.Anon.Do(http.MethodPost, "/api/cote/setup", map[string]any{
 		"token":       token,
@@ -132,7 +132,7 @@ func TestTOTPZeroSMTPSetupLoginRecoveryAndLockout(t *testing.T) {
 		t.Fatalf("unexpected mfa-methods response: %d %v", methSt, methBody)
 	}
 
-	// 6. Login with password -> 401 { mfaId } -> POST /api/cote/auth/totp with curStep -> 200 { token }
+	// 6. Login with password -> 401 { mfaId } -> POST /api/cote/auth/totp with curStep+1 -> 200 { token }
 	pwSt, pwBody := hub.Anon.Do(http.MethodPost, "/api/collections/users/auth-with-password", map[string]any{
 		"identity": "owner@example.com",
 		"password": "StrongPassword123!",
@@ -145,7 +145,7 @@ func TestTOTPZeroSMTPSetupLoginRecoveryAndLockout(t *testing.T) {
 		t.Fatalf("missing mfaId: %v", pwBody)
 	}
 
-	loginCode := computeTestTOTP(t, secret, curStep)
+	loginCode := computeTestTOTP(t, secret, curStep+1)
 	totpSt, totpBody := hub.Anon.Do(http.MethodPost, "/api/cote/auth/totp", map[string]any{
 		"mfaId": mfaID1,
 		"code":  loginCode,

@@ -28,7 +28,7 @@ func TestAccountSecurityEndpoints(t *testing.T) {
 	}
 	secret1, _ := initBody["secret"].(string)
 	curStep := time.Now().Unix() / 30
-	setupCode := computeTestTOTP(t, secret1, curStep-1)
+	setupCode := computeTestTOTP(t, secret1, curStep)
 
 	setupSt, setupBody := hub.Anon.Do(http.MethodPost, "/api/cote/setup", map[string]any{
 		"token":       token,
@@ -54,7 +54,7 @@ func TestAccountSecurityEndpoints(t *testing.T) {
 	mfaID, _ := pwBody["mfaId"].(string)
 	loginSt, loginBody := hub.Anon.Do(http.MethodPost, "/api/cote/auth/totp", map[string]any{
 		"mfaId": mfaID,
-		"code":  computeTestTOTP(t, secret1, curStep),
+		"code":  computeTestTOTP(t, secret1, curStep+1),
 	})
 	if loginSt != http.StatusOK {
 		t.Fatalf("owner TOTP login failed: %d %v", loginSt, loginBody)
@@ -178,7 +178,7 @@ func TestAccountSecurityEndpoints(t *testing.T) {
 	rotConfSt, rotConfBody := owner.Do(http.MethodPost, "/api/cote/account/totp/confirm", map[string]any{
 		"current_password": "NewPassword123!",
 		"totp_secret":      secret2,
-		"totp_code":        computeTestTOTP(t, secret2, curStep-1),
+		"totp_code":        computeTestTOTP(t, secret2, curStep),
 	})
 	if rotConfSt != http.StatusOK {
 		t.Fatalf("totp/confirm failed: %d %v", rotConfSt, rotConfBody)
@@ -203,7 +203,7 @@ func TestAccountSecurityEndpoints(t *testing.T) {
 	}
 	if st, _ := hub.Anon.Do(http.MethodPost, "/api/cote/auth/totp", map[string]any{
 		"mfaId": mfaID2,
-		"code":  computeTestTOTP(t, secret2, curStep),
+		"code":  computeTestTOTP(t, secret2, curStep+1),
 	}); st != http.StatusOK {
 		t.Fatalf("expected new TOTP secret to succeed on login, got %d", st)
 	}
