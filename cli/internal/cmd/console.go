@@ -287,7 +287,10 @@ func (c *consoleLoop) run(ctx context.Context, poll time.Duration) int {
 	fmt.Fprintf(c.t, "%d %s, %s you. Type ? for help.\n\n", len(list), many(len(list), "session", "sessions"), count)
 	c.table()
 
-	lines := make(chan consoleLine)
+	// Room for many lines: reading must go on while a message is being sent, or
+	// the rest of a paste looks as if it was typed after it.
+	// ponytail: a longer paste could block again; a queue without a limit would fix that.
+	lines := make(chan consoleLine, 1000)
 	stop := make(chan struct{})
 	defer close(stop)
 	go func() {
@@ -438,7 +441,7 @@ func (c *consoleLoop) send(m consoleSend) (code int, done bool) {
 			note = "\nIt is read when the turn ends."
 		default:
 			if m.Kind == "answer" && !waiting {
-				note = "\nThe question is already open in its own terminal. Answer it there too, or it stays there; yours arrives when the turn ends."
+				note = "\nThe question may already be open in its own terminal. If so, answer it there too, or it stays there; yours then arrives when the turn ends."
 			}
 		}
 		c.say(fmt.Sprintf("Queued for %s: %s%s", m.Label, oneLine(m.Body), note))

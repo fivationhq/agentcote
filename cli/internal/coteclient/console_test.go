@@ -151,6 +151,18 @@ func TestSendExpectedLostReply(t *testing.T) {
 	}
 }
 
+// Something between here and the hub may answer 200 without the hub having queued anything.
+func TestSendExpectedNeedsAMessageID(t *testing.T) {
+	for _, body := range []string{`{}`, `{"message_id":"m1`, ``} {
+		hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
+		_, err := New(hub.URL, time.Second).SendExpected("t", signing.Envelope{SessionID: "s", Kind: "instruct", Body: "x"}, "p", "")
+		hub.Close()
+		if !errors.Is(err, ErrNoReply) {
+			t.Errorf("%q: got %v", body, err)
+		}
+	}
+}
+
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

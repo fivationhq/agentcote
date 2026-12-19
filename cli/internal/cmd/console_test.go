@@ -469,7 +469,7 @@ func TestConsoleOldHubBeforeSignIn(t *testing.T) {
 
 // A session whose own dialog is already open doesn't see the answer until its turn ends.
 func TestConsoleSaysWhenNothingWaits(t *testing.T) {
-	const late = "already open in its own terminal"
+	const late = "may already be open in its own terminal"
 	for _, waiting := range []bool{false, true} {
 		h := newFakeConsoleHub(t, false)
 		h.waiting = waiting
@@ -526,5 +526,25 @@ func TestConsoleRefusesALineBegunBeforeTheChange(t *testing.T) {
 	r.exit(0)
 	if n := len(h.messages()); n != 1 {
 		t.Fatalf("sent %v", h.messages())
+	}
+}
+
+// The terminal reads 256 bytes at a time, and a message takes a while to send:
+// the lines after that are still part of the paste.
+func TestConsoleLongUnmarkedPasteSendsOneMessage(t *testing.T) {
+	h := newFakeConsoleHub(t, false)
+	h.sessions = []coteclient.SessionSummary{sess("a", nil), sess("b", nil)}
+	h.delay = 100 * time.Millisecond
+	r := runTestConsole(t, h, false)
+	r.expect("demo-b")
+	rest := strings.Repeat("\r2 "+strings.Repeat("x", 150), 5)
+	r.enter("1 review this" + rest)
+	r.expect("Queued for demo-a: review this")
+	time.Sleep(700 * time.Millisecond) // more than five sends would take
+	r.enter("quit")
+	r.exit(0)
+	refused := strings.Count(r.out.String(), "Nothing was sent. This line came in together")
+	if n := len(h.messages()); n != 1 || refused != 5 {
+		t.Fatalf("sent %d messages, refused %d lines", n, refused)
 	}
 }

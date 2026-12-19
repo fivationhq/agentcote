@@ -762,8 +762,12 @@ func (c *Client) SendExpected(token string, env signing.Envelope, projectID, req
 	if status == http.StatusConflict {
 		return false, ErrSessionChanged
 	}
-	if _, err = parseMessageReply(status, raw); err != nil {
+	id, err := parseMessageReply(status, raw)
+	if err != nil {
 		return false, err
+	}
+	if id == "" { // not the hub's own reply, or only part of it
+		return false, ErrNoReply
 	}
 	var reply struct {
 		Waiting bool `json:"waiting"`
