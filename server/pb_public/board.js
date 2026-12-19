@@ -2341,6 +2341,7 @@ export function resourceDetailLine(r) {
     const gpus = Array.isArray(d.gpus) && d.gpus.length ? ` · GPUs: ${d.gpus.map((g) => `${g.name}${g.vram_gb ? ` (${g.vram_gb}GB)` : ''}`).join(', ')}` : '';
     return `${[d.os, d.arch].filter(Boolean).join('/')} · ${d.cpus || '?'} CPUs · ${d.ram_gb || '?'} GB RAM${gpus}`;
   }
+  if (r.kind === 'hosted_model') return [d.runtime, 'runs in the cloud'].filter(Boolean).join(' · ');
   if (r.kind === 'local_model') return [d.runtime, d.loaded ? 'loaded' : 'idle'].filter(Boolean).join(' · ');
   return '';
 }

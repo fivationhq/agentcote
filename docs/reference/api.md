@@ -90,7 +90,7 @@ These routes are new in 1.1. Node routes for chat, peers, memory and claims take
 | `POST /api/cote/claim` | node | Claim a branch or file for `ttl_min` minutes (default 30, at most 240) |
 | `POST /api/cote/claim/release` | node | Release a claim |
 | `POST /api/cote/resources/report` | node | Report hardware, local models, CLIs, API-key presence, quotas, session items and the machine's own limits. Sends `X-Cote-Install`; a node keeps its first installation id, and a report with a different valid id gets `409 installation_mismatch` (a missing or malformed id is not refused yet, see [known issues](../known-issues.md)) |
-| `GET /api/cote/resources` | owner | Resources and limits for the Resources page. Rows of revoked or deleted machines and archived rows are left out unless `gone=1` |
+| `GET /api/cote/resources` | owner | Resources and limits for the Resources page. Models that Ollama runs in its cloud have the kind `hosted_model`. Rows of revoked or deleted machines and archived rows are left out unless `gone=1` |
 | `POST /api/cote/resources/edit` | owner | Edit a limit or label (held until a newer report for that field) |
 | `POST /api/cote/resources/merge` | owner | Show two rows as one (display only; access still comes from each node's reports) |
 | `POST /api/cote/resources/quota` | owner | Set a plan limit by hand |

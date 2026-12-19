@@ -375,7 +375,9 @@ function buildInventory(app, q) {
     let win = current.includes(target) ? target : current[0];
     for (const m of current) if (parseTime(m.getString("value_updated_at"), 0) > parseTime(win.getString("value_updated_at"), 0)) win = m;
 
-    const kind = target.getString("kind");
+    const details = jsonField(target, "details");
+    // Ollama also lists models it runs in its cloud: stored with the local ones, shown as their own kind.
+    const kind = target.getString("kind") === "local_model" && details && details.hosted === true ? "hosted_model" : target.getString("kind");
     const scope = target.getString("scope");
     let gKey = "";
     if (scope === "machine") gKey = target.getString("installation");
@@ -400,7 +402,7 @@ function buildInventory(app, q) {
     const item = {
       id: target.id, key: target.getString("key"), kind, scope,
       installation: target.getString("installation"), label: target.getString("label"), name: target.getString("name"),
-      details: jsonField(target, "details"), hub_approval: target.getString("hub_approval"),
+      details, hub_approval: target.getString("hub_approval"),
       merged_into: target.getString("merged_into"), merged_from: recs.filter((m) => m.id !== target.id).map((m) => m.id),
       first_seen: target.getString("first_seen"), last_seen: target.getString("last_seen"), archived: gone || target.getBool("archived"),
     };
@@ -432,7 +434,7 @@ function buildInventory(app, q) {
     accounts, machines,
     summary: {
       machines_reporting: machines.length, gpus,
-      local_models: count((i) => i.kind === "local_model"), in_use: count((i) => i.status === "in_use"),
+      local_models: count((i) => i.kind === "local_model"), hosted_models: count((i) => i.kind === "hosted_model"), in_use: count((i) => i.status === "in_use"),
       exhausted: count((i) => i.status === "exhausted"), plans: count((i) => i.kind === "plan"),
     },
   };

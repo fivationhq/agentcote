@@ -1000,6 +1000,31 @@ func TestRevokedMachineIsHiddenButKept(t *testing.T) {
 	}
 }
 
+func TestHostedModelsAreNotLocal(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := mustCreate(t, owner, "workspaces", map[string]any{"name": "Acme", "status_interval_min": 15})
+	n, _ := hub.NewNode(t, ws)
+	// An older CLI sends no flag: the next report from a new one reclassifies the same row.
+	report(n, instA, map[string]any{"local_models": []any{map[string]any{"runtime": "ollama", "name": "demo-hosted"}}})
+	if st, b := report(n, instA, map[string]any{"local_models": []any{
+		map[string]any{"runtime": "ollama", "name": "demo-local", "hosted": "false"},
+		map[string]any{"runtime": "ollama", "name": "demo-hosted", "hosted": true},
+	}}); st != 200 {
+		t.Fatalf("report: %d %v", st, b)
+	}
+	sum := getRes(t, owner, "")["summary"].(map[string]any)
+	if sum["local_models"] != float64(1) || sum["hosted_models"] != float64(1) {
+		t.Fatalf("summary: %v", sum)
+	}
+	for kind, want := range map[string]string{"local_model": "demo-local", "hosted_model": "demo-hosted"} {
+		items := machineByInst(t, getRes(t, owner, "?kind="+kind), instA)["items"].([]any)
+		if len(items) != 1 || items[0].(map[string]any)["name"] != want || items[0].(map[string]any)["kind"] != kind {
+			t.Fatalf("kind=%s: want only %s, got %v", kind, want, items)
+		}
+	}
+}
+
 func planReport(pct int) map[string]any {
 	return map[string]any{"quotas": []any{map[string]any{"harness": "claude-code", "plan": "Pro", "remaining_pct": pct}}}
 }

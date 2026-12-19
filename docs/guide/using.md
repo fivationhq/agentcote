@@ -177,9 +177,10 @@ cote resources quota --harness claude-code --used 42 --resets 2d --push
 cote resources add --name "Google Colab" --credits "84 CU" --push
 ```
 
-- **What leaves the machine.** Hardware specs, local model and CLI names, the names of API-key variables that are set (never their values), plan usage, credits and notes. For Claude Code and Codex, `quota` also sends a hash of the local account id, so machines on one account share one plan row (a Codex Team workspace shares one row for all seats).
+- **What leaves the machine.** Hardware specs, local model names (including cloud models that Ollama lists), CLI names, the names of API-key variables that are set (never their values), plan usage, credits and notes. For Claude Code and Codex, `quota` also sends a hash of the local account id, so machines on one account share one plan row (a Codex Team workspace shares one row for all seats).
 - **Limits show their source and age.** A reported plan percentage is marked stale after its refresh interval (default 60 minutes). If you edit a value on the Resources page, your edit holds until a newer report arrives. Credits and other non-percentage values don't track this reliably yet ([known issues](../known-issues.md)).
 - `scan --push` also sends the machine's own limits (collaboration level, control mode, signing), which the Security page shows. `cote collab set`, `cote mode set` and `cote trust` also try to send them right away (with a 2-second limit).
+- Models that Ollama lists but runs in its cloud are shown as hosted models, separate from the local ones.
 - Items a machine stops reporting are archived after 30 days. When you revoke a machine or delete it (or its workspace), its items are hidden right away; after a delete or **Prune revoked**, the hub removes them within about five minutes. A plan account that no machine uses any more is hidden, and removed once it hasn't been reported for 30 days. A machine that is still enrolled in another workspace keeps its items. **Show gone** lists hidden items until they are removed.
 
 ## Opt-in control (P2)

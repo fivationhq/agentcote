@@ -6980,7 +6980,7 @@ function renderChat(initialRoomId = '') {
   };
 }
 
-const RESOURCE_KINDS = [['hardware', 'Hardware'], ['local_model', 'Local model'], ['cloud_cli', 'Cloud CLI'], ['api', 'API'], ['plan', 'Plan'], ['credit', 'Credit']];
+const RESOURCE_KINDS = [['hardware', 'Hardware'], ['local_model', 'Local model'], ['hosted_model', 'Hosted model'], ['cloud_cli', 'Cloud CLI'], ['api', 'API'], ['plan', 'Plan'], ['credit', 'Credit']];
 const RESOURCE_STATUSES = [['available', 'Available'], ['in_use', 'In use'], ['exhausted', 'Exhausted'], ['unknown', 'Unknown']];
 
 function toLocalInput(iso) {
@@ -7142,6 +7142,7 @@ function renderResources(query) {
           stat(sum.machines_reporting, 'Machines reporting'),
           stat(sum.gpus, 'GPUs'),
           stat(sum.local_models, 'Local models'),
+          stat(sum.hosted_models, 'Hosted models'),
           stat(sum.in_use, 'In use'),
           stat(sum.exhausted, 'Exhausted'),
           stat(sum.plans, 'Plans'),

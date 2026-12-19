@@ -369,13 +369,27 @@ func RunResources(args []string, stdout, stderr io.Writer) int {
 			for _, g := range report.Hardware.GPUs {
 				fmt.Fprintf(stdout, "  GPU: %s (%d GB)\n", g.Name, g.VRAMGB)
 			}
-			fmt.Fprintf(stdout, "Local LLM models: %d\n", len(report.LocalModels))
+			var local, hosted []coteclient.LocalModelInfo
 			for _, m := range report.LocalModels {
-				loaded := ""
-				if m.Loaded {
-					loaded = " [in use]"
+				if m.Hosted {
+					hosted = append(hosted, m)
+				} else {
+					local = append(local, m)
 				}
-				fmt.Fprintf(stdout, "  - %s: %s%s\n", m.Runtime, m.Name, loaded)
+			}
+			printModels := func(title string, models []coteclient.LocalModelInfo) {
+				fmt.Fprintf(stdout, "%s: %d\n", title, len(models))
+				for _, m := range models {
+					loaded := ""
+					if m.Loaded {
+						loaded = " [in use]"
+					}
+					fmt.Fprintf(stdout, "  - %s: %s%s\n", m.Runtime, m.Name, loaded)
+				}
+			}
+			printModels("Local LLM models", local)
+			if len(hosted) > 0 {
+				printModels("Hosted models (run in the cloud)", hosted)
 			}
 			fmt.Fprintf(stdout, "Cloud/dev CLIs: %d · APIs configured (presence only): %d\n", len(report.CloudTools), len(report.APIAccess))
 			if *pushFlag {

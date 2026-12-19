@@ -13,6 +13,7 @@ import {
   resourceFiltersToQuery,
   resourceValueLine,
   renderResourceRow,
+  resourceDetailLine,
   resourcesEmptyState,
   resourceEditBody,
   renderSecurityOverview,
@@ -1521,6 +1522,11 @@ test('renderResourceRow shows hardware specs, model runtime, in-use and gone mar
   const gone = renderResourceRow(document, { kind: 'cloud_cli', name: 'demo-cli', archived: true, sessions: [] });
   assert.match(gone.textContent, /gone/);
   assert.doesNotMatch(renderResourceRow(document, { kind: 'cloud_cli', name: 'x', sessions: [] }).textContent, /gone/);
+});
+
+test('a hosted model row says it runs in the cloud, not idle on the machine', () => {
+  const line = resourceDetailLine({ kind: 'hosted_model', details: { runtime: 'ollama', hosted: true } });
+  assert.equal(line, 'ollama · runs in the cloud');
 });
 
 test('resourceValueLine shows the date when the reset is not today', () => {

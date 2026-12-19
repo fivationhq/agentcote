@@ -244,3 +244,33 @@ func TestParseResetTimestampAcceptsDays(t *testing.T) {
 		}
 	}
 }
+
+func TestScanSeparatesHostedOllamaModels(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/tags" {
+			_, _ = w.Write([]byte(`{"models":[
+				{"name":"demo-local:8b","size":5368709120},
+				{"name":"demo-hosted:latest","size":367,"remote_model":"demo-hosted","remote_host":"https://example.com:443"}]}`))
+		}
+	}))
+	defer srv.Close()
+	origOllama, origLM := ollamaBaseURL, lmStudioBaseURL
+	ollamaBaseURL, lmStudioBaseURL = srv.URL, "http://127.0.0.1:1"
+	t.Cleanup(func() { ollamaBaseURL, lmStudioBaseURL = origOllama, origLM })
+
+	var out, errOut strings.Builder
+	if code := RunResources([]string{"scan"}, &out, &errOut); code != 0 {
+		t.Fatalf("scan: %d %s", code, errOut.String())
+	}
+	for _, want := range []string{"Local LLM models: 1\n  - ollama: demo-local:8b\n", "Hosted models (run in the cloud): 1\n  - ollama: demo-hosted:latest\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in:\n%s", want, out.String())
+		}
+	}
+
+	raw, _ := json.Marshal(ProbeLocalResources().LocalModels)
+	want := `[{"runtime":"ollama","name":"demo-local:8b","size_gb":"5.0 GB"},{"runtime":"ollama","name":"demo-hosted:latest","hosted":true}]`
+	if string(raw) != want {
+		t.Fatalf("report:\n got %s\nwant %s", raw, want)
+	}
+}

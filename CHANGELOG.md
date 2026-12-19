@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Deleted and revoked machines leave the Resources and Security pages.** Deleting a workspace or machine left its hardware, models, CLIs, credits and limits on both pages under a short id, and they still counted in the totals. They are now hidden at once, and the hub deletes a deleted machine's rows within about five minutes, including rows left behind by earlier versions. A revoked machine's rows are hidden too, and deleted soon after you prune it. A plan account that no machine uses any more is hidden, and deleted once it hasn't been reported for 30 days. On the Resources page, "Show gone" lists hidden rows until they are deleted.
 - **A merged plan no longer shows a removed machine's last value.** The value now comes from machines that are still active, or from your own edit, and the machine filter finds the merged row.
+- **Hosted Ollama models no longer count as local.** Ollama lists its cloud models next to the ones on your machine. `cote resources scan` and the Resources page now show them separately as hosted models. `scan --json` keeps them in `local_models`, marked `"hosted": true`.
+
+### Upgrade notes
+
+- Upgrade the hub and the CLI, then run `cote resources scan --push` on each machine that uses Ollama's cloud models. Restart any running `cote resources scan --every`. Until every CLI on a machine is upgraded, its hosted models can still count as local.
 
 ## [1.1.0] - 2026-12-17
 

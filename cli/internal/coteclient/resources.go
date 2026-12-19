@@ -25,11 +25,13 @@ type HardwareInfo struct {
 	Source string    `json:"source,omitempty"`
 }
 
-// LocalModelInfo describes an installed or currently loaded local LLM model.
+// LocalModelInfo describes a model listed by a local runtime. Hosted marks one
+// that Ollama lists but runs in its cloud, not on this machine.
 type LocalModelInfo struct {
 	Runtime string `json:"runtime"`
 	Name    string `json:"name"`
 	Loaded  bool   `json:"loaded,omitempty"`
+	Hosted  bool   `json:"hosted,omitempty"`
 	SizeGB  string `json:"size_gb,omitempty"`
 }
 
@@ -144,8 +146,9 @@ func ProbeOllamaModels(baseURL string) []LocalModelInfo {
 	}
 	var tags struct {
 		Models []struct {
-			Name string `json:"name"`
-			Size int64  `json:"size"`
+			Name       string `json:"name"`
+			Size       int64  `json:"size"`
+			RemoteHost string `json:"remote_host"`
 		} `json:"models"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&tags); err != nil {
@@ -157,13 +160,14 @@ func ProbeOllamaModels(baseURL string) []LocalModelInfo {
 			continue
 		}
 		sizeStr := ""
-		if m.Size > 0 {
+		if m.Size > 0 && m.RemoteHost == "" { // a hosted model's size is only its manifest
 			sizeStr = fmt.Sprintf("%.1f GB", float64(m.Size)/(1<<30))
 		}
 		out = append(out, LocalModelInfo{
 			Runtime: "ollama",
 			Name:    m.Name,
 			Loaded:  loadedSet[m.Name],
+			Hosted:  m.RemoteHost != "",
 			SizeGB:  sizeStr,
 		})
 	}
