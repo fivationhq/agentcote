@@ -41,6 +41,7 @@ import {
   resourceEditBody,
   renderSecurityOverview,
   buildModerationPayload,
+  editedMessage,
 } from './board.js';
 import { REASONS, STATES, portfolioError, renderCounts, renderAsk, renderStopped, renderPortfolioProject, filterProjects, keepHistoryField } from './portfolio.js';
 import {
@@ -1833,18 +1834,13 @@ function renderBoard() {
           for (const s of enrichedSessions) {
             const match = (s.messages || []).find((m) => m && m.id === messageId);
             if (match) {
-              sigFields = await maybeSignControlPayload({
-                session_id: s.id,
-                kind: match.kind || 'instruct',
-                body: newBody,
-                choice: match.choice || '',
-              });
+              sigFields = await maybeSignControlPayload({ session_id: s.id, ...editedMessage(match, newBody) });
               break;
             }
           }
           await pb.send('/api/cote/message/update', {
             method: 'POST',
-            body: { message_id: messageId, body: newBody, ...sigFields },
+            body: { message_id: messageId, body: newBody, choice: '', ...sigFields },
           });
           showAlert(
             msgBox,
@@ -3954,15 +3950,10 @@ function renderProject(projectId, initialTab = '') {
               onEditMessage: async (messageId, newBody, btn) => {
                 try {
                   const match = (pendingBySession.get(s.id) || []).find((m) => m && m.id === messageId);
-                  const sigFields = await maybeSignControlPayload({
-                    session_id: s.id,
-                    kind: (match && match.kind) || 'instruct',
-                    body: newBody,
-                    choice: (match && match.choice) || '',
-                  });
+                  const sigFields = await maybeSignControlPayload({ session_id: s.id, ...editedMessage(match, newBody) });
                   await pb.send('/api/cote/message/update', {
                     method: 'POST',
-                    body: { message_id: messageId, body: newBody, ...sigFields },
+                    body: { message_id: messageId, body: newBody, choice: '', ...sigFields },
                   });
                   showAlert(
                     sessMsgBox,

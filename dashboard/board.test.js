@@ -46,6 +46,7 @@ import {
   formatQuotaReset,
   isResourceStale,
   buildModerationPayload,
+  editedMessage,
 } from './board.js';
 import {
   hexToBytes,
@@ -1635,4 +1636,13 @@ test('renderResourceRow titles with the owner label and tidies the os line', () 
   const hw = (d) => renderResourceRow(document, { kind: 'hardware', name: 'w', details: d, sessions: [] }).textContent;
   assert.match(hw({ os: 'darwin', cpus: 8 }), /darwin · 8 CPUs/);
   assert.match(hw({ os: 'darwin', arch: 'arm64', cpus: 8 }), /darwin\/arm64 · 8 CPUs/);
+});
+
+test('editedMessage drops the choice that the new text replaces', () => {
+  assert.deepEqual(editedMessage({ kind: 'answer', choice: 'Validation', body: 'Validation' }, 'Both'), {
+    kind: 'answer',
+    body: 'Both',
+    choice: '',
+  });
+  assert.deepEqual(editedMessage(undefined, 'Go on'), { kind: 'instruct', body: 'Go on', choice: '' });
 });

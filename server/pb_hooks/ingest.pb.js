@@ -289,6 +289,10 @@ routerAdd("POST", "/api/cote/event", (e) => {
       txApp.save(proj);
     }
 
+    if (evType === "heartbeat" && payloadObj.question_done === true) {
+      require(`${__hooks}/lib/questions.js`).closeAnswered(txApp, sess, clipStr(payloadObj.text, 2000));
+    }
+
     if (evType === "question" || evType === "permission.request") {
       const reqCol = txApp.findCollectionByNameOrId("requests");
       const reqRec = new Record(reqCol);

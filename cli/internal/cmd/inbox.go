@@ -465,6 +465,9 @@ func formatLeasedMessages(msgs []coteclient.LeasedMessage) string {
 		}
 		var lines []string
 		lines = append(lines, header)
+		if q := strings.Join(strings.Fields(SanitizePeerText(m.Question)), " "); q != "" && m.Kind == "answer" {
+			lines = append(lines, fmt.Sprintf("Your earlier question was: \"%s\"", q))
+		}
 		if strings.TrimSpace(m.Choice) != "" {
 			lines = append(lines, "Choice: "+strings.TrimSpace(m.Choice))
 		}

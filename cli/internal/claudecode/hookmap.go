@@ -99,10 +99,21 @@ func Map(event string, stdin []byte) (ev coteclient.Event, stdout string, ok boo
 		}, "", true
 
 	case "PostToolUse":
+		reminder := ""
 		if in.SessionID != "" && statusDue(in.SessionID, statusInterval()) {
-			return coteclient.Event{}, ReminderJSON, false
+			reminder = ReminderJSON
 		}
-		return coteclient.Event{}, "", false
+		if in.ToolName != "AskUserQuestion" {
+			return coteclient.Event{}, reminder, false
+		}
+		// The question was answered here, so it is no longer open on the hub.
+		// A heartbeat, because an older hub accepts it and ignores the payload.
+		text, _ := extractQuestion(in.ToolInput)
+		return coteclient.Event{
+			HarnessSessionID: in.SessionID,
+			Type:             "heartbeat",
+			Payload:          map[string]any{"question_done": true, "text": text},
+		}, reminder, true
 
 	default:
 		return coteclient.Event{}, "", false

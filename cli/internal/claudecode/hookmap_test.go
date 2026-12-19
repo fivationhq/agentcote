@@ -154,3 +154,25 @@ func TestStatusIntervalMinOneMinute(t *testing.T) {
 		t.Fatalf("COTE_STATUS_INTERVAL_MIN=0 -> %v, want 1m clamp", got)
 	}
 }
+
+func TestMapPostToolUseQuestionDone(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	in := []byte(`{"session_id":"sess-q","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":" Which split? ","options":[]}]}}`)
+
+	if err := TouchLastStatus("sess-q", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	ev, stdout, ok := Map("PostToolUse", in)
+	if !ok || stdout != "" || ev.Type != "heartbeat" || ev.HarnessSessionID != "sess-q" ||
+		ev.Payload["question_done"] != true || ev.Payload["text"] != "Which split?" {
+		t.Fatalf("got ok=%v stdout=%q ev=%+v", ok, stdout, ev)
+	}
+
+	// The status reminder still comes when it is due.
+	if err := TouchLastStatus("sess-q", time.Now().Add(-6*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, stdout, ok := Map("PostToolUse", in); !ok || stdout != expectedReminderJSON {
+		t.Fatalf("overdue: ok=%v stdout=%q", ok, stdout)
+	}
+}

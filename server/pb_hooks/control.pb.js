@@ -414,6 +414,7 @@ routerAdd("POST", "/api/cote/sessions/clear-stale", (e) => {
 
 routerAdd("POST", "/api/cote/lease", (e) => {
   const util = require(`${__hooks}/lib/util.js`);
+  const questions = require(`${__hooks}/lib/questions.js`);
   const node = util.nodeOrDeny(e);
 
   const body = e.requestInfo().body || {};
@@ -549,6 +550,7 @@ routerAdd("POST", "/api/cote/lease", (e) => {
         kind: m.getString("kind"),
         body: m.getString("body"),
         choice: m.getString("choice"),
+        question: questions.questionText(txApp, m),
         seq: m.getInt("seq"),
         created: m.getString("created"),
         sig_version: m.getString("sig_version"),

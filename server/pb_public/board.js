@@ -314,6 +314,11 @@ export function ageLabel(iso, now = Date.now()) {
   return `${days}d`;
 }
 
+// A queued message after the owner typed over it. The old choice goes: the new text replaces it.
+export function editedMessage(message, newBody) {
+  return { kind: (message && message.kind) || 'instruct', body: newBody, choice: '' };
+}
+
 export function renderPendingQueue(doc, messages, actions = {}) {
   const pending = (Array.isArray(messages) ? messages : [])
     .filter((m) => m && (m.status === 'queued' || m.status === 'leased' || m.status === 'ambiguous'))

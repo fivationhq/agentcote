@@ -97,10 +97,13 @@ type SigningKeyInfo struct {
 
 // LeasedMessage is a control message returned by POST /api/cote/lease.
 type LeasedMessage struct {
-	ID         string `json:"id"`
-	Kind       string `json:"kind"`
-	Body       string `json:"body"`
-	Choice     string `json:"choice"`
+	ID     string `json:"id"`
+	Kind   string `json:"kind"`
+	Body   string `json:"body"`
+	Choice string `json:"choice"`
+	// Question is the start of the question an answer belongs to. The signature
+	// doesn't cover it: it is context from the hub, not the owner's words.
+	Question   string `json:"question,omitempty"`
 	Seq        int    `json:"seq"`
 	Created    string `json:"created"`
 	SigVersion string `json:"sig_version,omitempty"`

@@ -3,6 +3,8 @@ package itest
 import (
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -213,5 +215,69 @@ func TestSessionsOwnerFields(t *testing.T) {
 	}
 	if _, ok := sess["last_status"]; ok {
 		t.Error("a node must not see last_status")
+	}
+}
+
+// lease returns the messages the node's session gets from an ordinary lease.
+func (r *consoleRig) lease(sid, key string) []map[string]any {
+	r.t.Helper()
+	st, body := r.node.Do(http.MethodPost, "/api/cote/lease", map[string]any{"harness_session_id": sid, "project_key": key})
+	if st != http.StatusOK {
+		r.t.Fatalf("lease: %d %v", st, body)
+	}
+	out := []map[string]any{}
+	for _, m := range body["messages"].([]any) {
+		out = append(out, m.(map[string]any))
+	}
+	return out
+}
+
+func TestLeaseCarriesQuestion(t *testing.T) {
+	r := newConsoleRig(t)
+	long := strings.Repeat("å", 400)
+	sess, proj, req := r.ask("s-1", demoAPI, "question", long)
+	r.send(sess, "answer", "yes", proj, req)
+	r.event("s-1", demoAPI, "turn.end", nil)
+	r.send(sess, "instruct", "Add tests", proj, "")
+
+	msgs := r.lease("s-1", demoAPI)
+	if len(msgs) != 2 {
+		t.Fatalf("want 2 messages, got %v", msgs)
+	}
+	if want := strings.Repeat("å", 300); msgs[0]["question"] != want {
+		t.Errorf("answer question = %v", msgs[0]["question"])
+	}
+	if msgs[1]["question"] != "" {
+		t.Errorf("instruction question = %v, want empty", msgs[1]["question"])
+	}
+}
+
+func TestQuestionDoneClosesRequest(t *testing.T) {
+	r := newConsoleRig(t)
+	sess, _, first := r.ask("s-1", demoAPI, "question", "First?")
+	_, _, second := r.ask("s-1", demoAPI, "question", "Second?")
+	_, _, perm := r.ask("s-1", demoAPI, "permission.request", "Bash ls")
+	check := func(step, f, s, p, state string) {
+		t.Helper()
+		got := []string{r.requestStatus(first), r.requestStatus(second), r.requestStatus(perm), r.list("sessions", `id="`+sess+`"`)[0]["state"].(string)}
+		if want := []string{f, s, p, state}; !slices.Equal(got, want) {
+			t.Errorf("%s: got %v, want %v", step, got, want)
+		}
+	}
+	done := func(text string) {
+		r.event("s-1", demoAPI, "heartbeat", map[string]any{"question_done": true, "text": text})
+	}
+	r.event("s-1", demoAPI, "heartbeat", nil)
+	check("plain heartbeat", "open", "open", "open", "needs_you")
+	done("Bash ls")
+	check("a permission prompt isn't a question", "open", "open", "open", "needs_you")
+	done("First?")
+	check("first done", "closed", "open", "open", "needs_you")
+
+	_, _, only := r.ask("s-2", demoAPI, "question", "Only?")
+	r.event("s-2", demoAPI, "heartbeat", map[string]any{"question_done": true, "text": "Only?"})
+	s2 := r.list("sessions", `harness_session_id="s-2"`)[0]
+	if r.requestStatus(only) != "closed" || s2["state"] != "working" {
+		t.Errorf("last question done: %s, state %v", r.requestStatus(only), s2["state"])
 	}
 }
