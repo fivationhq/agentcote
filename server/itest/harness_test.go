@@ -284,15 +284,24 @@ func startHub(t *testing.T) *Hub {
 
 func startHubWithEnv(t *testing.T, extraEnv map[string]string) *Hub {
 	t.Helper()
+	return startHubAt(t, t.TempDir(), filepath.Join("..", "pb_migrations"), filepath.Join("..", "pb_hooks"), extraEnv)
+}
+
+// startHubAt runs a hub on existing data, with the given migrations and hooks (upgrade tests).
+func startHubAt(t *testing.T, dataDir, migrationsDir, hooksDir string, extraEnv map[string]string) *Hub {
+	t.Helper()
 
 	bin := ensureBinary(t)
 	serverDir, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatalf("abs server dir: %v", err)
 	}
-	dataDir := t.TempDir()
-	migrationsDir := filepath.Join(serverDir, "pb_migrations")
-	hooksDir := filepath.Join(serverDir, "pb_hooks")
+	if migrationsDir, err = filepath.Abs(migrationsDir); err != nil {
+		t.Fatalf("abs migrations dir: %v", err)
+	}
+	if hooksDir, err = filepath.Abs(hooksDir); err != nil {
+		t.Fatalf("abs hooks dir: %v", err)
+	}
 	publicDir := filepath.Join(serverDir, "pb_public")
 
 	smtp := startSMTPSink(t)

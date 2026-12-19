@@ -536,6 +536,10 @@ func TestSecRuleMatrix(t *testing.T) {
 		"workspace_memory",
 		"claims",
 		"node_resources",
+		"portfolio",
+		"portfolio_sources",
+		"portfolio_log",
+		"work_days",
 	}
 
 	// Target record IDs to test view/update/delete against (scoped to A1 where applicable).
@@ -598,6 +602,8 @@ func TestSecRuleMatrix(t *testing.T) {
 			return f.claimID
 		case "node_resources":
 			return f.nodeResID
+		case "portfolio", "portfolio_sources", "portfolio_log", "work_days":
+			return listRecs(t, hub, col, "id!=''")[0]["id"].(string)
 		default:
 			return ""
 		}
@@ -617,7 +623,7 @@ func TestSecRuleMatrix(t *testing.T) {
 				return op == "list" || op == "view" || op == "update"
 			case "nodes":
 				return op == "list" || op == "view"
-			case "audit_logs":
+			case "audit_logs", "portfolio", "portfolio_sources", "portfolio_log", "work_days":
 				return op == "list" || op == "view"
 			default:
 				return true // full CRUD on workspaces, projects, sessions, events, requests, messages, alert_webhooks
@@ -812,6 +818,12 @@ func TestSecRuleMatrix(t *testing.T) {
 				"workspace": f.wsAcmeID,
 				"hardware":  map[string]any{"cpus": 4},
 			}
+		case "portfolio":
+			return map[string]any{"workspace_id": f.wsAcmeID, "state": "active"}
+		case "portfolio_sources", "portfolio_log":
+			return map[string]any{"item": listRecs(t, hub, "portfolio", "id!=''")[0]["id"], "workspace_id": f.wsAcmeID, "key": "demo-forged", "type": "done", "source": "owner"}
+		case "work_days":
+			return map[string]any{"source": listRecs(t, hub, "portfolio_sources", "id!=''")[0]["id"], "day": "2026-01-01"}
 		default:
 			return nil
 		}
@@ -861,6 +873,10 @@ func TestSecRuleMatrix(t *testing.T) {
 			return map[string]any{"note": "Updated note"}
 		case "node_resources":
 			return map[string]any{"share_with_peers": true}
+		case "portfolio":
+			return map[string]any{"state": "done"}
+		case "portfolio_sources", "portfolio_log", "work_days":
+			return map[string]any{"key": "demo-tampered", "note": "tampered", "day": "2026-01-01"}
 		default:
 			return map[string]any{}
 		}
