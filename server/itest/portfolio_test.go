@@ -560,3 +560,148 @@ func TestContinueAndDismiss(t *testing.T) {
 		t.Error("the questions did not come back")
 	}
 }
+
+func TestJoinKeepsFirst(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	into, _, _ := seedEntry(t, hub, ws, "demo-api", map[string]any{"state": "paused", "reason": "waiting"}, map[string]any{"started_on": "2026-03-01"})
+	from, _, _ := seedEntry(t, hub, ws, "demo-web", nil, map[string]any{"started_on": "2026-02-01"})
+	post(t, owner, "join", map[string]any{"into": into, "from": from}, 200, "")
+	p := getPortfolio(t, owner, "")
+	e := entry(p, "projects", "demo-api")
+	if len(p["projects"].([]any)) != 1 || e == nil || e["id"] != into || e["state"] != "paused" || e["started_on"] != "2026-02-01" || len(e["repos"].([]any)) != 2 {
+		t.Fatalf("joined: %v", p["projects"])
+	}
+	types := map[any]int{}
+	for _, l := range e["log"].([]any) {
+		types[l.(map[string]any)["type"]]++
+	}
+	if types["started"] != 2 || types["joined"] != 1 {
+		t.Errorf("log %v", types)
+	}
+
+	// A start date the owner typed in on the second project is not lost.
+	third, _, _ := seedEntry(t, hub, ws, "demo-docs", map[string]any{"started_on": "2025-11-20"}, map[string]any{"started_on": "2026-04-01"})
+	post(t, owner, "join", map[string]any{"into": into, "from": third}, 200, "")
+	if e = entry(getPortfolio(t, owner, ""), "projects", "demo-api"); e["started_on"] != "2025-11-20" {
+		t.Errorf("owner start lost: %v", e["started_on"])
+	}
+	post(t, owner, "join", map[string]any{"into": into, "from": into}, 400, "same_project")
+	post(t, owner, "join", map[string]any{"into": into, "from": "nope"}, 404, "not_found")
+}
+
+func TestJoinThenSplitRestoresRepos(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	a, srcA, _ := seedEntry(t, hub, ws, "demo-api", map[string]any{"state": "paused", "reason": "waiting", "note": "Demo note"}, map[string]any{"started_on": "2026-03-01"})
+	b, srcB, _ := seedEntry(t, hub, ws, "demo-web", nil, map[string]any{"started_on": "2026-02-01", "started_estimated": true})
+	for _, d := range [][2]string{{srcA, "2026-03-01"}, {srcA, "2026-03-02"}, {srcB, "2026-02-01"}} {
+		mustCreate(t, hub.Super, "work_days", map[string]any{"source": d[0], "day": d[1]})
+	}
+	post(t, owner, "join", map[string]any{"into": a, "from": b}, 200, "")
+	res := post(t, owner, "split", map[string]any{"id": a, "key": "demo-web"}, 200, "")
+
+	p := getPortfolio(t, owner, "")
+	api, web := entry(p, "projects", "demo-api"), entry(p, "projects", "demo-web")
+	if api == nil || web == nil || web["id"] != res["id"] || len(p["projects"].([]any)) != 2 {
+		t.Fatalf("split: %v %v", res, p["projects"])
+	}
+	if api["started_on"] != "2026-03-01" || api["work_days"] != 2.0 || api["note"] != "Demo note" {
+		t.Errorf("api %v", api)
+	}
+	if web["started_on"] != "2026-02-01" || web["started_estimated"] != true || web["work_days"] != 1.0 || web["state"] != "paused" || web["reason"] != "waiting" || web["note"] != "" {
+		t.Errorf("web %v", web)
+	}
+	post(t, owner, "split", map[string]any{"id": a, "key": "demo-api"}, 409, "only_repo")
+	post(t, owner, "split", map[string]any{"id": a, "key": "demo-nope"}, 404, "not_found")
+}
+
+func TestJoinAcrossWorkspacesRefused(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	acme, globex := newWorkspace(t, hub, "Acme"), newWorkspace(t, hub, "Globex")
+	node, _ := hub.NewNode(t, acme)
+	a, _, _ := seedEntry(t, hub, acme, "demo-api", nil, nil)
+	b, _, _ := seedEntry(t, hub, globex, "demo-web", nil, nil)
+	post(t, owner, "join", map[string]any{"into": a, "from": b}, 409, "different_workspace")
+	if n := len(getPortfolio(t, owner, "")["projects"].([]any)); n != 2 {
+		t.Errorf("%d projects after a refused join", n)
+	}
+	for _, route := range []string{"join", "split"} {
+		if st, _ := node.Do(http.MethodPost, "/api/cote/portfolio/"+route, map[string]any{"into": a, "from": a, "id": a, "key": "demo-api"}); st != 401 && st != 403 {
+			t.Errorf("node reached %s: %d", route, st)
+		}
+	}
+}
+
+// demo-web is open to its workspace and has a private room; demo-api is tried isolated and open.
+func TestJoinDoesNotOpenAccess(t *testing.T) {
+	for _, sensitivity := range []string{"isolated", "standard"} {
+		t.Run(sensitivity, func(t *testing.T) { joinDoesNotOpenAccess(t, sensitivity) })
+	}
+}
+
+func joinDoesNotOpenAccess(t *testing.T, sensitivity string) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	nodeA, _ := hub.NewNode(t, ws)
+	nodeB, _ := hub.NewNode(t, ws)
+	sendEvent(t, nodeA, "demo-api", "status")
+	sendEvent(t, nodeB, "demo-web", "status")
+	_, api := source(t, hub, ws, "demo-api")
+	_, web := source(t, hub, ws, "demo-web")
+	webProj := listRecs(t, hub, "projects", "key='demo-web'")[0]["id"].(string)
+	patch(t, hub, "projects", webProj, map[string]any{"sensitivity": "standard"})
+	patch(t, hub, "projects", listRecs(t, hub, "projects", "key='demo-api'")[0]["id"].(string), map[string]any{"sensitivity": sensitivity})
+	room := mustCreate(t, hub.Super, "rooms", map[string]any{"workspace": ws, "kind": "group", "name": "web-team", "policy": "open", "turn_budget": 15})
+	mustCreate(t, hub.Super, "room_members", map[string]any{"room": room, "project": webProj, "harness": "any", "member_kind": "project"})
+	if st, b := nodeB.Do(http.MethodPost, "/api/cote/claim", map[string]any{"project_key": "demo-web", "session_id": "demo-session", "resource": "path:web.go", "ttl_min": 30}); st != 200 {
+		t.Fatalf("claim: %d %v", st, b)
+	}
+
+	q := "?project_key=demo-api&session_id=demo-session"
+	look := func() string {
+		out := ""
+		for _, path := range []string{"/api/cote/chat/rooms" + q, "/api/cote/chat/messages" + q + "&room=web-team", "/api/cote/chat/members" + q + "&room=web-team",
+			"/api/cote/peers" + q, "/api/cote/claims" + q, "/api/cote/memory" + q, "/api/collections/projects/records?sort=key"} {
+			st, b := nodeA.Do(http.MethodGet, path, nil)
+			if st == 404 && b["error"] == nil {
+				t.Fatalf("no such route: %s", path)
+			}
+			j, _ := json.Marshal(b)
+			out += http.StatusText(st) + " " + path + " " + string(j) + "\n"
+		}
+		return out
+	}
+	before := look()
+	if strings.Contains(before, `"name":"web-team"`) || strings.Contains(before, "web.go") != (sensitivity == "standard") {
+		t.Fatalf("fixture leaks before the join:\n%s", before)
+	}
+	post(t, owner, "join", map[string]any{"into": api["id"], "from": web["id"]}, 200, "")
+	if after := look(); after != before {
+		t.Fatalf("join changed what the node sees:\n%s\n%s", before, after)
+	}
+}
+
+func TestSplitLeavesNoActiveEntryWithoutRepo(t *testing.T) {
+	hub := startHub(t)
+	owner := hub.NewUser(t)
+	ws := newWorkspace(t, hub, "Acme")
+	a, _, _ := seedEntry(t, hub, ws, "demo-api", nil, nil)
+	b, _, projB := seedEntry(t, hub, ws, "demo-web", nil, map[string]any{"title": "Demo web"})
+	post(t, owner, "join", map[string]any{"into": a, "from": b}, 200, "")
+	if st, _ := hub.Super.Do(http.MethodDelete, "/api/collections/projects/records/"+projB, nil); st != 204 {
+		t.Fatalf("delete: %d", st)
+	}
+	post(t, owner, "split", map[string]any{"id": a, "key": "demo-web"}, 200, "")
+	p := getPortfolio(t, owner, "")
+	if e := entry(p, "projects", "Demo web"); e == nil || e["state"] != "dropped" || e["reason"] != "other" {
+		t.Errorf("entry without a repo: %v", e)
+	}
+	if e := entry(p, "projects", "demo-api"); e == nil || e["state"] != "active" {
+		t.Errorf("entry with a repo: %v", e)
+	}
+}

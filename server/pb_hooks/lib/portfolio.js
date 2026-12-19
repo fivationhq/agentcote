@@ -369,4 +369,59 @@ function propose(app, util, node, body) {
   return OK;
 }
 
-module.exports = { attachProject, recordWork, buildPortfolio, exportRows, changeState, editItem, propose };
+// An active entry needs a repo on the hub; without one it would ask about itself forever.
+function settle(app, item) {
+  if (item.getString("state") !== "active" || liveProjects(app, item.id).length > 0) return;
+  setState(app, item, { state: "dropped", reason: "other", note: item.getString("note"), source: "hub" });
+}
+
+// Owner: count two entries as one project. Only history moves; projects, rooms, claims and
+// isolation are never touched, so no session can see more than before.
+function join(app, body) {
+  const into = findItem(app, body.into);
+  const from = findItem(app, body.from);
+  if (!into || !from) return fail(404, "not_found");
+  if (into.id === from.id) return fail(400, "same_project");
+  if (into.getString("workspace_id") !== from.getString("workspace_id")) return fail(409, "different_workspace");
+
+  const shown = loadItems(app, Date.now()).find((i) => i.id === into.id);
+  into.set("title", shown.title);
+  const ownStart = from.getString("started_on");
+  if (ownStart && !into.getString("started_on")) {
+    into.set("started_on", shown.started_on && shown.started_on < ownStart ? shown.started_on : ownStart);
+  }
+  app.save(into);
+  for (const name of ["portfolio_sources", "portfolio_log"]) {
+    for (const r of app.findRecordsByFilter(name, "item = {:id}", "", 0, 0, { id: from.id }) || []) {
+      r.set("item", into.id);
+      app.save(r);
+    }
+  }
+  app.delete(from);
+  addLog(app, into.id, "joined", "owner");
+  settle(app, into);
+  return OK;
+}
+
+// Owner: give one repo its own entry again, with its own start date and work days.
+function split(app, body) {
+  const item = findItem(app, body.id);
+  if (!item) return fail(404, "not_found");
+  const sources = sourcesOf(app, item.id);
+  const src = sources.find((s) => s.getString("key") === String(body.key || ""));
+  if (!src) return fail(404, "not_found");
+  if (sources.length < 2) return fail(409, "only_repo");
+
+  const own = new Record(app.findCollectionByNameOrId("portfolio"));
+  for (const f of ["workspace_id", "workspace_name", "state", "state_at", "reason"]) own.set(f, item.getString(f));
+  app.save(own);
+  src.set("item", own.id);
+  app.save(src);
+  for (const i of [item, own]) {
+    addLog(app, i.id, "split", "owner");
+    settle(app, i);
+  }
+  return { status: 200, body: { ok: true, id: own.id } };
+}
+
+module.exports = { attachProject, recordWork, buildPortfolio, exportRows, changeState, editItem, propose, join, split };

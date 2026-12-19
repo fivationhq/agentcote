@@ -42,3 +42,23 @@ routerAdd("POST", "/api/cote/portfolio/propose", (e) => {
   if (r.status === 200) util.writeAudit($app, "portfolio.propose", util.actorLabel(e), node.id, `state=${body.state}`);
   return e.json(r.status, r.body);
 });
+
+routerAdd("POST", "/api/cote/portfolio/join", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  util.ownerOrDeny(e);
+  const body = e.requestInfo().body || {};
+  let r;
+  $app.runInTransaction((txApp) => { r = require(`${__hooks}/lib/portfolio.js`).join(txApp, body); });
+  if (r.status === 200) util.writeAudit($app, "portfolio.join", util.actorLabel(e), String(body.into), `from=${body.from}`);
+  return e.json(r.status, r.body);
+});
+
+routerAdd("POST", "/api/cote/portfolio/split", (e) => {
+  const util = require(`${__hooks}/lib/util.js`);
+  util.ownerOrDeny(e);
+  const body = e.requestInfo().body || {};
+  let r;
+  $app.runInTransaction((txApp) => { r = require(`${__hooks}/lib/portfolio.js`).split(txApp, body); });
+  if (r.status === 200) util.writeAudit($app, "portfolio.split", util.actorLabel(e), String(body.id), `new=${r.body.id}`);
+  return e.json(r.status, r.body);
+});
