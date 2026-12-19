@@ -1,3 +1,5 @@
+import { keepHistoryField } from './portfolio.js';
+
 const VALID_STATES = ['needs_you', 'working', 'idle', 'stale'];
 const SAFE_COLOR_RE = /^(#[0-9a-fA-F]{3,8}|rgb\(\d{1,3},\s*\d{1,3},\s*\d{1,3}\)|hsl\(\d{1,3},\s*\d{1,3}%,\s*\d{1,3}%\)|[a-zA-Z]{3,20})$/;
 
@@ -1399,10 +1401,12 @@ export function renderIdleProjectCard(doc, project, actions = {}) {
       confirmBtn.addEventListener('click', () => {
         confirmBtn.disabled = true;
         cancelBtn.disabled = true;
-        actions.onDeleteProject(p, confirmBtn);
+        actions.onDeleteProject(p, confirmBtn, keep.checked());
       });
 
+      const keep = keepHistoryField(doc);
       confirmBox.appendChild(lbl);
+      confirmBox.appendChild(keep.node);
       confirmBox.appendChild(confirmBtn);
       confirmBox.appendChild(cancelBtn);
       actionsRow.appendChild(delBtn);

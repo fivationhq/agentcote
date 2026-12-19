@@ -87,6 +87,7 @@ Open your hub's URL in any browser. On desktop (`>= 900px`) it uses a collapsibl
 | Section / Page | What you do there |
 |---|---|
 | **Board** (`#/`) | See active sessions grouped by state (**Needs you**, **Working**, **Idle**, **Stale**) plus registered (idle) projects below. Search and filter by harness, pin/favorite projects (`★`), use one-tap Quick-Steer chips, confirm destructive actions in two steps (**End session**, **Clear all stale**, and **Delete** on idle project cards), and view live SSE, signing, and 7-day session countdown pills |
+| **Portfolio** (`#/portfolio`) | What happened to every project you started, by year: what needs an answer, what you stopped and why, joined repos ([below](#portfolio-what-happened-to-your-projects)) |
 | **Project Detail** (`#/p/<id>`) | Organized into 4 tabs (**Overview \| Sessions \| History \| Settings**) for steering, active session controls, reverse-chronological event/message history (with **Signed / Unsigned** badges), and project metadata/archive/delete |
 | **Fleet → Nodes** (`#/nodes`) | Inspect enrolled machines, harnesses, `mode_cap` / signing policy / `cli_version` pills, inline rename, prune revoked nodes, and revoke compromised or retired nodes |
 | **Fleet → Enroll** (`#/enroll`) | Approve a machine's enrollment code, choose or create workspaces, or mint single-workspace revocable cloud/headless node tokens |
@@ -104,8 +105,25 @@ A revoked node is refused immediately on its next call.
 ## Unregistering, archiving, or deleting a project
 
 - **From your terminal (recommended):** Run `cote remove` (or `cote unregister`) inside the repository. It archives the project on AgentCote (ending any active sessions, closing open questions, and cancelling queued messages while keeping history) and prepends an `ignore` rule in `~/.config/agentcote/rules.yaml` so local hooks stop emitting for that repo. Pass `--local-disable` to write a `.cote-disable` file in the repo instead, `--keep-hooks` to leave local rules unchanged, or `--dry-run` to preview.
-- **From the web dashboard (`#/p/<id>`):** Click **Archive project** to end active sessions, ignore future hook events, and hide the project from the active board (you can view or **Unarchive** it anytime using **Show archived** at the bottom of the board). Click **Delete permanently** (with inline confirmation) to wipe the project and all of its sessions, events, requests, and messages from the database.
+- **From the web dashboard (`#/p/<id>`):** Click **Archive project** to end active sessions, ignore future hook events, and hide the project from the active board (you can view or **Unarchive** it anytime using **Show archived** at the bottom of the board). Click **Delete permanently** (with inline confirmation) to remove the project and all of its sessions, events, requests, and messages from the database. With **Keep a history entry** ticked (the default), its title, dates, work days and outcome stay on the Portfolio page, and an active project is recorded as dropped. Untick it to erase those too. Deleting a workspace offers the same choice.
 - **Re-registering later:** Remove the `ignore` rule from `rules.yaml` (or delete `.cote-disable`) and run `cote add --title "..."` (or click **Unarchive** on the board).
+
+## Portfolio: what happened to your projects
+
+The **Portfolio** page (`#/portfolio`, or press `g` then `p`) keeps one entry per project, with its start, the days with recorded work, and how it ended. `COTE_RETENTION_DAYS` doesn't apply to it, so it stays when old events, sessions and machines are gone. Pick a year to see the projects you started in it and where they stand now.
+
+| State | Set by | Meaning |
+|---|---|---|
+| **Active** | Automatic at the start, or you with **Revive** | Work is going on. It shows as **Quiet** after 30 days without a session event |
+| **Paused**, **Dropped** | You, with a reason | Stopped for now, or given up |
+| **Done** | You | Finished |
+| **Hidden** | You | Not a real project, such as a test folder. Left out of the counts |
+
+- **Needs an answer** lists quiet projects, projects whose repos are all archived, stopped projects with new work, and suggestions from sessions. **Continue** keeps a project active and asks again after 30 more quiet days. After an upgrade, your old projects appear here once: it is a review of what was left behind.
+- **Sessions can suggest, you decide.** `cote outcome done` (or `paused`, `dropped`) in a repo adds a suggestion to the page. Nothing changes until you confirm it.
+- **One project, several repos:** choose **Join two…** and tick both. They count as one project. Only the history is joined: sessions, chat, claims and permissions stay separate per repo. **Split off** takes a repo out again. Both repos must be in the same workspace.
+- **Revive** also unarchives the project's repos. If you ran `cote remove` in a repo, delete its `ignore` rule on that machine too, or its hooks stay silent.
+- **Erase** removes the history of a project that you deleted earlier.
 
 ## Install on your phone (PWA) & Mobile QR login
 

@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Portfolio page.** What happened to every project you started, by year: how many you started, finished, paused or dropped, why, and how many days you worked on them. It asks about projects that went quiet, and about stopped ones with new work. Several repos can be joined into one project. This history stays when old events, sessions and machines are removed.
+- **`cote outcome done|paused|dropped`** lets a session suggest how a project ended. Nothing changes until you confirm it on the Portfolio page.
+
+### Changed
+
+- **Deleting a project or workspace in the dashboard keeps a history entry** (title, dates, work days, outcome) unless you untick the box. API calls without `keep_history` erase everything, as before.
+
+### Upgrade notes
+
+- The first time you open the Portfolio page after upgrading, your old, quiet and archived projects appear under "Needs an answer". Go through them once, or leave them. Start dates are estimated from the events still stored, or unknown.
+- `cote outcome` needs the upgraded hub. Older CLIs keep working.
+
 ## [1.1.1] - 2026-12-19
 
 ### Fixed

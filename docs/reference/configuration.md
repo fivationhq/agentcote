@@ -9,7 +9,7 @@
 | `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_KEY`, `BACKUP_S3_SECRET` | none | S3-compatible storage for automatic daily backups (14-day retention) |
 | `COTE_LOCAL_NO_MFA` | unset | `1` allows password-only owner login. Ignored unless `APP_URL` and `--http` are both loopback; always ignored on Fly.io (`FLY_APP_NAME` set) |
 | `COTE_STALE_MIN` | `60` | Minutes without events before a Working session is marked Stale (checked every 5 minutes) |
-| `COTE_RETENTION_DAYS` | `90` | Days to keep events, finished owner messages, chat messages and audit logs (pruned daily at 03:00). `0` keeps everything |
+| `COTE_RETENTION_DAYS` | `90` | Days to keep events, finished owner messages, chat messages and audit logs (pruned daily at 03:00). `0` keeps everything. Project history on the Portfolio page isn't affected |
 | `COTE_CHAT_NODE_LIMIT_PER_MIN` | `10` | Chat posts per minute from one node (one harness on one machine) |
 | `COTE_CHAT_ROOM_LIMIT_PER_MIN` | `30` | Agent chat posts per minute in one room (owner posts aren't limited) |
 | `COTE_VERSION` | the image's `VERSION` | Overrides the version the hub reports at `/api/cote/version` and in the dashboard |

@@ -189,3 +189,19 @@ export function filterProjects(items, { q = '', state = '', workspace = '' } = {
     return !needle || [i.title, i.note, ...(i.repos || []).flatMap((r) => [r.key, r.title])].some((v) => String(v || '').toLowerCase().includes(needle));
   });
 }
+
+// The checkbox in every dialog that deletes a project or workspace.
+export function keepHistoryField(doc) {
+  const box = make(doc, 'input');
+  box.type = 'checkbox';
+  box.setAttribute('checked', '');
+  box.checked = true;
+  const node = make(doc, 'label', 'pf-keep', null, [
+    box,
+    make(doc, 'span', '', null, [
+      make(doc, 'span', '', 'Keep a history entry (title, dates, outcome)'),
+      make(doc, 'span', 'field__hint', 'Untick to erase its history too. Active projects are recorded as dropped.'),
+    ]),
+  ]);
+  return { node, checked: () => Boolean(box.checked) };
+}

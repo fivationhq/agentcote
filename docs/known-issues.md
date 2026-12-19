@@ -26,6 +26,14 @@ Gaps we know about in the current release, and what to do meanwhile. Fixes are p
 | A report with a missing or malformed `X-Cote-Install` id isn't refused, and two first runs at the same moment can create two ids | Installation pinning can be bypassed or end up pinned to the wrong id | If a machine gets `409 installation_mismatch` for no reason, clear the node's `installation` field in the admin UI, then run `cote resources scan --push` on that machine; until then its limits can be missing from the Security page |
 | Peer listings use the older resource snapshot, which has no 30-day archiving | Peers can see old hardware or model lists | |
 
+## Portfolio
+
+| Issue | Effect | Meanwhile |
+|---|---|---|
+| On an upgraded hub, start dates come from the events still stored, and older projects have none | They show as "about 2 May" or "start unknown", and unknown ones aren't counted in any year | Set the date with **Edit…** |
+| Work days are only counted from session events | Work without a harness, or on a machine that isn't enrolled, doesn't show | |
+| Days are in UTC | Work late in the evening can land on the next day | |
+
 ## Other
 
 | Issue | Effect | Meanwhile |

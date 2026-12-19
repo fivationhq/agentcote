@@ -41,7 +41,7 @@ import {
   renderSecurityOverview,
   buildModerationPayload,
 } from './board.js';
-import { REASONS, STATES, portfolioError, renderCounts, renderAsk, renderStopped, renderPortfolioProject, filterProjects } from './portfolio.js';
+import { REASONS, STATES, portfolioError, renderCounts, renderAsk, renderStopped, renderPortfolioProject, filterProjects, keepHistoryField } from './portfolio.js';
 import {
   isEd25519Supported,
   formatKeyId,
@@ -2011,11 +2011,11 @@ function renderBoard() {
       list.map((p) =>
         renderIdleProjectCard(document, p, {
           onTogglePin: handleTogglePin,
-          onDeleteProject: async (proj, btn) => {
+          onDeleteProject: async (proj, btn, keepHistory) => {
             try {
               await pb.send('/api/cote/project/delete', {
                 method: 'POST',
-                body: { project_id: proj.id },
+                body: { project_id: proj.id, keep_history: keepHistory },
               });
               showAlert(msgBox, 'success', `Deleted project "${proj.title || proj.key || proj.id}".`);
               await loadBoardData();
@@ -4148,6 +4148,7 @@ function renderProject(projectId, initialTab = '') {
       });
 
       const deleteConfirmBox = el('div', { className: 'danger-confirm', hidden: true });
+      const keepHistory = keepHistoryField(document);
       const deleteBtn = el('button', {
         type: 'button',
         className: 'btn btn--danger',
@@ -4160,13 +4161,13 @@ function renderProject(projectId, initialTab = '') {
       const confirmDeleteBtn = el('button', {
         type: 'button',
         className: 'btn btn--danger',
-        text: 'Confirm delete & wipe history',
+        text: 'Confirm delete',
         onClick: async () => {
           confirmDeleteBtn.disabled = true;
           try {
             await pb.send('/api/cote/project/delete', {
               method: 'POST',
-              body: { project_id: proj.id },
+              body: { project_id: proj.id, keep_history: keepHistory.checked() },
             });
             window.location.hash = '#/';
           } catch (err) {
@@ -4189,6 +4190,7 @@ function renderProject(projectId, initialTab = '') {
           className: 'danger-confirm__text',
           text: 'Permanently delete this project and all its sessions, events, and messages?',
         }),
+        keepHistory.node,
         confirmDeleteBtn,
         cancelDeleteBtn
       );
@@ -4199,7 +4201,7 @@ function renderProject(projectId, initialTab = '') {
         }),
         el('code', { text: 'cote remove' }),
         el('span', {
-          text: ' in the repo. Delete permanently wipes the project and its entire history.',
+          text: ' in the repo. Delete permanently removes the project with all its sessions, events and messages; only the history entry on the Portfolio page can stay.',
         }),
       ]);
 
@@ -4617,6 +4619,7 @@ function renderWorkspaces() {
           },
         });
 
+        const keepHistory = keepHistoryField(document);
         const confirmNameInput = el('input', {
           className: 'input input--sm',
           type: 'text',
@@ -4648,6 +4651,7 @@ function renderWorkspaces() {
                   workspace_id: ws.id,
                   confirm_name: typed,
                   force: Boolean(forceCheckbox.checked),
+                  keep_history: keepHistory.checked(),
                 },
               });
               showAlert(msgBox, 'success', `Deleted workspace "${ws.name}".`);
@@ -4690,6 +4694,7 @@ function renderWorkspaces() {
           }),
           confirmNameInput,
           forceWrap,
+          keepHistory.node,
           confirmDeleteBtn,
           cancelDeleteBtn
         );

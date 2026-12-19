@@ -2960,3 +2960,15 @@ body.nav-active .app {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.pf-keep {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.pf-keep .field__hint {
+  display: block;
+}

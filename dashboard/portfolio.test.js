@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseHTML } from 'linkedom';
 import { NAV_SECTIONS, resolveNavSection } from './board.js';
-import { REASONS, fmtDay, stateLine, askLine, renderCounts, renderAsk, renderStopped, renderPortfolioProject, filterProjects } from './portfolio.js';
+import { REASONS, fmtDay, stateLine, askLine, renderCounts, renderAsk, renderStopped, renderPortfolioProject, filterProjects, keepHistoryField } from './portfolio.js';
 
 const NOW = Date.parse('2026-12-19T12:00:00Z');
 const { document } = parseHTML('<!doctype html><html><body></body></html>');
@@ -122,4 +122,20 @@ test('app.js only imports names that exist', async () => {
     const mod = await import(file);
     for (const n of names.split(',').map((s) => s.trim()).filter(Boolean)) assert.ok(n in mod, `${file} has no ${n}`);
   }
+});
+
+test('deleting keeps a history entry unless the owner unticks it', () => {
+  const f = keepHistoryField(document);
+  assert.ok(f.node.textContent.includes('Keep a history entry (title, dates, outcome)'));
+  assert.ok(f.node.textContent.includes('Untick to erase its history too. Active projects are recorded as dropped.'));
+  assert.equal(f.checked(), true);
+  f.node.querySelector('input').checked = false;
+  assert.equal(f.checked(), false);
+});
+
+test('every delete request says whether to keep history', () => {
+  const src = readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+  const calls = [...src.matchAll(/\/api\/cote\/(?:project|workspace)\/delete'[^;]*;/g)].map((m) => m[0]);
+  assert.equal(calls.length, 3);
+  for (const c of calls) assert.match(c, /keep_history/);
 });

@@ -39,8 +39,8 @@ Errors are JSON: `{"error": "<code>"}`, sometimes with `detail`.
 | `GET /api/cote/me` | node | Who am I: node ID and workspace (also ingests `X-Cote-Mode` / `X-Cote-Version`) |
 | `POST /api/cote/project` | node | Create or update a project in the node's workspace |
 | `POST /api/cote/project/archive` | owner or node | Archive (or owner-unarchive) a project and end its active sessions |
-| `POST /api/cote/project/delete` | owner | Permanently delete a project and all its sessions, events, requests, and messages |
-| `POST /api/cote/workspace/delete` | owner | Delete a workspace (exact `confirm_name`, 409 guard unless `force: true`) |
+| `POST /api/cote/project/delete` | owner | Permanently delete a project and all its sessions, events, requests, and messages. `keep_history: true` keeps its history entry |
+| `POST /api/cote/workspace/delete` | owner | Delete a workspace (exact `confirm_name`, 409 guard unless `force: true`). `keep_history: true` keeps its projects' history entries |
 | `POST /api/cote/event` | node | Report a session event (also ingests `X-Cote-Mode` / `X-Cote-Version`) |
 | `GET /api/cote/sessions` | owner or node | List active sessions (owner: all or `?workspace=`; node: strictly own workspace) |
 | `GET /api/cote/status` | owner | Readiness and counts, for the dashboard's Doctor page |
@@ -95,6 +95,20 @@ These routes are new in 1.1. Node routes for chat, peers, memory and claims take
 | `POST /api/cote/resources/merge` | owner | Show two rows as one (display only; access still comes from each node's reports) |
 | `POST /api/cote/resources/quota` | owner | Set a plan limit by hand |
 | `GET /api/cote/security/overview` | owner | Hub settings and each machine's reported limits, for the Security page |
+
+### Project history (Portfolio)
+
+| Route | Who | Does |
+|---|---|---|
+| `GET /api/cote/portfolio?year=2026` | owner | Projects started that year with their repos and log, the year's counts, what needs an answer, and stopped projects. Without `year`, all years |
+| `POST /api/cote/portfolio/state` | owner | `{id, action}`. `set` takes `state` (`active`, `paused`, `dropped`, `done`, `hidden`), `reason` (required for `paused` and `dropped`) and `note`. `continue` keeps an active project and asks again after 30 quiet days. `confirm` and `dismiss` answer a suggestion and need its `proposal_at`; without an open suggestion, `dismiss` answers the "new work" question for 24 hours |
+| `POST /api/cote/portfolio/edit` | owner | `{id}` plus any of `title`, `started_on` (`YYYY-MM-DD`) and `note`. An empty title or date goes back to the automatic one |
+| `POST /api/cote/portfolio/join` | owner | `{into, from}`: move `from`'s repos and log into `into`. Same workspace only |
+| `POST /api/cote/portfolio/split` | owner | `{id, key}`: give one repo its own entry again. Returns its `id` |
+| `POST /api/cote/portfolio/erase` | owner | `{id}`: erase an entry whose repos are no longer on the hub |
+| `POST /api/cote/portfolio/propose` | node | `{project_key, state, reason, note}` for a project in the node's own workspace, `state` being `paused`, `dropped` or `done`. Stored as a suggestion. Returns only `{"ok": true}` |
+
+Reasons: `too_hard`, `too_expensive`, `waiting`, `no_demand`, `no_time`, `replaced`, `other`. Notes can be up to 500 characters. Text that looks like a key gets `400 secret_rejected`. A suggestion that changed since you read it gets `409 proposal_changed`. Days and years are in UTC.
 
 ### `GET /api/cote/setup/info`
 
@@ -269,8 +283,10 @@ When `archived` is set to `true`, all active sessions for the project are marked
 ### `POST /api/cote/project/delete` (owner)
 
 ```json
-{ "project_id": "…" }
+{ "project_id": "…", "keep_history": true }
 ```
+
+`keep_history` is optional. Only `true` keeps the project's entry on the Portfolio page; anything else, or leaving it out, erases it.
 
 Strictly owner-only (`401` unauthenticated, `403` for nodes). Atomically deletes all `messages`, `requests`, `events`, and `sessions` belonging to the project, then deletes the project itself. Response: `200 {"deleted": true, "project_id": "…", "sessions_deleted": 1}`.
 
@@ -403,10 +419,10 @@ Atomically marks the leased messages `acked` after verifying node ownership and 
 ### `POST /api/cote/workspace/delete` (owner)
 
 ```json
-{ "workspace_id": "…", "confirm_name": "Acme", "force": false }
+{ "workspace_id": "…", "confirm_name": "Acme", "force": false, "keep_history": true }
 ```
 
-Requires exact `confirm_name` match. If the workspace still has active (non-archived) projects and `force` is not `true`, returns `409 {"error": "workspace_has_active_projects", "active_projects": N}`. Otherwise performs a transactional cascade delete of the workspace's projects, sessions, events, requests, messages, nodes, and the workspace itself.
+Requires exact `confirm_name` match. If the workspace still has active (non-archived) projects and `force` is not `true`, returns `409 {"error": "workspace_has_active_projects", "active_projects": N}`. Otherwise performs a transactional cascade delete of the workspace's projects, sessions, events, requests, messages, nodes, and the workspace itself. `keep_history` works as for a project.
 
 ### `GET /api/cote/sessions` (owner or node)
 
@@ -421,7 +437,7 @@ Returns a redacted hub diagnostic snapshot (`200`, `Cache-Control: no-store`): `
 
 ### `GET /api/cote/export` (owner)
 
-Returns a clean, redacted JSON snapshot (`200`, `Cache-Control: no-store`) of `workspaces`, `projects`, `sessions`, `nodes` (no `api_token_hash`, passwords, or `tokenKey`), `alert_webhooks`, and `audit_logs`.
+Returns a clean, redacted JSON snapshot (`200`, `Cache-Control: no-store`) of `workspaces`, `projects`, `sessions`, `nodes` (no `api_token_hash`, passwords, or `tokenKey`), `alert_webhooks`, `audit_logs`, and the project history (`portfolio`, `portfolio_sources`, `portfolio_log`, `work_days`).
 
 ### `POST /api/cote/webhooks/test` (owner)
 
@@ -468,6 +484,7 @@ Password-confirmed removal of `signing_keys`. Returns `403 invalid_current_passw
 - **`signing_keys`** (all direct collection rules `null`; accessed exclusively via `/api/cote/signing-key` and `/api/cote/account/signing-key*`): stores each owner's Ed25519 `public_key`, `key_id`, optional zero-knowledge `encrypted_backup`, and `rotated_at`. Signed `messages` carry `sig_version`, `sig_key_id`, `sig_nonce`, `sig_at`, `sig_expires`, and `signature` across `/api/cote/message`, `/api/cote/message/update`, and `/api/cote/lease`.
 - **`alert_webhooks`** (owner-only CRUD; anonymous and nodes denied): stores outbound webhook targets (`name`, `url` — `https://` required, `kind`: `slack` | `discord` | `ntfy` | `generic`, `events`: `needs_you` / `error` / `stale`, `enabled`, `last_status`, `last_sent_at`). Dispatched asynchronously with a 3 s timeout on matching state transitions.
 - **`audit_logs`** (owner list/view only; all write/delete rules `null` — server-written only): redacted audit trail covering QR login create/redeem/revoke, node enroll/revoke/rename/prune, owner messages, session end/clear-stale, revoke-other-sessions, workspace delete, and project archive/delete. Automatically pruned daily (`0 3 * * *`) alongside old `events`, terminal `messages` and chat messages based on `COTE_RETENTION_DAYS` (default `90`, `0` disables).
+- **`portfolio`**, **`portfolio_sources`**, **`portfolio_log`**, **`work_days`** (owner list/view only; written only by the hub): project history. One entry per project, its repos, its state changes, and the days with recorded work. Not affected by `COTE_RETENTION_DAYS`.
 
 ## Not part of the public API
 

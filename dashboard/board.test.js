@@ -1149,7 +1149,7 @@ test('renderIdleProjectCard exposes Open, Settings, and two-step Delete confirma
   const card = renderIdleProjectCard(
     doc,
     { id: 'proj-idle-1', title: '<Title>', goal: '<Goal>', status: '<Status>' },
-    { onDeleteProject: (p) => deleted.push(p.id) }
+    { onDeleteProject: (p, btn, keepHistory) => deleted.push([p.id, keepHistory]) }
   );
   assert.ok(card.querySelector('a[href="#/p/proj-idle-1"]'));
   assert.ok(card.querySelector('a[href="#/p/proj-idle-1?tab=settings"]'));
@@ -1170,7 +1170,11 @@ test('renderIdleProjectCard exposes Open, Settings, and two-step Delete confirma
   );
   assert.ok(confirmBtn);
   confirmBtn.click();
-  assert.deepEqual(deleted, ['proj-idle-1']);
+  assert.deepEqual(deleted, [['proj-idle-1', true]]);
+  card.querySelector('input[type="checkbox"]').checked = false;
+  confirmBtn.disabled = false;
+  confirmBtn.click();
+  assert.deepEqual(deleted[1], ['proj-idle-1', false]);
 });
 
 test('resolveNavSection and resolveAccountTab map all routes and tabs cleanly', () => {

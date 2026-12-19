@@ -140,6 +140,7 @@ project (Apache-2.0); the owner's deployment is just one instance.
 | `events` | base | session, type, payload (≤ 4 KB), at | Nodes: create for their own sessions. users: view |
 | `requests` | base | session, kind (question / permission), op_digest, summary, guarded, status, outcome, decided_via | Nodes: create their own. **Outcomes only through `/api/cote/decide`** |
 | `messages` | base | session, kind, body, choice, seq, status, lease_until, origin (web/slack), expires | **Create: users only.** Nodes: list/view their own; status changes only through `/lease` and `/ack` |
+| `portfolio`, `portfolio_sources`, `portfolio_log`, `work_days` | base | project history: state, reason, note; repos per entry; state changes; days with work | users: list and view. Written only by hub routes. Nodes can only suggest an outcome. Outlives projects and retention ([design](superpowers/specs/2026-12-19-project-history-design.md)) |
 
 **Refined in the P0 plan:** nodes get **no direct write rule on any collection**. Every node write goes through `/api/cote/*` routes that check the node's workspace and `revoked`; nodes can only view and list their own records. The per-collection node write rules above therefore become checks inside those routes.
 
