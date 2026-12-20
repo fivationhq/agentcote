@@ -110,6 +110,39 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 | **Least privilege** | Enrolled machines can only report about their own workspace. They can't read other workspaces, and they can only reach other sessions through collaboration, which needs the project set to Standard and the machine opted in with `cote collab` |
 | **You choose how much control** | Each machine is monitor-only unless you switch it to control locally. Remote approval of risky actions stays off by default |
 
+### How AgentCote compares
+
+The closest project we know of is [Multica](https://github.com/multica-ai/multica), but the two are built for different people:
+
+- **AgentCote is for one person** with several machines, agent tools, subscriptions and clients. You start sessions as you always have, and it shows you all of them in one place. That is its focus today; there is a single owner account.
+- **Multica is for teams.** People share a pool of agents, assign issues to them, and review the results together.
+
+| Your situation | With AgentCote | With Multica |
+|---|---|---|
+| **One person, many sessions** | | |
+| You run agents on a laptop, a desktop and a GPU server | Every session you start reports to one board, which shows the ones that need you | The board shows work that Multica starts on your connected computers. We found no automatic tracking of sessions you start yourself |
+| You mix tools, subscriptions and local models | One page shows [plan usage per account, hardware and local models](docs/guide/using.md#resources-and-limits). You or your sessions report the usage | [Plan limits](https://multica.ai/docs/daemon-runtimes) are read automatically from four tools, with [token use and cost](https://multica.ai/docs/analytics) per agent |
+| You're away and a session has a question | You see it on your phone and queue an answer, if you allowed that on the machine | The question waits on the issue, and [your answer starts the agent again](https://multica.ai/docs/comments) |
+| You work for several clients | Each folder or git remote goes to the right workspace by rule | Each workspace has its own members, agents and issues |
+| You run several sessions on one codebase | They can [share chat, verified notes and claims](docs/guide/using.md#working-together-opt-in-collaboration) on branches or files (opt-in, beta) | Each run gets its own checkout, and in a [squad](https://multica.ai/docs/squads) a leader agent hands out the work |
+| You start more projects than you finish | A [portfolio](docs/guide/using.md#portfolio-what-happened-to-your-projects) shows what you started each year and how it ended. Phases and versions are [planned](#roadmap) | [Projects](https://multica.ai/docs/projects) group issues, with status, dates, progress and Gantt views |
+| **A team sharing agents** | | |
+| Several people use the same agents | Not supported | [Roles, shared computers and per-agent access](https://multica.ai/docs/team-agent-pool) |
+| You want to hand over an issue and review the result | Not its job: you start the sessions | The main use |
+| Work should run on a schedule | Not supported | [Autopilots](https://multica.ai/docs/autopilots), on a schedule or from a webhook |
+
+A few facts that may decide it for you:
+
+| | AgentCote | Multica |
+|---|---|---|
+| **Permission prompts** | Your agent tool asks you, as it did before | [Answered automatically](https://multica.ai/docs/security-model), because agents run unattended |
+| **What the server receives** | Mainly project details, session state, short statuses, questions and answers, and the first 200 characters of a permission request. [Full list](docs/guide/security.md#what-the-hub-stores) | Issues, comments, agent settings, and [run logs with tool inputs and output previews](https://multica.ai/docs/daemon-runtimes) |
+| **Agent tools** | Claude Code, Codex and Antigravity | 31, including those three |
+| **Hosting** | Self-hosted: one server with a built-in database | Their cloud, or self-hosted with PostgreSQL |
+| **License** | Apache 2.0 | [Source-available](https://github.com/multica-ai/multica/blob/main/LICENSE): free to use inside your organization, commercial license needed to host it for others |
+
+<sub>Based on Multica's public documentation in December 2026. If something here is out of date, please open an issue.</sub>
+
 ## Use cases
 
 | You are… | AgentCote gives you |
@@ -156,6 +189,8 @@ AgentCote solves this with the least machinery that works: hooks you already hav
 
 Planned, in no fixed order:
 
+- Optional project phases and product versions, updated by your sessions instead of by hand
+- Token use, cost and models per project and subscription
 - A release guard that asks before costly or public actions
 - More harnesses, starting with OpenCode
 - Hosting the hub on a Mac behind a zero-trust tunnel
