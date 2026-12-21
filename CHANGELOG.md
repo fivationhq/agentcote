@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **An instruction only reaches the project it was written for.** If a session moves to another project, instructions and answers wait until it is back, and expire after 24 hours. A request to stop still arrives everywhere.
 - **The board catches up after an outage.** If the hub can't be reached, each session's newest event is kept on the machine and sent by the next hook that gets through, for up to 7 days. Before, a session that ended during an outage could show "Needs you" for ever.
 - **Sessions in the same project no longer get mixed up.** `cote status`, `inbox`, `listen` and `chat` belong to the Claude Code or Codex session that runs them. Before, they used the project's last active session, so one session's status could close another one's question. Several Codex sessions in one project now show as separate sessions.
 - With several harnesses enrolled, commands run by Codex report as Codex without `--harness codex`.
@@ -34,7 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Upgrade notes
 
-- **Hub first**, then the CLI (`brew upgrade fivationhq/tap/cote` or `cote update`), then `cote update --refresh-hooks` on each machine and restart open Claude Code sessions. There is no database migration.
+- **Hub first**, then the CLI (`brew upgrade fivationhq/tap/cote` or `cote update`), then `cote update --refresh-hooks` on each machine and restart open Claude Code sessions. The hub adds one field to messages by itself (migration `a08`); it needs no action from you.
 - `cote console` needs the upgraded hub and says so on an older one. Older CLIs keep working with the new hub.
 
 ## [1.2.0] - 2026-12-19

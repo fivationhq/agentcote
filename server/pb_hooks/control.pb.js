@@ -93,6 +93,7 @@ routerAdd("POST", "/api/cote/message", (e) => {
     const msgCol = txApp.findCollectionByNameOrId("messages");
     const rec = new Record(msgCol);
     rec.set("session", sess.id);
+    rec.set("project", sess.getString("project"));
     rec.set("kind", kind);
     rec.set("body", msgBody);
     rec.set("choice", choice);
@@ -543,7 +544,15 @@ routerAdd("POST", "/api/cote/lease", (e) => {
       );
     } else {
       queued = txApp
-        .findRecordsByFilter("messages", 'session = {:sid} && status = "queued"', "+seq", 100, 0, { sid: sess.id })
+        .findRecordsByFilter(
+          "messages",
+          // What was written for another project waits until the session is back there. A stop is for the session itself.
+          'session = {:sid} && status = "queued" && (project = "" || project = {:proj} || kind = "stop")',
+          "+seq",
+          100,
+          0,
+          { sid: sess.id, proj: sess.getString("project") }
+        )
         .filter((m) => !questions.isWaitedFor($app, m.getString("request")));
     }
     if (!queued || queued.length === 0) {
