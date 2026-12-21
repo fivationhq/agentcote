@@ -11,6 +11,17 @@
         ]
       }
     ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cote emit --harness claude-code --from-hook UserPromptSubmit",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [
@@ -29,6 +40,28 @@
             "command": "cote listen --harness claude-code --rewake --from-stop-hook",
             "asyncRewake": true,
             "timeout": 86400
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cote emit --harness claude-code --from-hook StopFailure",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cote emit --harness claude-code --from-hook Interrupt",
+            "timeout": 5
           }
         ]
       }
@@ -85,6 +118,17 @@
           {
             "type": "command",
             "command": "cote emit --harness claude-code --from-hook PostToolUse",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cote emit --harness claude-code --from-hook PostToolBatch",
             "timeout": 5
           }
         ]

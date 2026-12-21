@@ -323,7 +323,8 @@ Strictly owner-only (`401` unauthenticated, `403` for nodes). Atomically deletes
 | `question` | Needs you | `{"text": "…", "options": ["…"]}` |
 | `permission.request` | Needs you | `{"text": "<tool> <first 200 characters of input>"}` |
 | `session.end` | Ended | none |
-| `error`, `heartbeat` | unchanged | optional. A `heartbeat` with `{"question_done": true, "text": "<the question>"}` closes the open question with that text |
+| `error` | `idle` | `{"text": "…"}`: why the turn ended |
+| `heartbeat` | unchanged | optional. `{"question_done": true, "text": "<the question>"}` closes the open question with that text, and `{"permission_done": true}` closes the open permission prompts. If nothing is open afterwards, a `needs_you` session is `working` again |
 
 Payloads larger than 4 KB are truncated, and the response says so. The server stamps every event with its own time. Response:
 

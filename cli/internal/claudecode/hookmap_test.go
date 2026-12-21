@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -193,5 +194,91 @@ func TestQuestionDialogIsNotAPermissionPrompt(t *testing.T) {
 	ev, out, ok := Map("PermissionRequest", []byte(`{"session_id":"s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"One?"}]}}`))
 	if ok || out != "" {
 		t.Errorf("got %+v %q", ev, out)
+	}
+}
+
+// Each step is a hook in the order Claude Code runs them, with the event the hub should get.
+func TestMapKeepsTheBoardTrue(t *testing.T) {
+	type step struct{ hook, extra, want string }
+	const bash = `,"tool_name":"Bash","tool_input":{"command":"go test"}`
+	const sub = `,"agent_id":"agent-1"`
+	cases := map[string][]step{
+		"a prompt starts a turn": {
+			{"Stop", "", "turn.end"},
+			{"UserPromptSubmit", `,"prompt":"next task"`, "session.start"},
+			{"PostToolBatch", "", ""},
+		},
+		"a session woken by a message is working again": {
+			{"Stop", "", "turn.end"},
+			{"PostToolBatch", "", "session.start"},
+			{"PostToolBatch", "", ""},
+		},
+		"a background agent doesn't end the idle state": {
+			{"Stop", "", "turn.end"},
+			{"PostToolBatch", sub, ""},
+			{"PostToolBatch", "", "session.start"},
+		},
+		"an approved permission": {
+			{"PermissionRequest", bash, "permission.request"},
+			{"PostToolBatch", "", "heartbeat"},
+			{"PostToolBatch", "", ""},
+		},
+		"another agent's tools don't answer a permission": {
+			{"PermissionRequest", bash, "permission.request"},
+			{"PostToolBatch", sub, ""},
+			{"PostToolBatch", "", "heartbeat"},
+		},
+		"two agents wait for a permission": {
+			{"PermissionRequest", bash, "permission.request"},
+			{"PermissionRequest", sub + bash, "permission.request"},
+			{"PostToolBatch", "", ""},
+			{"PostToolBatch", sub, "heartbeat"},
+		},
+		"the turn stops on an error": {
+			{"StopFailure", `,"error":"rate_limit"`, "error"},
+			{"PostToolBatch", "", "session.start"},
+		},
+		"an agent's error doesn't end the turn": {
+			{"StopFailure", sub + `,"error":"rate_limit"`, ""},
+		},
+		"Esc": {
+			{"PermissionRequest", bash, "permission.request"},
+			{"Interrupt", `,"source":"user","reason":"stop"`, "turn.end"},
+			{"UserPromptSubmit", "", "session.start"},
+			{"PostToolBatch", "", ""},
+		},
+	}
+	for name, steps := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			_ = TouchLastStatus("s-1", time.Now())
+			for i, st := range steps {
+				ev, stdout, ok := Map(st.hook, []byte(`{"session_id":"s-1"`+st.extra+`}`))
+				if stdout != "" {
+					t.Errorf("step %d %s wrote %q", i, st.hook, stdout)
+				}
+				if ok != (st.want != "") || ev.Type != st.want {
+					t.Fatalf("step %d %s: got %q (%v), want %q", i, st.hook, ev.Type, ok, st.want)
+				}
+				if ev.Type == "heartbeat" && ev.Payload["permission_done"] != true {
+					t.Errorf("step %d: payload %v", i, ev.Payload)
+				}
+				if ev.Type == "error" && ev.Payload["text"] != "rate_limit" {
+					t.Errorf("step %d: payload %v", i, ev.Payload)
+				}
+			}
+		})
+	}
+}
+
+func TestPluginRunsEveryMappedHook(t *testing.T) {
+	raw, err := os.ReadFile("plugin/hooks/hooks.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, hook := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "PostToolBatch", "Notification", "Stop", "StopFailure", "Interrupt", "SessionEnd"} {
+		if !strings.Contains(string(raw), "--from-hook "+hook) {
+			t.Errorf("hooks.json doesn't run %s", hook)
+		}
 	}
 }

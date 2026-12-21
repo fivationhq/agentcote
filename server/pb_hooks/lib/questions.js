@@ -40,6 +40,21 @@ function closeAnswered(app, sess, text) {
     open[i].set("status", "closed");
     app.save(open[i]);
   }
+  resume(app, sess);
+}
+
+// The harness says no agent of this session waits for a permission any more.
+function closePermissions(app, sess) {
+  const open = app.findRecordsByFilter("requests", 'session = {:sid} && status = "open" && kind = "permission"', "", 100, 0, { sid: sess.id });
+  for (let i = 0; i < open.length; i++) {
+    open[i].set("status", "closed");
+    app.save(open[i]);
+  }
+  resume(app, sess);
+}
+
+// The session works again once nothing is open.
+function resume(app, sess) {
   // Also when the owner's answer had closed the question: only now has the session moved on.
   if (sess.getString("state") === "needs_you" && !newestOpen(app, sess.id)) {
     sess.set("state", "working");
@@ -77,6 +92,7 @@ module.exports = {
   checkExpected,
   questionText,
   closeAnswered,
+  closePermissions,
   markConsole,
   consoleOpen,
   markWaiting,

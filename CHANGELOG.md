@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **The board shows the right state after the first turn.** A Claude Code session is Working again when you send a prompt or a message wakes it, leaves "Needs you" once an approved tool has finished, and is Idle when a turn stops on an error, a plan limit or <kbd>Esc</kbd>. Antigravity turns that end in an error are Idle too.
 - A session no longer stays on "Needs you" until its next report after you answered its question.
 - The README said that an answer from the dashboard frees a session that is waiting at a question. It only arrives at the end of the turn, unless a console is open.
 - `cote ls`, `cote watch` and peer text no longer pass terminal control characters or direction overrides to your terminal.

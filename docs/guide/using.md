@@ -17,11 +17,13 @@ One enrollment approval can create nodes for several workspaces at once: tick ea
 
 | State | Meaning | Set by |
 |---|---|---|
-| **Working** | The agent is busy | Session start, or a status update |
+| **Working** | The agent is busy | Session start, a new prompt, a status update, or work going on after a permission or a message |
 | **Needs you** | It asked a question or wants a permission | A question or permission event |
-| **Idle** | Its turn ended; it's waiting for the next prompt | Turn end |
+| **Idle** | Its turn ended; it's waiting for the next prompt | Turn end, <kbd>Esc</kbd>, or an error such as a reached plan limit |
 | **Stale** | It was Working but has reported nothing for 60 minutes | The server, every 5 minutes |
 | **Ended** | The session closed | Session end |
+
+After you approve a permission in Claude Code, the session stays on **Needs you** until the approved tool has finished: Claude Code doesn't report the approval itself.
 
 All times are the server's own clock, so a machine with a wrong clock can't make a session look fresh or stale.
 

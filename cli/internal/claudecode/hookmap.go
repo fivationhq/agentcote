@@ -25,6 +25,8 @@ const (
 
 type hookInput struct {
 	SessionID string          `json:"session_id"`
+	AgentID   string          `json:"agent_id"` // set in subagents only
+	Error     string          `json:"error"`
 	CWD       string          `json:"cwd"`
 	ToolName  string          `json:"tool_name"`
 	ToolInput json.RawMessage `json:"tool_input"`
@@ -41,6 +43,7 @@ func Map(event string, stdin []byte) (ev coteclient.Event, stdout string, ok boo
 
 	switch event {
 	case "SessionStart":
+		clearPaused(in.SessionID)
 		if in.SessionID != "" {
 			if _, exists := ReadLastStatus(in.SessionID); !exists {
 				_ = TouchLastStatus(in.SessionID, time.Now())
@@ -51,13 +54,53 @@ func Map(event string, stdin []byte) (ev coteclient.Event, stdout string, ok boo
 			Type:             "session.start",
 		}, "", true
 
-	case "Stop":
+	case "UserPromptSubmit":
+		clearPaused(in.SessionID)
+		return coteclient.Event{
+			HarnessSessionID: in.SessionID,
+			Type:             "session.start",
+		}, "", true
+
+	case "Stop", "Interrupt":
+		clearPaused(in.SessionID)
+		setPaused(in.SessionID, "", pausedTurnEnd)
 		return coteclient.Event{
 			HarnessSessionID: in.SessionID,
 			Type:             "turn.end",
 		}, "", true
 
+	case "StopFailure":
+		if in.AgentID != "" {
+			return coteclient.Event{}, "", false
+		}
+		clearPaused(in.SessionID)
+		setPaused(in.SessionID, "", pausedTurnEnd)
+		return coteclient.Event{
+			HarnessSessionID: in.SessionID,
+			Type:             "error",
+			Payload:          map[string]any{"text": in.Error},
+		}, "", true
+
+	case "PostToolBatch":
+		// Runs after every batch of tools, so it reports only what ends a pause.
+		switch takePaused(in.SessionID, in.AgentID) {
+		case pausedTurnEnd:
+			return coteclient.Event{
+				HarnessSessionID: in.SessionID,
+				Type:             "session.start",
+			}, "", true
+		case pausedPermission:
+			// A heartbeat, because an older hub accepts it and ignores the payload.
+			return coteclient.Event{
+				HarnessSessionID: in.SessionID,
+				Type:             "heartbeat",
+				Payload:          map[string]any{"permission_done": true},
+			}, "", true
+		}
+		return coteclient.Event{}, "", false
+
 	case "SessionEnd":
+		clearPaused(in.SessionID)
 		return coteclient.Event{
 			HarnessSessionID: in.SessionID,
 			Type:             "session.end",
@@ -83,6 +126,7 @@ func Map(event string, stdin []byte) (ev coteclient.Event, stdout string, ok boo
 		if in.ToolName == "AskUserQuestion" {
 			return coteclient.Event{}, "", false
 		}
+		setPaused(in.SessionID, in.AgentID, pausedPermission)
 		summary := strings.TrimSpace(in.ToolName)
 		if short := shortenJSON(in.ToolInput, 200); short != "" {
 			if summary != "" {
@@ -228,9 +272,10 @@ func statusInterval() time.Duration {
 	return defaultStatusInterval
 }
 
+var safeName = strings.NewReplacer("/", "_", "\\", "_", "..", "_")
+
 func lastStatusPath(sessionID string) string {
-	safe := strings.NewReplacer("/", "_", "\\", "_", "..", "_").Replace(sessionID)
-	return filepath.Join(config.StateDir(), "last-status-"+safe)
+	return filepath.Join(config.StateDir(), "last-status-"+safeName.Replace(sessionID))
 }
 
 // TouchLastStatus records the last status timestamp for sessionID with mode 0600.

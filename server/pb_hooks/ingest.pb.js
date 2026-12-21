@@ -248,7 +248,8 @@ routerAdd("POST", "/api/cote/event", (e) => {
     let nextState = sess.getString("state") || "working";
     if (evType === "session.start" || evType === "status") {
       nextState = "working";
-    } else if (evType === "turn.end") {
+    } else if (evType === "turn.end" || evType === "error") {
+      // An error ends the turn too: nothing runs until the next prompt.
       nextState = "idle";
     } else if (evType === "question" || evType === "permission.request") {
       nextState = "needs_you";
@@ -292,6 +293,9 @@ routerAdd("POST", "/api/cote/event", (e) => {
 
     if (evType === "heartbeat" && payloadObj.question_done === true) {
       require(`${__hooks}/lib/questions.js`).closeAnswered(txApp, sess, clipStr(payloadObj.text, 2000));
+    }
+    if (evType === "heartbeat" && payloadObj.permission_done === true) {
+      require(`${__hooks}/lib/questions.js`).closePermissions(txApp, sess);
     }
 
     if (evType === "question" || evType === "permission.request") {
