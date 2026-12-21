@@ -578,6 +578,15 @@ test('columns deduplicates sessions sharing the same (project, node) and keeps d
   assert.equal(grouped.needs_you[0].extraSessions, 1);
 });
 
+test('columns shows every session that needs you, also in the same project on the same machine', () => {
+  const s = (id, state) => ({ id, project: 'p1', node: 'n1', state, last_event_at: '2026-01-01T00:00:00Z' });
+  const grouped = columns([s('a', 'needs_you'), s('b', 'needs_you'), s('c', 'working'), s('d', 'idle')]);
+  assert.deepEqual(grouped.needs_you.map((x) => x.id).sort(), ['a', 'b']);
+  // The other two are counted once.
+  assert.deepEqual(grouped.needs_you.map((x) => x.extraSessions), [2, 0]);
+  assert.equal(grouped.working.length + grouped.idle.length, 0);
+});
+
 test('renderCard renders P2 reply chips, delivery badges, cancel, history, and steer safely', () => {
   const { document: doc } = parseHTML('<!doctype html><html><body></body></html>');
   const calls = [];

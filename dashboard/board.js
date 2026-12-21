@@ -195,7 +195,8 @@ export function columns(sessions, { workspace, query, harness } = {}) {
     eligible.push(s);
   }
 
-  // Collapse duplicate active sessions for the same (project, node) into one card,
+  // Collapse duplicate active sessions for the same (project, node) into one card
+  // (or one for each session that needs you),
   // keeping highest-priority state (needs_you > working > idle > stale) and latest timestamp.
   const deduped = [];
   const byProjNode = new Map();
@@ -222,7 +223,11 @@ export function columns(sessions, { workspace, query, harness } = {}) {
       const tb = parseTimestamp(b.last_event_at);
       return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
     });
-    deduped.push({ ...group[0], extraSessions: group.length - 1 });
+    // Each open question needs its own card; the rest are only counted, on the first one.
+    const shown = Math.max(1, group.filter((s) => s.state === 'needs_you').length);
+    for (let i = 0; i < shown; i++) {
+      deduped.push({ ...group[i], extraSessions: i === 0 ? group.length - shown : 0 });
+    }
   }
 
   for (const s of deduped) {

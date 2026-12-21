@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Every session that needs you has its own card** and its own alert, also when several run in the same project on the same machine. Before, only one of them showed.
 - **An instruction only reaches the project it was written for.** If a session moves to another project, instructions and answers wait until it is back, and expire after 24 hours. A request to stop still arrives everywhere.
 - **The board catches up after an outage.** If the hub can't be reached, each session's newest event is kept on the machine and sent by the next hook that gets through, for up to 7 days. Before, a session that ended during an outage could show "Needs you" for ever.
 - **Sessions in the same project no longer get mixed up.** `cote status`, `inbox`, `listen` and `chat` belong to the Claude Code or Codex session that runs them. Before, they used the project's last active session, so one session's status could close another one's question. Several Codex sessions in one project now show as separate sessions.
