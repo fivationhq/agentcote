@@ -319,7 +319,7 @@ Strictly owner-only (`401` unauthenticated, `403` for nodes). Atomically deletes
 |---|---|---|
 | `session.start` | Working | none |
 | `status` | Working | `{"text": "<up to 5 lines>"}` |
-| `turn.end` | Idle | none |
+| `turn.end` | Idle | optional `{"agents_waiting": true}`: a background agent still waits for a permission, so an open permission prompt stays open and the session stays on Needs you |
 | `question` | Needs you | `{"text": "…", "options": ["…"]}` |
 | `permission.request` | Needs you | `{"text": "<tool> <first 200 characters of input>"}` |
 | `session.end` | Ended | none |

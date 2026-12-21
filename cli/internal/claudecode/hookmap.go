@@ -61,7 +61,18 @@ func Map(event string, stdin []byte) (ev coteclient.Event, stdout string, ok boo
 			Type:             "session.start",
 		}, "", true
 
-	case "Stop", "Interrupt":
+	case "Stop":
+		setPaused(in.SessionID, "", pausedTurnEnd)
+		ev := coteclient.Event{
+			HarnessSessionID: in.SessionID,
+			Type:             "turn.end",
+		}
+		if permissionPending(in.SessionID) { // a background agent's: the main one just stopped
+			ev.Payload = map[string]any{"agents_waiting": true}
+		}
+		return ev, "", true
+
+	case "Interrupt":
 		clearPaused(in.SessionID)
 		setPaused(in.SessionID, "", pausedTurnEnd)
 		return coteclient.Event{

@@ -262,6 +262,15 @@ routerAdd("POST", "/api/cote/event", (e) => {
       nextState = "ended";
     }
 
+    // A background agent can still wait for a permission after the turn has ended.
+    const permissionStays =
+      evType === "turn.end" &&
+      payloadObj.agents_waiting === true &&
+      txApp.findRecordsByFilter("requests", 'session = {:sid} && status = "open" && kind = "permission"', "", 1, 0, { sid: sess.id }).length > 0;
+    if (permissionStays) {
+      nextState = "needs_you";
+    }
+
     sess.set("project", proj.id);
     sess.set("state", nextState);
     sess.set("last_event_at", now);
@@ -315,10 +324,10 @@ routerAdd("POST", "/api/cote/event", (e) => {
       reqRec.set("status", "open");
       txApp.save(reqRec);
       requestID = reqRec.id;
-    } else if (nextState === "working" || nextState === "idle" || nextState === "ended") {
+    } else if (permissionStays || nextState === "working" || nextState === "idle" || nextState === "ended") {
       const openReqs = txApp.findRecordsByFilter(
         "requests",
-        'session = {:sid} && status = "open"',
+        'session = {:sid} && status = "open"' + (permissionStays ? ' && kind = "question"' : ""),
         "",
         100,
         0,

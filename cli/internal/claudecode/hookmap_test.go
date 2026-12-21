@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"agentcote/cli/internal/config"
+	"agentcote/cli/internal/coteclient"
 )
 
 const expectedReminderJSON = `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"agentcote: a status update is due — run ` + "`cote status \\\"<≤5 lines>\\\"`" + `."}}`
@@ -268,6 +269,30 @@ func TestMapKeepsTheBoardTrue(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A background agent can still wait for a permission after the main turn has ended.
+func TestTurnEndWithAWaitingAgent(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	hook := func(name, extra string) coteclient.Event {
+		ev, _, _ := Map(name, []byte(`{"session_id":"s-1","tool_name":"Bash"`+extra+`}`))
+		return ev
+	}
+	const sub = `,"agent_id":"agent-1"`
+	hook("PermissionRequest", sub)
+	if ev := hook("Stop", ""); ev.Type != "turn.end" || ev.Payload["agents_waiting"] != true {
+		t.Errorf("Stop: %+v", ev)
+	}
+	if ev := hook("PostToolBatch", sub); ev.Payload["permission_done"] != true {
+		t.Errorf("the agent went on: %+v", ev)
+	}
+	if ev := hook("Stop", ""); len(ev.Payload) != 0 {
+		t.Errorf("nobody waits: %+v", ev)
+	}
+	hook("PermissionRequest", "") // the main agent's own prompt is over when its turn is
+	if ev := hook("Stop", ""); len(ev.Payload) != 0 {
+		t.Errorf("only the main agent waited: %+v", ev)
 	}
 }
 

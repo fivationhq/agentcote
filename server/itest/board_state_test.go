@@ -46,6 +46,21 @@ func TestPermissionDone(t *testing.T) {
 	r.wantState(sess, "idle")
 }
 
+func TestTurnEndWithAWaitingAgent(t *testing.T) {
+	r := newConsoleRig(t)
+	waiting := map[string]any{"agents_waiting": true}
+	sess, _, perm := r.ask("s-1", demoAPI, "permission.request", "Bash go test")
+	_, _, question := r.ask("s-1", demoAPI, "question", "Which one?")
+	r.event("s-1", demoAPI, "turn.end", waiting)
+	r.wantState(sess, "needs_you")
+	if p, q := r.requestStatus(perm), r.requestStatus(question); p != "open" || q != "closed" {
+		t.Errorf("permission %s, question %s", p, q)
+	}
+	r.event("s-1", demoAPI, "status", nil) // closes what is open
+	r.event("s-1", demoAPI, "turn.end", waiting)
+	r.wantState(sess, "idle")
+}
+
 // An event that waited on the machine arrives after the hub came back.
 func TestHeldEvents(t *testing.T) {
 	r := newConsoleRig(t)

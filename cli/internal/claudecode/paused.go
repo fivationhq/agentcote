@@ -53,13 +53,22 @@ func takePaused(sessionID, agentID string) string {
 		return ""
 	}
 	why := strings.TrimSpace(string(raw))
-	if why == pausedPermission {
-		others, _ := os.ReadDir(pausedDir(sessionID))
-		for _, f := range others {
-			if other, _ := os.ReadFile(filepath.Join(pausedDir(sessionID), f.Name())); string(other) == pausedPermission {
-				return ""
-			}
-		}
+	if why == pausedPermission && permissionPending(sessionID) {
+		return ""
 	}
 	return why
+}
+
+// permissionPending reports whether an agent of the session waits for a permission.
+func permissionPending(sessionID string) bool {
+	if sessionID == "" {
+		return false
+	}
+	files, _ := os.ReadDir(pausedDir(sessionID))
+	for _, f := range files {
+		if why, _ := os.ReadFile(filepath.Join(pausedDir(sessionID), f.Name())); string(why) == pausedPermission {
+			return true
+		}
+	}
+	return false
 }

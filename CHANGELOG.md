@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A background agent that waits for a permission keeps its session on "Needs you" when the main turn ends.
 - **Every session that needs you has its own card** and its own alert, also when several run in the same project on the same machine. Before, only one of them showed.
 - **An instruction only reaches the project it was written for.** If a session moves to another project, instructions and answers wait until it is back, and expire after 24 hours. A request to stop still arrives everywhere.
 - **The board catches up after an outage.** If the hub can't be reached, each session's newest event is kept on the machine and sent by the next hook that gets through, for up to 7 days. Before, a session that ended during an outage could show "Needs you" for ever.

@@ -34,6 +34,13 @@ Gaps we know about in the current release, and what to do meanwhile. Found somet
 | Permission prompts and calls with several questions can't be answered remotely | They are shown, with a note to answer in the session's own terminal | |
 | An answer from the dashboard frees a waiting Claude Code session only while a `cote console` is open | Without one, the answer arrives at the end of the turn | Leave a console open on any computer |
 
+## Sessions
+
+| Issue | Effect | Meanwhile |
+|---|---|---|
+| Claude Code started from inside a Codex session gets Codex's session id too | `cote status` and `cote inbox` in it act for the Codex session | Add `--harness claude-code` |
+| After you allow a tool, the board can't know it until that tool has finished | The session stays on "Needs you" meanwhile | |
+
 ## Portfolio
 
 | Issue | Effect | Meanwhile |
