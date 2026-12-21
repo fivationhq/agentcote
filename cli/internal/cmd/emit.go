@@ -226,21 +226,35 @@ func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start t
 		_ = claudecode.TouchLastStatus(ev.HarnessSessionID, time.Now())
 	}
 
-	held := holdEvent(ev, harness, profileFlag, cwd)
-	d, retry := sendEvent(ev, harness, profileFlag, cwd, start, patience)
-	if held != nil && !retry {
-		release(ev.HarnessSessionID, held)
-	}
+	d, _ := sendEvent(ev, harness, profileFlag, cwd, start, patience, "")
 	return d
 }
 
 // sendEvent makes the requests for deliverEvent. retry is true if the event wasn't
-// delivered and it is worth sending it again later.
-func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time.Time, patience time.Duration) (d *delivery, retry bool) {
+// delivered and it is worth sending it again later. heldFor is empty for a new event, which
+// is then held on disk until it has arrived; for a held one it is the only destination allowed.
+func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time.Time, patience time.Duration, heldFor string) (d *delivery, retry bool) {
+	var held string
+	defer func() {
+		if held != "" && !retry {
+			_ = os.Remove(held)
+		}
+	}()
+	mayGoTo := func(dest string) bool {
+		if heldFor != "" {
+			return heldFor == dest
+		}
+		held = holdEvent(heldEvent{ev, harness, profileFlag, cwd, dest})
+		return true
+	}
+
 	// Headless / cloud proxy or token mode: zero config/rules/Keychain required.
 	if hl := ResolveHeadless(); hl.Active {
 		client := newCoteClient(hl.HubURL, timeoutFor(hl.ModeCap, patience), hl.ModeCap)
 		debuglog.Logf("emit", "headless event=%s harness=%s mode=%s project=%s", ev.Type, harness, hl.ModeCap, ev.ProjectKey)
+		if !mayGoTo(hl.HubURL + " " + shortHash(hl.Token)) {
+			return nil, true
+		}
 		res, err := client.EventFull(hl.Token, ev)
 		if err != nil {
 			debuglog.Logf("emit", "headless emit error: %v", err)
@@ -289,6 +303,9 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 		return nil, false
 	}
 
+	if !mayGoTo(profile.HubURL + " " + node.NodeID) {
+		return nil, true
+	}
 	pw, err := secrets.Load(h + "/" + node.NodeID)
 	if err != nil {
 		logEmitError("load secret for %s/%s: %v", h, node.NodeID, err)
@@ -308,7 +325,9 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 		return client.AuthNodeFor(node.NodeID, node.Identity, pw)
 	}
 	res, err := client.EventFull(token, ev)
-	if errors.Is(err, coteclient.ErrUnauthorized) && time.Since(start) < 1500*time.Millisecond {
+	if errors.Is(err, coteclient.ErrUnauthorized) && heldFor != "" {
+		client.InvalidateToken(node.NodeID) // signs in again next time; there is no time for it now
+	} else if errors.Is(err, coteclient.ErrUnauthorized) && time.Since(start) < 1500*time.Millisecond {
 		token, err = renew()
 		if err == nil {
 			res, err = client.EventFull(token, ev)
@@ -343,7 +362,7 @@ func timeoutFor(mode string, patience time.Duration) time.Duration {
 	if mode == config.ModeControl {
 		return patience
 	}
-	return emitHTTPTimeout
+	return min(patience, emitHTTPTimeout)
 }
 
 func logEmitError(format string, args ...any) {

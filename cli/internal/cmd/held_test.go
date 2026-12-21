@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,6 +26,8 @@ type heldRig struct {
 	status int
 	got    []string // "<session> <type>" of each accepted event
 	during int      // held files while the last request was running
+	last   map[string]any
+	delay  time.Duration
 }
 
 func newHeldRig(t *testing.T) *heldRig {
@@ -35,9 +38,13 @@ func newHeldRig(t *testing.T) *heldRig {
 			return
 		}
 		var ev coteclient.Event
-		_ = json.NewDecoder(req.Body).Decode(&ev)
+		raw, _ := io.ReadAll(req.Body)
+		_ = json.Unmarshal(raw, &ev)
 		r.mu.Lock()
 		defer r.mu.Unlock()
+		r.last = nil
+		_ = json.Unmarshal(raw, &r.last)
+		time.Sleep(r.delay)
 		r.during = len(r.files())
 		if r.status == 200 {
 			r.got = append(r.got, ev.HarnessSessionID+" "+ev.Type)
@@ -166,4 +173,93 @@ func TestHeldEventsExpire(t *testing.T) {
 	r.hub(200)
 	r.hook("B", "Stop")
 	r.want(0, "B turn.end")
+}
+
+func TestHeldEventsStayWithTheirHub(t *testing.T) {
+	r := newHeldRig(t)
+	r.hub(503)
+	r.hook("A", "PermissionRequest")
+	r.later(time.Minute)
+
+	// Another hub answers, for example in a shell with other settings.
+	other := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		other++
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	t.Setenv("COTE_HUB_URL", srv.URL)
+	t.Setenv("COTE_NODE_TOKEN", "cote_nt_demo")
+	r.hook("B", "Stop")
+	if other != 1 {
+		t.Errorf("the other hub got %d requests, want only its own", other)
+	}
+	r.want(1)
+
+	t.Setenv("COTE_HUB_URL", "")
+	r.hub(200)
+	r.hook("C", "Stop")
+	r.want(0, "C turn.end", "A permission.request")
+}
+
+// The hub needs the age to tell a late event from a new one.
+func TestHeldEventsSayHowOldTheyAre(t *testing.T) {
+	r := newHeldRig(t)
+	r.hook("A", "Stop")
+	if r.last["held_ms"] != nil {
+		t.Errorf("a new event has held_ms %v", r.last["held_ms"])
+	}
+	r.hub(503)
+	r.hook("A", "SessionEnd")
+	r.later(time.Minute)
+	r.hub(200)
+	r.hook("B", "Stop")
+	if ms, _ := r.last["held_ms"].(float64); ms < 59_000 || ms > 90_000 {
+		t.Errorf("held_ms = %v after a minute", r.last["held_ms"])
+	}
+}
+
+func TestHeldAnswersAddUp(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	done := func(p map[string]any) coteclient.Event {
+		return coteclient.Event{HarnessSessionID: "A", Type: "heartbeat", Payload: p}
+	}
+	holdEvent(heldEvent{Event: done(map[string]any{"question_done": true, "text": "Which one?"})})
+	holdEvent(heldEvent{Event: done(map[string]any{"permission_done": true})})
+	files := heldFiles("A")
+	if len(files) != 1 {
+		t.Fatalf("%d files", len(files))
+	}
+	raw, _ := os.ReadFile(files[0])
+	var h heldEvent
+	_ = json.Unmarshal(raw, &h)
+	if h.Event.Payload["question_done"] != true || h.Event.Payload["permission_done"] != true || h.Event.Payload["text"] != "Which one?" {
+		t.Errorf("held %v", h.Event.Payload)
+	}
+}
+
+func TestFinishingAnEventKeepsANewerOne(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	first := holdEvent(heldEvent{Event: coteclient.Event{HarnessSessionID: "A", Type: "turn.end"}})
+	second := holdEvent(heldEvent{Event: coteclient.Event{HarnessSessionID: "A", Type: "session.end"}})
+	_ = os.Remove(first)
+	if got := heldFiles("A"); len(got) != 1 || got[0] != second {
+		t.Errorf("left %v, want %s", got, second)
+	}
+}
+
+func TestResendingKeepsHooksShort(t *testing.T) {
+	r := newHeldRig(t)
+	r.hub(503)
+	for _, sid := range []string{"A", "B", "C", "D"} {
+		r.hook(sid, "Stop")
+	}
+	r.later(time.Minute)
+	r.hub(200)
+	r.delay = 800 * time.Millisecond
+	start := time.Now()
+	r.hook("E", "Stop")
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("the hook took %v", took)
+	}
 }

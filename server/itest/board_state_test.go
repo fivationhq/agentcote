@@ -1,9 +1,11 @@
 package itest
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestTurnErrorIsNotWorking(t *testing.T) {
@@ -42,6 +44,71 @@ func TestPermissionDone(t *testing.T) {
 	r.event("s-2", demoAPI, "turn.end", nil)
 	r.event("s-2", demoAPI, "heartbeat", done)
 	r.wantState(sess, "idle")
+}
+
+// An event that waited on the machine arrives after the hub came back.
+func TestHeldEvents(t *testing.T) {
+	r := newConsoleRig(t)
+	held := func(sid, typ string, ms int, payload map[string]any) map[string]any {
+		t.Helper()
+		if payload == nil {
+			payload = map[string]any{}
+		}
+		st, body := r.node.Do(http.MethodPost, "/api/cote/event", map[string]any{
+			"harness_session_id": sid, "project_key": demoAPI, "type": typ, "payload": payload, "held_ms": ms,
+		})
+		if st != http.StatusOK {
+			t.Fatalf("%s: %d %v", typ, st, body)
+		}
+		return body
+	}
+	question := map[string]any{"text": "Which one?"}
+
+	// The normal case: nothing newer has arrived, only a sign of life.
+	sess := r.event("s-1", demoAPI, "session.start", nil)["session_id"].(string)
+	r.age(sess, 10*time.Minute)
+	r.event("s-1", demoAPI, "heartbeat", nil)
+	held("s-1", "session.end", 60_000, nil)
+	r.wantState(sess, "ended")
+
+	// Something newer has arrived: the session ended.
+	sess = r.event("s-2", demoAPI, "session.end", nil)["session_id"].(string)
+	if body := held("s-2", "question", 60_000, question); body["ignored"] != true {
+		t.Errorf("an outdated question was accepted: %v", body)
+	}
+	r.wantState(sess, "ended")
+
+	// The hub had stored the question, but its reply was lost.
+	sess, _, _ = r.ask("s-3", demoAPI, "question", "Which one?")
+	r.age(sess, time.Minute)
+	held("s-3", "question", 61_000, question)
+	if n := len(r.list("requests", `session="`+sess+`"`)); n != 1 {
+		t.Errorf("%d questions, want 1", n)
+	}
+
+	// An answered question counts as newer too, though it is only a heartbeat.
+	sess, _, _ = r.ask("s-5", demoAPI, "question", "Which one?")
+	r.age(sess, 10*time.Minute)
+	r.event("s-5", demoAPI, "heartbeat", map[string]any{"question_done": true, "text": "Which one?"})
+	if body := held("s-5", "turn.end", 60_000, nil); body["ignored"] != true {
+		t.Errorf("an outdated turn end was accepted: %v", body)
+	}
+	r.wantState(sess, "working")
+
+	// A session the hub has never seen.
+	sess = held("s-4", "question", 60_000, question)["session_id"].(string)
+	r.wantState(sess, "needs_you")
+}
+
+// age moves a session's events into the past.
+func (r *consoleRig) age(sess string, d time.Duration) {
+	r.t.Helper()
+	at := time.Now().UTC().Add(-d).Format("2006-01-02 15:04:05.000Z")
+	for _, ev := range r.list("events", `session="`+sess+`"`) {
+		if st, body := r.hub.Super.Do(http.MethodPatch, "/api/collections/events/records/"+ev["id"].(string), map[string]any{"at": at}); st != 200 {
+			r.t.Fatalf("age: %d %v", st, body)
+		}
+	}
 }
 
 func (r *consoleRig) wantState(sess, want string) {

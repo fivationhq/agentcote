@@ -71,12 +71,13 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 			Type:             "status",
 			Payload:          map[string]any{"text": text},
 		}
+		older := heldFiles(sessionID)
 		if err := client.Event(hl.Token, ev); err != nil {
 			debuglog.Logf("status", "headless send failed: %v", err)
 			fmt.Fprintf(stderr, "error: send status: %v\n", err)
 			return 1
 		}
-		_ = os.Remove(heldPath(sessionID))
+		removeFiles(older)
 		_ = claudecode.TouchLastStatus(sessionID, time.Now())
 		debuglog.Logf("status", "headless ok project=%s", key)
 		fmt.Fprintln(stdout, "✓ Status updated.")
@@ -135,6 +136,7 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 		Type:             "status",
 		Payload:          map[string]any{"text": text},
 	}
+	older := heldFiles(sessionID)
 	err = client.Event(token, ev)
 	if errors.Is(err, coteclient.ErrUnauthorized) {
 		client.InvalidateToken(node.NodeID)
@@ -150,7 +152,7 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 	}
 	debuglog.Logf("status", "ok workspace=%s harness=%s mode=%s project=%s", workspace, h, effMode, key)
 
-	_ = os.Remove(heldPath(sessionID)) // older than this status
+	removeFiles(older)
 	if err := claudecode.TouchLastStatus(sessionID, time.Now()); err != nil {
 		fmt.Fprintf(stderr, "warning: update last-status: %v\n", err)
 	}

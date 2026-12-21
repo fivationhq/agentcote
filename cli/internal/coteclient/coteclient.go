@@ -55,6 +55,7 @@ type Event struct {
 	ProjectKey       string         `json:"project_key"`
 	Type             string         `json:"type"`
 	Payload          map[string]any `json:"payload,omitempty"`
+	HeldMS           int64          `json:"held_ms,omitempty"` // how long it waited for the hub
 }
 
 // Project is the payload sent to POST /api/hub/project.

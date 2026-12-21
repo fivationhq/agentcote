@@ -131,7 +131,7 @@ routerAdd("POST", "/api/cote/event", (e) => {
   let requestID = "";
   let sessionID = "";
   let projectID = "";
-  let ignoredArchived = false;
+  let ignoredReason = "";
   let effectiveIntervalMin = 5;
   let wsIDOut = node.getString("workspace");
   let wsNameOut = "";
@@ -179,7 +179,7 @@ routerAdd("POST", "/api/cote/event", (e) => {
         if (piv >= 5 && piv <= 60) {
           effectiveIntervalMin = piv;
         }
-        ignoredArchived = true;
+        ignoredReason = "project_archived";
         const freshNode = txApp.findRecordById("nodes", node.id);
         freshNode.set("last_seen", now);
         util.applyNodeTelemetry(freshNode, telemetry);
@@ -217,6 +217,11 @@ routerAdd("POST", "/api/cote/event", (e) => {
     );
     if (sessMatches && sessMatches.length > 0) {
       sess = sessMatches[0];
+      const heldMs = Number(body.held_ms) || 0;
+      if (heldMs > 0 && require(`${__hooks}/lib/held.js`).superseded(txApp, sess, evType, payloadObj, heldMs)) {
+        ignoredReason = "superseded";
+        return;
+      }
     } else {
       const sessCol = txApp.findCollectionByNameOrId("sessions");
       sess = new Record(sessCol);
@@ -343,11 +348,11 @@ routerAdd("POST", "/api/cote/event", (e) => {
     }
   });
 
-  if (ignoredArchived) {
+  if (ignoredReason) {
     return e.json(200, {
       ok: true,
       ignored: true,
-      reason: "project_archived",
+      reason: ignoredReason,
       project_id: projectID,
     });
   }

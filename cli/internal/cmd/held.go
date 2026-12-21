@@ -1,10 +1,10 @@
 package cmd
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -21,7 +21,9 @@ import (
 const (
 	heldInFlight = 10 * time.Second // a younger file may still be on its way from its own hook
 	heldMax      = 7 * 24 * time.Hour
-	heldBudget   = time.Second // start no further request after this, so that hooks stay under 3 seconds
+	// Sign in and send, begun within the budget, still end within a hook's 3 seconds.
+	heldBudget  = 900 * time.Millisecond
+	heldTimeout = time.Second
 )
 
 type heldEvent struct {
@@ -29,49 +31,70 @@ type heldEvent struct {
 	Harness string           `json:"harness"`
 	Profile string           `json:"profile"`
 	CWD     string           `json:"cwd"`
+	Dest    string           `json:"dest"` // the hub and node it was meant for
 }
 
 func heldDir() string { return filepath.Join(config.StateDir(), "held") }
 
-func heldPath(sessionID string) string {
-	sum := sha256.Sum256([]byte(sessionID))
-	return filepath.Join(heldDir(), hex.EncodeToString(sum[:8])+".json")
+func shortHash(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:8])
 }
 
-// holdEvent stores ev and returns what release needs. A plain heartbeat isn't stored,
-// because it says nothing about the session's state.
-func holdEvent(ev coteclient.Event, harness, profile, cwd string) []byte {
-	if ev.HarnessSessionID == "" || ev.Type == "heartbeat" && len(ev.Payload) == 0 {
-		return nil
+// heldFiles returns the session's held events, oldest first.
+func heldFiles(sessionID string) []string {
+	files, _ := filepath.Glob(filepath.Join(heldDir(), shortHash(sessionID)+"-*.json"))
+	sort.Strings(files)
+	return files
+}
+
+func removeFiles(files []string) {
+	for _, f := range files {
+		_ = os.Remove(f)
 	}
-	raw, err := json.Marshal(heldEvent{ev, harness, profile, cwd})
-	if err != nil || os.MkdirAll(heldDir(), 0700) != nil {
-		return nil
+}
+
+// saysNothing is true for a plain heartbeat: it doesn't change what the board shows.
+func saysNothing(ev coteclient.Event) bool {
+	return ev.HarnessSessionID == "" || ev.Type == "heartbeat" && len(ev.Payload) == 0
+}
+
+// holdEvent stores an event in place of the session's older ones and returns its file, or "".
+func holdEvent(h heldEvent) string {
+	if saysNothing(h.Event) || os.MkdirAll(heldDir(), 0700) != nil {
+		return ""
 	}
-	// Written under another name first: another hook may be reading.
-	tmp, err := os.CreateTemp(heldDir(), "new-")
+	older := heldFiles(h.Event.HarnessSessionID)
+	if len(older) > 0 && h.Event.Type == "heartbeat" {
+		// "This question is answered" and "that permission is given" are both still true.
+		if last, ok := readHeld(older[len(older)-1]); ok && last.Event.Type == "heartbeat" && last.Dest == h.Dest {
+			both := last.Event.Payload
+			for k, v := range h.Event.Payload {
+				both[k] = v
+			}
+			h.Event.Payload = both
+		}
+	}
+	raw, err := json.Marshal(h)
 	if err != nil {
-		return nil
+		return ""
 	}
-	_, err = tmp.Write(raw)
-	if cerr := tmp.Close(); err != nil || cerr != nil || os.Rename(tmp.Name(), heldPath(ev.HarnessSessionID)) != nil {
-		_ = os.Remove(tmp.Name())
-		return nil
+	path := filepath.Join(heldDir(), fmt.Sprintf("%s-%019d.json", shortHash(h.Event.HarnessSessionID), time.Now().UnixNano()))
+	// Written under another name first: another hook may be reading.
+	if os.WriteFile(path+".new", raw, 0600) != nil || os.Rename(path+".new", path) != nil {
+		_ = os.Remove(path + ".new")
+		return ""
 	}
-	return raw
+	removeFiles(older)
+	return path
 }
 
-// release removes a held event, unless the session has a newer one by now.
-func release(sessionID string, raw []byte) {
-	path := heldPath(sessionID)
-	if now, err := os.ReadFile(path); err == nil && bytes.Equal(now, raw) {
-		_ = os.Remove(path)
-	}
+func readHeld(path string) (h heldEvent, ok bool) {
+	raw, err := os.ReadFile(path)
+	return h, err == nil && json.Unmarshal(raw, &h) == nil
 }
 
 // sendHeld delivers what earlier hooks couldn't, oldest first. Call it when the hub has just answered.
-// ponytail: if a session reports something new during the request for its held event, the
-// two can arrive in the wrong order; its next event corrects that.
 func sendHeld(start time.Time) {
 	files, _ := filepath.Glob(filepath.Join(heldDir(), "*.json"))
 	if len(files) == 0 || !lockHeld() {
@@ -94,25 +117,23 @@ func sendHeld(start time.Time) {
 		if time.Since(start) > heldBudget {
 			return
 		}
-		raw, err := os.ReadFile(e.path)
-		if err != nil {
-			continue
-		}
-		var h heldEvent
-		if json.Unmarshal(raw, &h) != nil || time.Since(e.at) > heldMax || emitDisabledIn(h.CWD) {
+		h, ok := readHeld(e.path)
+		if !ok || time.Since(e.at) > heldMax || emitDisabledIn(h.CWD) {
 			_ = os.Remove(e.path)
 			continue
 		}
-		if _, retry := sendEvent(h.Event, h.Harness, h.Profile, h.CWD, start, emitHTTPTimeout); !retry {
+		// The hub ignores it if it has newer news of the session.
+		h.Event.HeldMS = time.Since(e.at).Milliseconds()
+		if _, retry := sendEvent(h.Event, h.Harness, h.Profile, h.CWD, start, heldTimeout, h.Dest); !retry {
 			debuglog.Logf("emit", "held event=%s is done", h.Event.Type)
-			release(h.Event.HarnessSessionID, raw)
+			_ = os.Remove(e.path)
 		}
 	}
 }
 
 func heldLock() string { return filepath.Join(heldDir(), "lock") }
 
-// lockHeld lets one hook at a time send held events, or a question could arrive twice.
+// lockHeld lets one hook at a time send held events.
 func lockHeld() bool {
 	f, err := os.OpenFile(heldLock(), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
