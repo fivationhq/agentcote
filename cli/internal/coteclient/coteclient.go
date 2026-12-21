@@ -172,6 +172,9 @@ func New(baseURL string, timeout time.Duration) *Client {
 	}
 }
 
+// SetTimeout changes the time limit of the following requests.
+func (c *Client) SetTimeout(d time.Duration) { c.httpClient.Timeout = d }
+
 // SetTelemetry configures X-Cote-Mode and X-Cote-Version headers sent on hub requests.
 func (c *Client) SetTelemetry(mode, cliVersion string) {
 	c.mu.Lock()

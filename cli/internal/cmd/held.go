@@ -21,9 +21,8 @@ import (
 const (
 	heldInFlight = 10 * time.Second // a younger file may still be on its way from its own hook
 	heldMax      = 7 * 24 * time.Hour
-	// Sign in and send, begun within the budget, still end within a hook's 3 seconds.
-	heldBudget  = 900 * time.Millisecond
-	heldTimeout = time.Second
+	heldBudget   = 2 * time.Second         // a hook starts no further event after this
+	heldDeadline = 2800 * time.Millisecond // and has this long in all, to stay within 3 seconds
 )
 
 type heldEvent struct {
@@ -59,34 +58,41 @@ func saysNothing(ev coteclient.Event) bool {
 	return ev.HarnessSessionID == "" || ev.Type == "heartbeat" && len(ev.Payload) == 0
 }
 
-// holdEvent stores an event in place of the session's older ones and returns its file, or "".
-func holdEvent(h heldEvent) string {
+// holdEvent stores an event in place of the session's older ones. It returns its file, or "",
+// and the event to send, which includes what the hub still has to learn from the older ones.
+func holdEvent(h heldEvent) (string, coteclient.Event) {
 	if saysNothing(h.Event) || os.MkdirAll(heldDir(), 0700) != nil {
-		return ""
+		return "", h.Event
 	}
 	older := heldFiles(h.Event.HarnessSessionID)
-	if len(older) > 0 && h.Event.Type == "heartbeat" {
-		// "This question is answered" and "that permission is given" are both still true.
-		if last, ok := readHeld(older[len(older)-1]); ok && last.Event.Type == "heartbeat" && last.Dest == h.Dest {
+	if len(older) > 0 {
+		last, ok := readHeld(older[len(older)-1])
+		switch {
+		case !ok || last.Dest != h.Dest:
+		case h.Event.Type == "heartbeat" && last.Event.Type == "heartbeat":
+			// "This question is answered" and "that permission is given" are both still true.
 			both := last.Event.Payload
 			for k, v := range h.Event.Payload {
 				both[k] = v
 			}
 			h.Event.Payload = both
+		case h.Event.Payload["agents_waiting"] == true && last.Event.Type == "permission.request":
+			// The turn ended, but the hub hasn't heard yet what the background agent waits for.
+			h.Event = last.Event
 		}
 	}
 	raw, err := json.Marshal(h)
 	if err != nil {
-		return ""
+		return "", h.Event
 	}
 	path := filepath.Join(heldDir(), fmt.Sprintf("%s-%019d.json", shortHash(h.Event.HarnessSessionID), time.Now().UnixNano()))
 	// Written under another name first: another hook may be reading.
 	if os.WriteFile(path+".new", raw, 0600) != nil || os.Rename(path+".new", path) != nil {
 		_ = os.Remove(path + ".new")
-		return ""
+		return "", h.Event
 	}
 	removeFiles(older)
-	return path
+	return path, h.Event
 }
 
 func readHeld(path string) (h heldEvent, ok bool) {
@@ -118,13 +124,13 @@ func sendHeld(start time.Time) {
 			return
 		}
 		h, ok := readHeld(e.path)
-		if !ok || time.Since(e.at) > heldMax || emitDisabledIn(h.CWD) {
+		if !ok || h.Dest == "" || time.Since(e.at) > heldMax || emitDisabledIn(h.CWD) {
 			_ = os.Remove(e.path)
 			continue
 		}
 		// The hub ignores it if it has newer news of the session.
 		h.Event.HeldMS = time.Since(e.at).Milliseconds()
-		if _, retry := sendEvent(h.Event, h.Harness, h.Profile, h.CWD, start, heldTimeout, h.Dest); !retry {
+		if _, retry := sendEvent(h.Event, h.Harness, h.Profile, h.CWD, start, 0, h.Dest); !retry {
 			debuglog.Logf("emit", "held event=%s is done", h.Event.Type)
 			_ = os.Remove(e.path)
 		}

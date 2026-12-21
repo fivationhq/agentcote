@@ -244,17 +244,24 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 		if heldFor != "" {
 			return heldFor == dest
 		}
-		held = holdEvent(heldEvent{ev, harness, profileFlag, cwd, dest})
+		held, ev = holdEvent(heldEvent{ev, harness, profileFlag, cwd, dest})
 		return true
+	}
+	limitTime := func(c *coteclient.Client) {
+		if heldFor != "" { // a held event only gets what is left of the hook's time
+			c.SetTimeout(max(heldDeadline-time.Since(start), time.Millisecond))
+		}
 	}
 
 	// Headless / cloud proxy or token mode: zero config/rules/Keychain required.
 	if hl := ResolveHeadless(); hl.Active {
 		client := newCoteClient(hl.HubURL, timeoutFor(hl.ModeCap, patience), hl.ModeCap)
 		debuglog.Logf("emit", "headless event=%s harness=%s mode=%s project=%s", ev.Type, harness, hl.ModeCap, ev.ProjectKey)
-		if !mayGoTo(hl.HubURL + " " + shortHash(hl.Token)) {
+		// With a proxy, only the proxy knows the node, so a held event could end up at another one.
+		if hl.AuthMode != "proxy" && !mayGoTo(hl.HubURL+" "+shortHash(hl.Token)) || hl.AuthMode == "proxy" && heldFor != "" {
 			return nil, true
 		}
+		limitTime(client)
 		res, err := client.EventFull(hl.Token, ev)
 		if err != nil {
 			debuglog.Logf("emit", "headless emit error: %v", err)
@@ -313,6 +320,7 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 	}
 
 	client := newCoteClient(profile.HubURL, timeoutFor(effMode, patience), effMode)
+	limitTime(client)
 	token, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
 	if err != nil {
 		debuglog.Logf("emit", "auth failed node=%s err=%v", node.NodeID, err)
@@ -324,6 +332,7 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 		client.InvalidateToken(node.NodeID)
 		return client.AuthNodeFor(node.NodeID, node.Identity, pw)
 	}
+	limitTime(client)
 	res, err := client.EventFull(token, ev)
 	if errors.Is(err, coteclient.ErrUnauthorized) && heldFor != "" {
 		client.InvalidateToken(node.NodeID) // signs in again next time; there is no time for it now

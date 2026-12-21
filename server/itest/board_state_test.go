@@ -110,6 +110,17 @@ func TestHeldEvents(t *testing.T) {
 	}
 	r.wantState(sess, "working")
 
+	// Alike, but not the same event: a plain sign of life, and the end of the turn before.
+	sess, _, _ = r.ask("s-6", demoAPI, "permission.request", "Bash go test")
+	r.age(sess, time.Minute)
+	r.event("s-6", demoAPI, "heartbeat", nil)
+	held("s-6", "heartbeat", 500, map[string]any{"permission_done": true})
+	r.wantState(sess, "working")
+	sess = r.event("s-7", demoAPI, "turn.end", nil)["session_id"].(string)
+	r.event("s-7", demoAPI, "session.start", nil)
+	held("s-7", "turn.end", 1, nil)
+	r.wantState(sess, "idle")
+
 	// A session the hub has never seen.
 	sess = held("s-4", "question", 60_000, question)["session_id"].(string)
 	r.wantState(sess, "needs_you")

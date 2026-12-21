@@ -74,6 +74,14 @@ func (r *heldRig) hook(sid, hook string) {
 	}
 }
 
+func (r *heldRig) emit(sid, typ, payload string) {
+	r.t.Helper()
+	var out bytes.Buffer
+	if code := RunEmit([]string{"--type", typ, "--session-id", sid, "--payload-json", payload}, strings.NewReader(""), &out); code != 0 {
+		r.t.Fatalf("%s: exit %d", typ, code)
+	}
+}
+
 // later makes the held events old enough that no hook can still be sending them.
 func (r *heldRig) later(d time.Duration) {
 	at := time.Now().Add(-d)
@@ -240,8 +248,8 @@ func TestHeldAnswersAddUp(t *testing.T) {
 
 func TestFinishingAnEventKeepsANewerOne(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	first := holdEvent(heldEvent{Event: coteclient.Event{HarnessSessionID: "A", Type: "turn.end"}})
-	second := holdEvent(heldEvent{Event: coteclient.Event{HarnessSessionID: "A", Type: "session.end"}})
+	first, _ := holdEvent(heldEvent{Event: coteclient.Event{HarnessSessionID: "A", Type: "turn.end"}})
+	second, _ := holdEvent(heldEvent{Event: coteclient.Event{HarnessSessionID: "A", Type: "session.end"}})
 	_ = os.Remove(first)
 	if got := heldFiles("A"); len(got) != 1 || got[0] != second {
 		t.Errorf("left %v, want %s", got, second)
@@ -259,6 +267,60 @@ func TestResendingKeepsHooksShort(t *testing.T) {
 	r.delay = 800 * time.Millisecond
 	start := time.Now()
 	r.hook("E", "Stop")
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("the hook took %v", took)
+	}
+}
+
+// The hub is back between the two: the first answer must not get lost.
+func TestHeldAnswerGoesAlongWithTheNextOne(t *testing.T) {
+	r := newHeldRig(t)
+	r.hub(503)
+	r.hook("A", "PermissionRequest")
+	r.emit("A", "heartbeat", `{"question_done":true,"text":"Which one?"}`)
+	r.hub(200)
+	r.emit("A", "heartbeat", `{"permission_done":true}`)
+	p, _ := r.last["payload"].(map[string]any)
+	if p["question_done"] != true || p["permission_done"] != true {
+		t.Errorf("the hub got %v", p)
+	}
+	r.want(0, "A heartbeat")
+}
+
+// The turn ends while a background agent waits for a permission the hub never heard of.
+func TestTurnEndKeepsAHeldPermission(t *testing.T) {
+	r := newHeldRig(t)
+	r.hub(503)
+	r.hook("A", "PermissionRequest")
+	r.emit("A", "turn.end", `{"agents_waiting":true}`)
+	r.want(1)
+	r.later(time.Minute)
+	r.hub(200)
+	r.hook("B", "Stop")
+	r.want(0, "B turn.end", "A permission.request")
+}
+
+// Behind a proxy that adds the credentials, the CLI can't tell which node it is.
+func TestNothingIsHeldForAnUnknownNode(t *testing.T) {
+	r := newHeldRig(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) }))
+	defer srv.Close()
+	t.Setenv("COTE_HUB_URL", srv.URL)
+	t.Setenv("COTE_AUTH_MODE", "proxy")
+	r.hook("A", "Stop")
+	r.want(0)
+}
+
+func TestASlowHubGetsHeldEventsToo(t *testing.T) {
+	r := newHeldRig(t)
+	r.hub(503)
+	r.hook("A", "SessionEnd")
+	r.later(time.Minute)
+	r.hub(200)
+	r.delay = 950 * time.Millisecond
+	start := time.Now()
+	r.hook("B", "Stop")
+	r.want(0, "B turn.end", "A session.end")
 	if took := time.Since(start); took > 3*time.Second {
 		t.Errorf("the hook took %v", took)
 	}
