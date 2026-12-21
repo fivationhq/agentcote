@@ -22,7 +22,7 @@ import (
 func RunStatus(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	sessionFlag := fs.String("session-id", "", "harness session id (defaults to last active session)")
+	sessionFlag := fs.String("session-id", "", "harness session id (defaults to the session that runs the command, else the last active one)")
 	harnessFlag := fs.String("harness", "", "harness name (auto-detected if only one is enrolled)")
 	profileFlag := fs.String("profile", "", "profile name")
 	setUsage(fs,
@@ -52,15 +52,18 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 	}
 	remote := projectkey.Remote(cwd)
 
-	sessionID := strings.TrimSpace(*sessionFlag)
-	if sessionID == "" {
-		sessionID = ReadLastSession(key)
-	}
-	if sessionID == "" {
-		sessionID = "manual"
+	sessionFor := func(harness string) string {
+		if id := strings.TrimSpace(*sessionFlag); id != "" {
+			return id
+		}
+		if id := currentSession(key, harness); id != "" {
+			return id
+		}
+		return "manual"
 	}
 
 	if hl := ResolveHeadless(); hl.Active {
+		sessionID := sessionFor(resolveHarness(nil, *harnessFlag, ""))
 		client := newCoteClient(hl.HubURL, 5*time.Second, hl.ModeCap)
 		ev := coteclient.Event{
 			HarnessSessionID: sessionID,
@@ -104,6 +107,7 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 
 	effMode := rules.EffectiveMode(ruleMode, profile.ModeCap)
 	h := resolveHarness(profile, *harnessFlag, workspace)
+	sessionID := sessionFor(h)
 	node, ok := profile.FindNode(h, workspace)
 	if !ok {
 		fmt.Fprintf(stderr, "error: not enrolled for workspace %q (harness %q)\n", workspace, h)

@@ -230,7 +230,7 @@ Shows the current project's title, goal, status and the most recent `--limit` up
 cote status [--session-id <id>] [--harness <name>] [--profile <name>] "<up to 5 lines>"
 ```
 
-Flags must precede the status text argument. Posts a status update and sets the session to **Working**. Without `--session-id`, it uses the last active session for this project.
+Flags must precede the status text argument. Posts a status update and sets the session to **Working**. Without `--session-id`, it uses the Claude Code or Codex session that runs the command, else the last active session for this project. `cote inbox`, `cote listen` and `cote chat` do the same.
 
 ## `cote outcome`
 

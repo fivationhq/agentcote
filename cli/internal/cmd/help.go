@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -67,6 +68,10 @@ func resolveHarness(profile *config.Profile, flagVal, workspace string) string {
 	if h := strings.TrimSpace(flagVal); h != "" {
 		return h
 	}
+	host := hostHarness()
+	if profile == nil && host != "" {
+		return host
+	}
 	if profile != nil && len(profile.Nodes) > 0 {
 		seen := map[string]struct{}{}
 		for k, ref := range profile.Nodes {
@@ -78,6 +83,9 @@ func resolveHarness(profile *config.Profile, flagVal, workspace string) string {
 				seen[parts[0]] = struct{}{}
 			}
 		}
+		if _, ok := seen[host]; ok {
+			return host
+		}
 		if len(seen) == 1 {
 			for h := range seen {
 				return h
@@ -85,6 +93,34 @@ func resolveHarness(profile *config.Profile, flagVal, workspace string) string {
 		}
 	}
 	return "claude-code"
+}
+
+// sessionEnv is where each harness puts its session id for the commands it runs.
+var sessionEnv = map[string]string{
+	"claude-code": "CLAUDE_CODE_SESSION_ID",
+	"codex":       "CODEX_THREAD_ID",
+}
+
+// hostHarness returns the harness that runs this command, or "".
+func hostHarness() string {
+	// Codex first: when Claude Code started it, Claude Code's variable is set too.
+	for _, h := range []string{"codex", "claude-code"} {
+		if os.Getenv(sessionEnv[h]) != "" {
+			return h
+		}
+	}
+	return ""
+}
+
+// currentSession returns the harness session that runs this command. Without one it is
+// the session that last reported from the project, or "".
+func currentSession(projectKey, harness string) string {
+	if env := sessionEnv[harness]; env != "" {
+		if id := strings.TrimSpace(os.Getenv(env)); id != "" {
+			return id
+		}
+	}
+	return ReadLastSession(projectKey)
 }
 
 // setUsage configures a consistent self-documenting Usage + Flags + Examples

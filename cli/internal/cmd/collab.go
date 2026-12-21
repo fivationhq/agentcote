@@ -309,7 +309,7 @@ func resolveCollabSessionContext(profileFlag, harnessFlag, sessionFlag string) (
 
 	sid := strings.TrimSpace(sessionFlag)
 	if sid == "" {
-		sid = ReadLastSession(key)
+		sid = currentSession(key, harnessName)
 	}
 
 	return &collabSessionCtx{

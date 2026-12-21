@@ -134,7 +134,7 @@ func RunListen(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return listenError(*stopHookFlag, stderr, "project key: %v", err)
 	}
 	if sessionID == "" {
-		sessionID = ReadLastSession(key)
+		sessionID = currentSession(key, resolveHarness(profile, *harnessFlag, matchedWS))
 	}
 	if sessionID == "" {
 		return listenError(*stopHookFlag, stderr, "no active session_id found; pass --session-id")

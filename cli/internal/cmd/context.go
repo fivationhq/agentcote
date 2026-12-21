@@ -155,7 +155,7 @@ func RunContext(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if profile != nil && profile.CollabCap != "" && profile.CollabCap != config.CollabOff {
-		printVerifiedMemoryHint(stdout, client, tok, key, ReadLastSession(key), profile.CollabCap)
+		printVerifiedMemoryHint(stdout, client, tok, key, currentSession(key, h), profile.CollabCap)
 	}
 	return 0
 }

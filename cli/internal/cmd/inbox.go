@@ -172,7 +172,7 @@ func RunInbox(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return inboxError(*stopHookFlag, stderr, "project key: %v", err)
 	}
 	if sessionID == "" {
-		sessionID = ReadLastSession(key)
+		sessionID = currentSession(key, resolveHarness(profile, *harnessFlag, matchedWS))
 	}
 	if sessionID == "" {
 		debuglog.Logf("inbox", "skipped: no active session_id for project=%s", key)

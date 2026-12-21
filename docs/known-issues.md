@@ -31,7 +31,6 @@ Gaps we know about in the current release, and what to do meanwhile. Found somet
 | Issue | Effect | Meanwhile |
 |---|---|---|
 | Codex sessions are seen only when the agent runs a `cote` command | The console never shows an open question from Codex, and your message waits until the agent runs `cote inbox` | Ask the agent to run `cote inbox` between steps |
-| Several Codex sessions on one machine and project can appear as one | The console can't always aim at a particular Codex terminal | Use separate folders, or type in that terminal |
 | Permission prompts and calls with several questions can't be answered remotely | They are shown, with a note to answer in the session's own terminal | |
 | An answer from the dashboard frees a waiting Claude Code session only while a `cote console` is open | Without one, the answer arrives at the end of the turn | Leave a console open on any computer |
 
