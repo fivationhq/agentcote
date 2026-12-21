@@ -26,6 +26,8 @@ const tokenRefreshSkew = 5 * time.Minute
 var (
 	// ErrUnauthorized is returned when the hub responds with HTTP 401.
 	ErrUnauthorized = errors.New("hub unauthorized")
+	// ErrRejected is returned when the hub will never accept this event.
+	ErrRejected = errors.New("rejected by the hub")
 	// ErrGone is returned when an enrollment has expired or was already collected.
 	ErrGone = errors.New("enrollment expired or already collected")
 )
@@ -388,6 +390,9 @@ func (c *Client) EventFull(token string, ev Event) (EventResult, error) {
 	}
 	if status == http.StatusUnauthorized {
 		return resp.EventResult, ErrUnauthorized
+	}
+	if status == http.StatusBadRequest || status == http.StatusForbidden {
+		return resp.EventResult, fmt.Errorf("event: status %d: %s: %w", status, strings.TrimSpace(string(raw)), ErrRejected)
 	}
 	if status < 200 || status >= 300 {
 		return resp.EventResult, fmt.Errorf("event: status %d: %s", status, strings.TrimSpace(string(raw)))

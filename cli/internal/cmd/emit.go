@@ -71,10 +71,11 @@ func isEmitDisabled() bool {
 		return true
 	}
 	cwd, err := os.Getwd()
-	if err != nil {
-		return false
-	}
-	dir := cwd
+	return err == nil && emitDisabledIn(cwd)
+}
+
+// emitDisabledIn reports whether a .cote-disable file covers dir.
+func emitDisabledIn(dir string) bool {
 	for {
 		if info, err := os.Stat(filepath.Join(dir, ".cote-disable")); err == nil && !info.IsDir() {
 			return true
@@ -180,7 +181,9 @@ func RunEmit(args []string, stdin io.Reader, stdout io.Writer) int {
 		}
 	}
 
-	deliverEvent(ev, *harness, *profileFlag, hookCWD, start, emitHTTPTimeout)
+	if deliverEvent(ev, *harness, *profileFlag, hookCWD, start, emitHTTPTimeout) != nil {
+		sendHeld(start)
+	}
 	return 0
 }
 
@@ -223,6 +226,17 @@ func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start t
 		_ = claudecode.TouchLastStatus(ev.HarnessSessionID, time.Now())
 	}
 
+	held := holdEvent(ev, harness, profileFlag, cwd)
+	d, retry := sendEvent(ev, harness, profileFlag, cwd, start, patience)
+	if held != nil && !retry {
+		release(ev.HarnessSessionID, held)
+	}
+	return d
+}
+
+// sendEvent makes the requests for deliverEvent. retry is true if the event wasn't
+// delivered and it is worth sending it again later.
+func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time.Time, patience time.Duration) (d *delivery, retry bool) {
 	// Headless / cloud proxy or token mode: zero config/rules/Keychain required.
 	if hl := ResolveHeadless(); hl.Active {
 		client := newCoteClient(hl.HubURL, timeoutFor(hl.ModeCap, patience), hl.ModeCap)
@@ -231,10 +245,10 @@ func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start t
 		if err != nil {
 			debuglog.Logf("emit", "headless emit error: %v", err)
 			logEmitError("headless emit: %v", err)
-			return nil
+			return nil, !errors.Is(err, coteclient.ErrRejected)
 		}
 		same := func() (string, error) { return hl.Token, nil }
-		return &delivery{client: client, token: hl.Token, renew: same, reload: func() bool { return true }, mode: hl.ModeCap, event: ev, result: res}
+		return &delivery{client: client, token: hl.Token, renew: same, reload: func() bool { return true }, mode: hl.ModeCap, event: ev, result: res}, false
 	}
 
 	effDir := projectkey.ResolveDir(cwd)
@@ -243,24 +257,24 @@ func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start t
 	ruleList, err := rules.LoadDefault()
 	if err != nil {
 		logEmitError("load rules: %v", err)
-		return nil
+		return nil, false
 	}
 	workspace, ruleStatus, ruleMode := rules.ResolveMatch(ruleList, effDir, remote)
 	if ruleStatus != rules.StatusMatched {
 		debuglog.Logf("emit", "skipped: rules status=%s cwd=%s", ruleStatus, cwd)
 		logEmitError("not enrolled for workspace (rules returned no workspace for %s)", cwd)
-		return nil
+		return nil, false
 	}
 
 	cfg, err := config.Load()
 	if err != nil {
 		logEmitError("load config: %v", err)
-		return nil
+		return nil, false
 	}
 	profile, err := cfg.Active(profileFlag)
 	if err != nil {
 		logEmitError("active profile: %v", err)
-		return nil
+		return nil, false
 	}
 
 	effMode := rules.EffectiveMode(ruleMode, profile.ModeCap)
@@ -272,13 +286,13 @@ func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start t
 	if !ok {
 		debuglog.Logf("emit", "skipped: not enrolled workspace=%s harness=%s", workspace, h)
 		logEmitError("not enrolled for workspace %q (harness %q)", workspace, h)
-		return nil
+		return nil, false
 	}
 
 	pw, err := secrets.Load(h + "/" + node.NodeID)
 	if err != nil {
 		logEmitError("load secret for %s/%s: %v", h, node.NodeID, err)
-		return nil
+		return nil, !errors.Is(err, coteclient.ErrRejected)
 	}
 
 	client := newCoteClient(profile.HubURL, timeoutFor(effMode, patience), effMode)
@@ -286,7 +300,7 @@ func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start t
 	if err != nil {
 		debuglog.Logf("emit", "auth failed node=%s err=%v", node.NodeID, err)
 		logEmitError("auth node %s: %v", node.NodeID, err)
-		return nil
+		return nil, !errors.Is(err, coteclient.ErrRejected)
 	}
 
 	renew := func() (string, error) {
@@ -303,10 +317,10 @@ func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start t
 	if err != nil {
 		debuglog.Logf("emit", "failed event=%s harness=%s workspace=%s mode=%s err=%v", ev.Type, h, workspace, effMode, err)
 		logEmitError("emit event %s: %v", ev.Type, err)
-		return nil
+		return nil, !errors.Is(err, coteclient.ErrRejected)
 	}
 	debuglog.Logf("emit", "ok event=%s harness=%s workspace=%s mode=%s project=%s", ev.Type, h, workspace, effMode, ev.ProjectKey)
-	d := &delivery{client: client, token: token, renew: renew, profile: profile, mode: effMode, event: ev, result: res}
+	d = &delivery{client: client, token: token, renew: renew, profile: profile, mode: effMode, event: ev, result: res}
 	d.reload = func() bool {
 		list, err := rules.LoadDefault()
 		if err != nil {
@@ -322,7 +336,7 @@ func deliverEvent(ev coteclient.Event, harness, profileFlag, cwd string, start t
 		ws, status, mode := rules.ResolveMatch(list, effDir, remote)
 		return status == rules.StatusMatched && ws == workspace && rules.EffectiveMode(mode, d.profile.ModeCap) == config.ModeControl
 	}
-	return d
+	return d, false
 }
 
 func timeoutFor(mode string, patience time.Duration) time.Duration {

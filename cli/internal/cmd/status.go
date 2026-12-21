@@ -76,6 +76,7 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "error: send status: %v\n", err)
 			return 1
 		}
+		_ = os.Remove(heldPath(sessionID))
 		_ = claudecode.TouchLastStatus(sessionID, time.Now())
 		debuglog.Logf("status", "headless ok project=%s", key)
 		fmt.Fprintln(stdout, "✓ Status updated.")
@@ -149,6 +150,7 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 	}
 	debuglog.Logf("status", "ok workspace=%s harness=%s mode=%s project=%s", workspace, h, effMode, key)
 
+	_ = os.Remove(heldPath(sessionID)) // older than this status
 	if err := claudecode.TouchLastStatus(sessionID, time.Now()); err != nil {
 		fmt.Fprintf(stderr, "warning: update last-status: %v\n", err)
 	}

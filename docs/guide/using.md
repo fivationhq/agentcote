@@ -25,6 +25,8 @@ One enrollment approval can create nodes for several workspaces at once: tick ea
 
 After you approve a permission in Claude Code, the session stays on **Needs you** until the approved tool has finished: Claude Code doesn't report the approval itself.
 
+If the hub is down, sessions keep running. Each session's newest event waits on the machine and is sent by the next hook that reaches the hub, so the board catches up without a full history of the outage.
+
 All times are the server's own clock, so a machine with a wrong clock can't make a session look fresh or stale.
 
 ## Status updates

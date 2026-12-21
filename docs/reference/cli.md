@@ -248,7 +248,7 @@ Reasons: `too_hard`, `too_expensive`, `waiting`, `no_demand`, `no_time`, `replac
 cote emit --harness <name> (--from-hook <HookEvent> | --type <event-type>) [--session-id <id>] [--payload-json '<json>'] [--profile <name>]
 ```
 
-Used by harness hooks; you rarely run it yourself. With `--from-hook`, it reads the hook's JSON from stdin and maps it (see [adding a harness](../agents/adding-a-harness.md)). It **always exits 0** and writes nothing to stdout, except the fixed status reminder for Claude Code's `PostToolUse`. Failures go to `emit-errors.log` in the state folder. Set `COTE_DISABLED=1` or place a `.cote-disable` file in a repository (or any parent directory) to silently no-op all hook emissions.
+Used by harness hooks; you rarely run it yourself. With `--from-hook`, it reads the hook's JSON from stdin and maps it (see [adding a harness](../agents/adding-a-harness.md)). It **always exits 0** and writes nothing to stdout, except the fixed status reminder for Claude Code's `PostToolUse`. Failures go to `emit-errors.log` in the state folder. If the hub can't be reached, the session's newest event stays in `held/` in that folder, and the next hook that reaches the hub sends it (for up to 7 days). Set `COTE_DISABLED=1` or place a `.cote-disable` file in a repository (or any parent directory) to silently no-op all hook emissions.
 
 Event types: `session.start`, `turn.end`, `status`, `question`, `permission.request`, `error` (the turn ended in an error), `session.end`, `heartbeat`.
 
