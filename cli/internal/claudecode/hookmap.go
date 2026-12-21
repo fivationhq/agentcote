@@ -149,8 +149,9 @@ func Map(event string, stdin []byte) (ev coteclient.Event, stdout string, ok boo
 
 	case "PostToolUse":
 		reminder := ""
-		if in.SessionID != "" && statusDue(in.SessionID, statusInterval()) {
+		if in.SessionID != "" && reminderDue(in.SessionID, statusInterval()) {
 			reminder = ReminderJSON
+			_ = touch(lastReminderPath(in.SessionID), time.Now())
 		}
 		if in.ToolName != "AskUserQuestion" {
 			return coteclient.Event{}, reminder, false
@@ -283,7 +284,10 @@ func TouchLastStatus(sessionID string, at time.Time) error {
 	if sessionID == "" {
 		return nil
 	}
-	path := lastStatusPath(sessionID)
+	return touch(lastStatusPath(sessionID), at)
+}
+
+func touch(path string, at time.Time) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -303,7 +307,10 @@ func ReadLastStatus(sessionID string) (time.Time, bool) {
 	if sessionID == "" {
 		return time.Time{}, false
 	}
-	path := lastStatusPath(sessionID)
+	return readTouched(lastStatusPath(sessionID))
+}
+
+func readTouched(path string) (time.Time, bool) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return time.Time{}, false
@@ -318,10 +325,17 @@ func ReadLastStatus(sessionID string) (time.Time, bool) {
 	return info.ModTime(), true
 }
 
-func statusDue(sessionID string, interval time.Duration) bool {
-	last, ok := ReadLastStatus(sessionID)
-	if !ok {
-		return true
+// reminderDue reports whether an interval has passed since the last status and since
+// the last reminder: this runs after every tool, and saying it once is enough.
+func reminderDue(sessionID string, interval time.Duration) bool {
+	for _, path := range []string{lastStatusPath(sessionID), lastReminderPath(sessionID)} {
+		if last, ok := readTouched(path); ok && time.Since(last) < interval {
+			return false
+		}
 	}
-	return time.Since(last) >= interval
+	return true
+}
+
+func lastReminderPath(sessionID string) string {
+	return filepath.Join(config.StateDir(), "last-reminder-"+safeName.Replace(sessionID))
 }

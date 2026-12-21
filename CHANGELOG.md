@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Claude Code sessions get the status reminder once per interval. Before, it came back after every tool call until a status was posted.
 - An answer that reaches a session at the end of its turn now says which question it belongs to.
 - A question that was answered in the session's own terminal is closed on the dashboard right away.
 - Several questions asked at once show as "3 questions. Answer them in the session's own terminal." with each question listed.

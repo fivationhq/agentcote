@@ -282,3 +282,22 @@ func TestPluginRunsEveryMappedHook(t *testing.T) {
 		}
 	}
 }
+
+func TestReminderDoesNotRepeat(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	_ = TouchLastStatus("s-1", time.Now().Add(-10*time.Minute))
+	remind := func() bool {
+		_, stdout, _ := Map("PostToolUse", []byte(`{"session_id":"s-1","tool_name":"Edit"}`))
+		return stdout != ""
+	}
+	if !remind() {
+		t.Fatal("no reminder although a status is due")
+	}
+	if remind() {
+		t.Error("reminded again right away")
+	}
+	_ = touch(lastReminderPath("s-1"), time.Now().Add(-6*time.Minute))
+	if !remind() {
+		t.Error("no second reminder after another interval without a status")
+	}
+}
