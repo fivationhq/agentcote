@@ -1,6 +1,7 @@
 package itest
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -102,13 +103,16 @@ func TestHeldEvents(t *testing.T) {
 		t.Errorf("%d questions, want 1", n)
 	}
 
-	// The same with a question so long that the hub stored only its start.
-	long := map[string]any{"text": strings.Repeat("問", 1500)}
-	sess = r.event("s-8", demoAPI, "question", long)["session_id"].(string)
-	r.age(sess, time.Minute)
-	held("s-8", "question", 61_000, long)
-	if n := len(r.list("requests", `session="`+sess+`"`)); n != 1 {
-		t.Errorf("%d long questions, want 1", n)
+	// The same with questions so long that the hub stored only their start, whatever order it read the fields in.
+	long := map[string]any{"text": strings.Repeat("問", 1500), "options": []string{"a", "b"}, "cwd": "/demo", "tool": "AskUserQuestion"}
+	for i := range 8 {
+		sid := fmt.Sprintf("s-long-%d", i)
+		sess = r.event(sid, demoAPI, "question", long)["session_id"].(string)
+		r.age(sess, time.Minute)
+		held(sid, "question", 61_000, long)
+		if n := len(r.list("requests", `session="`+sess+`"`)); n != 1 {
+			t.Errorf("%s: %d questions, want 1", sid, n)
+		}
 	}
 
 	// An answered question counts as newer too, though it is only a heartbeat.

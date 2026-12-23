@@ -123,7 +123,10 @@ routerAdd("POST", "/api/cote/event", (e) => {
     return parts.length > 0 ? parts[parts.length - 1] : cleaned;
   };
 
-  const payloadObj = body.payload && typeof body.payload === "object" ? body.payload : {};
+  const sent = body.payload && typeof body.payload === "object" ? body.payload : {};
+  // In a fixed order: it differs per request, and what is stored of a long payload is its start.
+  const payloadObj = {};
+  Object.keys(sent).sort().forEach((k) => (payloadObj[k] = sent[k]));
   const trunc = util.truncateJSON(payloadObj, 4096);
   const telemetry = util.extractNodeTelemetry(e, body);
 
