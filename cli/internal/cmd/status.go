@@ -71,7 +71,7 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 			Type:             "status",
 			Payload:          map[string]any{"text": text},
 		}
-		older := heldFiles(sessionID)
+		older := heldFiles(sessionID, heldDest(hl.HubURL, shortHash(hl.Token)))
 		if err := client.Event(hl.Token, ev); err != nil {
 			debuglog.Logf("status", "headless send failed: %v", err)
 			fmt.Fprintf(stderr, "error: send status: %v\n", err)
@@ -136,7 +136,7 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 		Type:             "status",
 		Payload:          map[string]any{"text": text},
 	}
-	older := heldFiles(sessionID)
+	older := heldFiles(sessionID, heldDest(profile.HubURL, node.NodeID))
 	err = client.Event(token, ev)
 	if errors.Is(err, coteclient.ErrUnauthorized) {
 		client.InvalidateToken(node.NodeID)

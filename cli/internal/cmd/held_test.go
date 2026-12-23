@@ -212,6 +212,30 @@ func TestHeldEventsStayWithTheirHub(t *testing.T) {
 	r.want(0, "C turn.end", "A permission.request")
 }
 
+// A session that goes on in another workspace is another session for the hub.
+func TestHeldEventsStayWithTheirWorkspace(t *testing.T) {
+	r := newHeldRig(t)
+	r.hub(503)
+	r.hook("A", "SessionEnd")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) }))
+	defer srv.Close()
+	t.Setenv("COTE_HUB_URL", srv.URL)
+	t.Setenv("COTE_NODE_TOKEN", "cote_nt_demo")
+	r.hook("A", "UserPromptSubmit")
+	r.want(1)
+	var out, errOut bytes.Buffer
+	if code := RunStatus([]string{"--session-id", "A", "On it."}, &out, &errOut); code != 0 {
+		t.Fatalf("status: %d %s", code, errOut.String())
+	}
+	r.want(1)
+
+	t.Setenv("COTE_HUB_URL", "")
+	r.later(time.Minute)
+	r.hub(200)
+	r.hook("B", "Stop")
+	r.want(0, "B turn.end", "A session.end")
+}
+
 // The hub needs the age to tell a late event from a new one.
 func TestHeldEventsSayHowOldTheyAre(t *testing.T) {
 	r := newHeldRig(t)
@@ -236,7 +260,7 @@ func TestHeldAnswersAddUp(t *testing.T) {
 	}
 	holdEvent(heldEvent{Event: done(map[string]any{"question_done": true, "text": "Which one?"})})
 	holdEvent(heldEvent{Event: done(map[string]any{"permission_done": true})})
-	files := heldFiles("A")
+	files := heldFiles("A", "")
 	if len(files) != 1 {
 		t.Fatalf("%d files", len(files))
 	}
@@ -253,7 +277,7 @@ func TestFinishingAnEventKeepsANewerOne(t *testing.T) {
 	first, _ := holdEvent(heldEvent{Event: coteclient.Event{HarnessSessionID: "A", Type: "turn.end"}})
 	second, _ := holdEvent(heldEvent{Event: coteclient.Event{HarnessSessionID: "A", Type: "session.end"}})
 	_ = os.Remove(first)
-	if got := heldFiles("A"); len(got) != 1 || got[0] != second {
+	if got := heldFiles("A", ""); len(got) != 1 || got[0] != second {
 		t.Errorf("left %v, want %s", got, second)
 	}
 }

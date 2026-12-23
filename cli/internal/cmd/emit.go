@@ -260,7 +260,7 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 		client := newCoteClient(hl.HubURL, timeoutFor(hl.ModeCap, patience), hl.ModeCap)
 		debuglog.Logf("emit", "headless event=%s harness=%s mode=%s project=%s", ev.Type, harness, hl.ModeCap, ev.ProjectKey)
 		// With a proxy, only the proxy knows the node, so a held event could end up at another one.
-		if hl.AuthMode != "proxy" && !mayGoTo(hl.HubURL+" "+shortHash(hl.Token)) || hl.AuthMode == "proxy" && heldFor != "" {
+		if hl.AuthMode != "proxy" && !mayGoTo(heldDest(hl.HubURL, shortHash(hl.Token))) || hl.AuthMode == "proxy" && heldFor != "" {
 			return nil, true
 		}
 		limitTime(client, hl.ModeCap)
@@ -312,7 +312,7 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 		return nil, false
 	}
 
-	if !mayGoTo(profile.HubURL + " " + node.NodeID) {
+	if !mayGoTo(heldDest(profile.HubURL, node.NodeID)) {
 		return nil, true
 	}
 	pw, err := secrets.Load(h + "/" + node.NodeID)

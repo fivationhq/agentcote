@@ -40,9 +40,15 @@ func shortHash(s string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// heldFiles returns the session's held events, oldest first.
-func heldFiles(sessionID string) []string {
-	files, _ := filepath.Glob(filepath.Join(heldDir(), shortHash(sessionID)+"-*.json"))
+// heldDest names the hub and node an event is for.
+func heldDest(hubURL, node string) string { return hubURL + " " + node }
+
+// heldKey starts the names of a session's files. In another workspace it is another session for the hub.
+func heldKey(sessionID, dest string) string { return shortHash(sessionID + " " + dest) }
+
+// heldFiles returns the session's held events for that destination, oldest first.
+func heldFiles(sessionID, dest string) []string {
+	files, _ := filepath.Glob(filepath.Join(heldDir(), heldKey(sessionID, dest)+"-*.json"))
 	sort.Strings(files)
 	return files
 }
@@ -64,11 +70,11 @@ func holdEvent(h heldEvent) (string, coteclient.Event) {
 	if saysNothing(h.Event) || os.MkdirAll(heldDir(), 0700) != nil {
 		return "", h.Event
 	}
-	older := heldFiles(h.Event.HarnessSessionID)
+	older := heldFiles(h.Event.HarnessSessionID, h.Dest)
 	if len(older) > 0 {
 		last, ok := readHeld(older[len(older)-1])
 		switch {
-		case !ok || last.Dest != h.Dest:
+		case !ok:
 		case h.Event.Type == "heartbeat" && last.Event.Type == "heartbeat":
 			// "This question is answered" and "that permission is given" are both still true.
 			both := last.Event.Payload
@@ -85,7 +91,7 @@ func holdEvent(h heldEvent) (string, coteclient.Event) {
 	if err != nil {
 		return "", h.Event
 	}
-	path := filepath.Join(heldDir(), fmt.Sprintf("%s-%019d.json", shortHash(h.Event.HarnessSessionID), time.Now().UnixNano()))
+	path := filepath.Join(heldDir(), fmt.Sprintf("%s-%019d.json", heldKey(h.Event.HarnessSessionID, h.Dest), time.Now().UnixNano()))
 	// Written under another name first: another hook may be reading.
 	if os.WriteFile(path+".new", raw, 0600) != nil || os.Rename(path+".new", path) != nil {
 		_ = os.Remove(path + ".new")
