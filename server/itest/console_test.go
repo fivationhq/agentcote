@@ -323,6 +323,20 @@ func (r *consoleRig) wait(sid, key, req string) map[string]any {
 	return body
 }
 
+// The hub sends its alerts before the hook hears that it may wait, and an answer can come in meanwhile.
+func TestAnswerIsKeptUntilTheHookWaits(t *testing.T) {
+	r := newConsoleRig(t)
+	r.owner.Do(http.MethodGet, "/api/cote/sessions?console=1", nil)
+	sess, proj, req := r.ask("s-1", demoAPI, "question", "Which one?", "a", "b")
+	r.send(sess, "answer", "b", proj, req)
+	if got := r.lease("s-1", demoAPI); len(got) != 0 {
+		t.Fatalf("a listener took the answer: %v", got)
+	}
+	if msgs := r.wait("s-1", demoAPI, req)["messages"].([]any); len(msgs) != 1 {
+		t.Fatalf("the hook got %v", msgs)
+	}
+}
+
 func TestWaitKeepsAnswerFromListener(t *testing.T) {
 	r := newConsoleRig(t)
 	sess, proj, req := r.ask("s-1", demoAPI, "question", "Which one?", "a", "b")
