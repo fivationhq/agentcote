@@ -334,6 +334,8 @@ Payloads larger than 4 KB are truncated, and the response says so. The server st
 
 An event that waited on the machine because the hub couldn't be reached has `"held_ms"`: how long it waited (at most 7 days). If the hub already has that event, or a newer one of the session, it answers `200` with `"ignored": true, "reason": "superseded"` and changes nothing.
 
+A hook that will wait for the answer to its `question` sends `"waits": true`. While a console is open, nothing else is given that answer in the first 10 seconds, so the hook has time to start its [request-specific lease](#post-apicotelease-node).
+
 For a `question`, the response also has `request_id` (the new request) and `console_open` (`true` if a `cote console` asked for sessions in the last 20 seconds).
 
 Errors: `400 invalid_event_fields`, `401` (not a node, or revoked).

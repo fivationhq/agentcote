@@ -327,9 +327,9 @@ routerAdd("POST", "/api/cote/event", (e) => {
       reqRec.set("status", "open");
       txApp.save(reqRec);
       requestID = reqRec.id;
-      // Its hook will wait, but hears so only after the alerts below. Nobody else may take the answer meanwhile.
+      // Its hook is going to wait, but hears so only after the alerts below. Nobody else may take the answer meanwhile.
       const questions = require(`${__hooks}/lib/questions.js`);
-      if (evType === "question" && questions.consoleOpen($app)) {
+      if (evType === "question" && body.waits === true && !body.held_ms && questions.consoleOpen($app)) {
         questions.markWaiting($app, requestID);
       }
     } else if (permissionStays || nextState === "working" || nextState === "idle" || nextState === "ended") {

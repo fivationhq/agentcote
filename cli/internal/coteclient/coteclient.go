@@ -56,6 +56,7 @@ type Event struct {
 	Type             string         `json:"type"`
 	Payload          map[string]any `json:"payload,omitempty"`
 	HeldMS           int64          `json:"held_ms,omitempty"` // how long it waited for the hub
+	Waits            bool           `json:"waits,omitempty"`   // the hook will wait for the answer if a console is open
 }
 
 // Project is the payload sent to POST /api/hub/project.

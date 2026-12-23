@@ -327,13 +327,30 @@ func (r *consoleRig) wait(sid, key, req string) map[string]any {
 func TestAnswerIsKeptUntilTheHookWaits(t *testing.T) {
 	r := newConsoleRig(t)
 	r.owner.Do(http.MethodGet, "/api/cote/sessions?console=1", nil)
-	sess, proj, req := r.ask("s-1", demoAPI, "question", "Which one?", "a", "b")
-	r.send(sess, "answer", "b", proj, req)
-	if got := r.lease("s-1", demoAPI); len(got) != 0 {
-		t.Fatalf("a listener took the answer: %v", got)
-	}
-	if msgs := r.wait("s-1", demoAPI, req)["messages"].([]any); len(msgs) != 1 {
-		t.Fatalf("the hook got %v", msgs)
+	for _, c := range []struct {
+		name  string
+		extra map[string]any
+		kept  bool
+	}{
+		{"a hook that will wait", map[string]any{"waits": true}, true},
+		{"a harness that can't wait", nil, false},
+		{"a hook that waited during an outage", map[string]any{"waits": true, "held_ms": 60_000}, false},
+	} {
+		ev := map[string]any{"harness_session_id": c.name, "project_key": demoAPI, "type": "question", "payload": map[string]any{"text": "Which one?"}}
+		for k, v := range c.extra {
+			ev[k] = v
+		}
+		_, got := r.node.Do(http.MethodPost, "/api/cote/event", ev)
+		req := got["request_id"].(string)
+		r.send(got["session_id"].(string), "answer", "b", got["project_id"].(string), req)
+		if n := len(r.lease(c.name, demoAPI)); (n == 0) != c.kept {
+			t.Errorf("%s: an ordinary check got %d answers", c.name, n)
+		}
+		if c.kept {
+			if msgs := r.wait(c.name, demoAPI, req)["messages"].([]any); len(msgs) != 1 {
+				t.Errorf("%s got %v", c.name, msgs)
+			}
+		}
 	}
 }
 

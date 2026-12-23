@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"agentcote/cli/internal/config"
 	"agentcote/cli/internal/coteclient"
 	"agentcote/cli/internal/debuglog"
 )
@@ -57,13 +56,12 @@ func RunAsk(args []string, stdin io.Reader, stdout io.Writer) int {
 	if !ok {
 		return 0
 	}
-	d := deliverEvent(ev, *harness, *profileFlag, "", start, askSend)
-	if d == nil || d.mode != config.ModeControl || !d.result.ConsoleOpen || d.result.RequestID == "" {
-		return 0
-	}
 	questions, text, ok := singleQuestion(raw)
-	if shown, _ := ev.Payload["text"].(string); !ok || utf16Len(shown) >= maxQuestionUnits {
-		return 0 // the console can't answer it either
+	shown, _ := ev.Payload["text"].(string)
+	ev.Waits = ok && utf16Len(shown) < maxQuestionUnits // otherwise the console can't answer it either
+	d := deliverEvent(ev, *harness, *profileFlag, "", start, askSend)
+	if d == nil || !d.event.Waits || !d.result.ConsoleOpen || d.result.RequestID == "" {
+		return 0
 	}
 	res := d.waitForAnswer()
 	if res == nil {

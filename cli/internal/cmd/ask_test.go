@@ -138,6 +138,9 @@ func TestAskAnswers(t *testing.T) {
 	if len(h.acked) != 1 || h.acked[0] != "m1" {
 		t.Errorf("confirmed %v", h.acked)
 	}
+	if h.events[0]["waits"] != true {
+		t.Errorf("the hub wasn't told to keep the answer: %v", h.events[0])
+	}
 	if h.leases[0]["request_id"] != "r1" || h.leases[0]["harness_session_id"] != "s-1" {
 		t.Errorf("asked for %v", h.leases[0])
 	}
@@ -163,6 +166,11 @@ func TestAskDoesNotWait(t *testing.T) {
 			h.event = tc.event
 			if out := ask(t, tc.in); out != "" || len(h.leases) != 0 {
 				t.Fatalf("output %q, leases %v", out, h.leases)
+			}
+			if tc.name == "monitor mode" || tc.name == "several questions" || tc.name == "cut by the hub" {
+				if h.events[0]["waits"] != nil {
+					t.Errorf("it said it would wait: %v", h.events[0])
+				}
 			}
 			if tc.name == "several questions" {
 				p := h.events[0]["payload"].(map[string]any)

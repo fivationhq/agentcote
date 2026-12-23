@@ -258,6 +258,7 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 	// Headless / cloud proxy or token mode: zero config/rules/Keychain required.
 	if hl := ResolveHeadless(); hl.Active {
 		client := newCoteClient(hl.HubURL, timeoutFor(hl.ModeCap, patience), hl.ModeCap)
+		ev.Waits = ev.Waits && hl.ModeCap == config.ModeControl
 		debuglog.Logf("emit", "headless event=%s harness=%s mode=%s project=%s", ev.Type, harness, hl.ModeCap, ev.ProjectKey)
 		// With a proxy, only the proxy knows the node, so a held event could end up at another one.
 		if hl.AuthMode != "proxy" && !mayGoTo(heldDest(hl.HubURL, shortHash(hl.Token))) || hl.AuthMode == "proxy" && heldFor != "" {
@@ -304,6 +305,7 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 	}
 
 	effMode := rules.EffectiveMode(ruleMode, profile.ModeCap)
+	ev.Waits = ev.Waits && effMode == config.ModeControl
 	h := strings.TrimSpace(harness)
 	if h == "" {
 		h = "claude-code"
