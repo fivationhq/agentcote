@@ -22,7 +22,7 @@ const (
 	heldInFlight = 10 * time.Second // a younger file may still be on its way from its own hook
 	heldMax      = 7 * 24 * time.Hour
 	heldBudget   = 2 * time.Second         // a hook starts no further event after this
-	heldDeadline = 2800 * time.Millisecond // and has this long in all, to stay within 3 seconds
+	hookDeadline = 2800 * time.Millisecond // and has this long in all, to stay within 3 seconds
 )
 
 type heldEvent struct {

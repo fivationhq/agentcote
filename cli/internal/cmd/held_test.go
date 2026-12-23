@@ -28,12 +28,14 @@ type heldRig struct {
 	during int      // held files while the last request was running
 	last   map[string]any
 	delay  time.Duration
+	login  time.Duration // how long signing in takes
 }
 
 func newHeldRig(t *testing.T) *heldRig {
 	r := &heldRig{t: t, status: 200}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/api/collections/nodes/auth-with-password" {
+			time.Sleep(r.login)
 			_, _ = w.Write([]byte(`{"token":"` + makeCmdTestJWT("node-acme") + `","record":{"id":"node-acme"}}`))
 			return
 		}
@@ -269,6 +271,20 @@ func TestResendingKeepsHooksShort(t *testing.T) {
 	r.hook("E", "Stop")
 	if took := time.Since(start); took > 3*time.Second {
 		t.Errorf("the hook took %v", took)
+	}
+}
+
+// Signing in and sending share the hook's time.
+func TestASlowLoginKeepsHooksShort(t *testing.T) {
+	r := newHeldRig(t)
+	r.login, r.delay = 1600*time.Millisecond, 1900*time.Millisecond
+	start := time.Now()
+	r.hook("A", "Stop")
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("the hook took %v", took)
+	}
+	if n := len(r.files()); n != 1 {
+		t.Errorf("%d events held, want the one that didn't get through", n)
 	}
 }
 

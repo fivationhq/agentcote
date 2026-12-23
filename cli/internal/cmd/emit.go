@@ -247,9 +247,11 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 		held, ev = holdEvent(heldEvent{ev, harness, profileFlag, cwd, dest})
 		return true
 	}
-	limitTime := func(c *coteclient.Client) {
-		if heldFor != "" { // a held event only gets what is left of the hook's time
-			c.SetTimeout(max(heldDeadline-time.Since(start), time.Millisecond))
+	// Each request gets at most 2 seconds, and only what is left of the hook's time. In control
+	// mode a hook that waits for the owner may be more patient, but not for a held event.
+	limitTime := func(c *coteclient.Client, mode string) {
+		if t := timeoutFor(mode, patience); heldFor != "" || t <= emitHTTPTimeout {
+			c.SetTimeout(max(min(emitHTTPTimeout, hookDeadline-time.Since(start)), time.Millisecond))
 		}
 	}
 
@@ -261,7 +263,7 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 		if hl.AuthMode != "proxy" && !mayGoTo(hl.HubURL+" "+shortHash(hl.Token)) || hl.AuthMode == "proxy" && heldFor != "" {
 			return nil, true
 		}
-		limitTime(client)
+		limitTime(client, hl.ModeCap)
 		res, err := client.EventFull(hl.Token, ev)
 		if err != nil {
 			debuglog.Logf("emit", "headless emit error: %v", err)
@@ -320,7 +322,7 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 	}
 
 	client := newCoteClient(profile.HubURL, timeoutFor(effMode, patience), effMode)
-	limitTime(client)
+	limitTime(client, effMode)
 	token, err := client.AuthNodeFor(node.NodeID, node.Identity, pw)
 	if err != nil {
 		debuglog.Logf("emit", "auth failed node=%s err=%v", node.NodeID, err)
@@ -332,13 +334,15 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 		client.InvalidateToken(node.NodeID)
 		return client.AuthNodeFor(node.NodeID, node.Identity, pw)
 	}
-	limitTime(client)
+	limitTime(client, effMode)
 	res, err := client.EventFull(token, ev)
 	if errors.Is(err, coteclient.ErrUnauthorized) && heldFor != "" {
 		client.InvalidateToken(node.NodeID) // signs in again next time; there is no time for it now
 	} else if errors.Is(err, coteclient.ErrUnauthorized) && time.Since(start) < 1500*time.Millisecond {
+		limitTime(client, effMode)
 		token, err = renew()
 		if err == nil {
+			limitTime(client, effMode)
 			res, err = client.EventFull(token, ev)
 		}
 	}
