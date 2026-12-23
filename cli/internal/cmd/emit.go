@@ -284,6 +284,9 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 	}
 	workspace, ruleStatus, ruleMode := rules.ResolveMatch(ruleList, effDir, remote)
 	if ruleStatus != rules.StatusMatched {
+		if heldFor != "" {
+			return nil, true // it was sent with other settings, such as a token, and waits for those
+		}
 		debuglog.Logf("emit", "skipped: rules status=%s cwd=%s", ruleStatus, cwd)
 		logEmitError("not enrolled for workspace (rules returned no workspace for %s)", cwd)
 		return nil, false
@@ -307,6 +310,9 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 	}
 	node, ok := profile.FindNode(h, workspace)
 	if !ok {
+		if heldFor != "" {
+			return nil, true
+		}
 		debuglog.Logf("emit", "skipped: not enrolled workspace=%s harness=%s", workspace, h)
 		logEmitError("not enrolled for workspace %q (harness %q)", workspace, h)
 		return nil, false

@@ -236,6 +236,27 @@ func TestHeldEventsStayWithTheirWorkspace(t *testing.T) {
 	r.want(0, "B turn.end", "A session.end")
 }
 
+// A shell without the token, and a folder no rule covers: not this hook's to send, but not lost either.
+func TestHeldEventsWaitForTheirSettings(t *testing.T) {
+	r := newHeldRig(t)
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) }))
+	defer down.Close()
+	t.Setenv("COTE_HUB_URL", down.URL)
+	t.Setenv("COTE_NODE_TOKEN", "cote_nt_demo")
+	r.hook("A", "SessionEnd")
+	r.later(time.Minute)
+	t.Setenv("COTE_HUB_URL", "")
+	rules := filepath.Join(config.ConfigDir(), "rules.yaml")
+	was, _ := os.ReadFile(rules)
+	_ = os.WriteFile(rules, []byte("- match: \"*\"\n  workspace: Globex\n"), 0600)
+	sendHeld(time.Now())
+	r.want(1)
+	_ = os.WriteFile(rules, []byte("- match: \"github.com/acme/other\"\n  workspace: Acme\n"), 0600)
+	sendHeld(time.Now())
+	r.want(1)
+	_ = os.WriteFile(rules, was, 0600)
+}
+
 // The hub needs the age to tell a late event from a new one.
 func TestHeldEventsSayHowOldTheyAre(t *testing.T) {
 	r := newHeldRig(t)
