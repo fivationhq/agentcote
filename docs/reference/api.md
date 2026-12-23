@@ -275,7 +275,7 @@ Deletes all revoked nodes that have no active (`working`, `needs_you`, `idle`, `
 
 ### `GET /api/cote/version`
 
-Public endpoint returning `200 {"server_version": "1.2.0", "latest_cli_version": "…", "release_repo": "fivationhq/agentcote"}` for CLI update checks and the dashboard's version label. `server_version` is the `COTE_VERSION` env var if set, otherwise the `VERSION` file baked into the image, otherwise `dev`. `cote doctor` warns when it is older than the CLI needs.
+Public endpoint returning `200 {"server_version": "1.3.0", "latest_cli_version": "…", "release_repo": "fivationhq/agentcote"}` for CLI update checks and the dashboard's version label. `server_version` is the `COTE_VERSION` env var if set, otherwise the `VERSION` file baked into the image, otherwise `dev`. `cote doctor` warns when it is older than the CLI needs.
 
 ### `GET /api/cote/me` (node)
 

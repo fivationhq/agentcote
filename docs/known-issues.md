@@ -40,6 +40,9 @@ Gaps we know about in the current release, and what to do meanwhile. Found somet
 |---|---|---|
 | Claude Code started from inside a Codex session gets Codex's session id too | `cote status` and `cote inbox` in it act for the Codex session | Add `--harness claude-code` |
 | After you allow a tool, the board can't know it until that tool has finished | The session stays on "Needs you" meanwhile | |
+| A new prompt in a session also clears a background agent's open permission from the board | The session shows Working while that agent still waits | Answer the permission in the session's own terminal |
+| During an outage only each session's newest event is kept | A background agent's permission prompt can be missing from the board if the session answered a question and ended its turn before the hub was back | Look at the session's own terminal |
+| With `COTE_AUTH_MODE=proxy`, no event is kept while the hub is unreachable | The board can show an old state until the session's next event | |
 
 ## Portfolio
 

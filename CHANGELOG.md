@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-23
+
 ### Added
 
 - **`cote console`: one terminal for every session.** It lists all sessions, tells you when one needs you, and sends your answers and instructions. Sign in by clicking **Approve** in your browser; no login or signing key is saved. A message is sent only if the session is still as you last saw it.
@@ -28,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **An instruction only reaches the project it was written for.** If a session moves to another project, instructions and answers wait until it is back, and expire after 24 hours. A request to stop still arrives everywhere.
 - **The board catches up after an outage.** If the hub can't be reached, each session's newest event is kept on the machine and sent by the next hook that gets through, for up to 7 days. Before, a session that ended during an outage could show "Needs you" for ever.
 - **Sessions in the same project no longer get mixed up.** `cote status`, `inbox`, `listen` and `chat` belong to the Claude Code or Codex session that runs them. Before, they used the project's last active session, so one session's status could close another one's question. Several Codex sessions in one project now show as separate sessions.
+- A hook that reports an event finishes within 3 seconds also when the hub answers slowly. Before, a slow sign-in followed by a slow reply could take 4.
 - With several harnesses enrolled, commands run by Codex report as Codex without `--harness codex`.
 - **The board shows the right state after the first turn.** A Claude Code session is Working again when you send a prompt or a message wakes it, leaves "Needs you" once an approved tool has finished, and is Idle when a turn stops on an error, a plan limit or <kbd>Esc</kbd>. Antigravity turns that end in an error are Idle too.
 - A session no longer stays on "Needs you" until its next report after you answered its question.
