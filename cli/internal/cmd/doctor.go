@@ -485,8 +485,8 @@ func RunDoctor(args []string, stdout, stderr io.Writer) int {
 			Label:    "Recent hook errors (24h)",
 			OK:       false,
 			Required: false,
-			Detail:   fmt.Sprintf("%d dropped event(s) (latest: %s)", errCount, lastErr),
-			Fix:      "Run `cote add` inside the repo, `cote link <subdir>` in a parent workspace folder, or `cote rules add`",
+			Detail:   fmt.Sprintf("%d hook error(s) (latest: %s)", errCount, lastErr),
+			Fix:      "If the hub was unreachable, nothing: each session's newest event is sent later. If a folder isn't enrolled: `cote add` inside the repo, `cote link <subdir>` in a parent workspace folder, or `cote rules add`",
 		})
 	} else {
 		report.Checks = append(report.Checks, DoctorCheck{

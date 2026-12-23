@@ -144,7 +144,7 @@ func RunHookTest(args []string, stdout, stderr io.Writer) int {
 
 	if errCount, lastErr := recentEmitErrors(24 * time.Hour); errCount > 0 {
 		report.NextSteps = append(report.NextSteps,
-			fmt.Sprintf("Note: %d hook event(s) were dropped in the last 24h (latest: %s). Run `cote link <subdir>` in parent workspaces or `cote rules add`.", errCount, lastErr),
+			fmt.Sprintf("Note: %d hook error(s) in the last 24h (latest: %s). If a folder isn't enrolled, run `cote link <subdir>` in parent workspaces or `cote rules add`.", errCount, lastErr),
 		)
 	}
 

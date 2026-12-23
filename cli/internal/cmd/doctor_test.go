@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"agentcote/cli/internal/config"
@@ -198,5 +199,17 @@ func TestDoctorDetectsRevokedNode(t *testing.T) {
 	chk, ok := findCheck(report.Checks, "node_auth")
 	if !ok || chk.OK {
 		t.Fatalf("expected node_auth ok=false, got %+v (present=%v)", chk, ok)
+	}
+}
+
+// An event that couldn't be sent is usually sent later, so it isn't "dropped".
+func TestDoctorHookErrors(t *testing.T) {
+	r := newHeldRig(t)
+	r.hub(503)
+	r.hook("A", "Stop")
+	var out, errOut bytes.Buffer
+	RunDoctor([]string{"--harness", "claude-code"}, &out, &errOut)
+	if !strings.Contains(out.String(), "1 hook error(s)") || strings.Contains(out.String(), "dropped") {
+		t.Errorf("doctor says:\n%s", out.String())
 	}
 }
