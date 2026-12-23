@@ -254,6 +254,10 @@ func TestHeldEventsWaitForTheirSettings(t *testing.T) {
 	_ = os.WriteFile(rules, []byte("- match: \"github.com/acme/other\"\n  workspace: Acme\n"), 0600)
 	sendHeld(time.Now())
 	r.want(1)
+	// Ignoring the folder is a decision, though: nothing of it may be sent later.
+	_ = os.WriteFile(rules, []byte("- match: \"*\"\n  workspace: ignore\n"), 0600)
+	sendHeld(time.Now())
+	r.want(0)
 	_ = os.WriteFile(rules, was, 0600)
 }
 

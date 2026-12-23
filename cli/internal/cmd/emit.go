@@ -286,7 +286,8 @@ func sendEvent(ev coteclient.Event, harness, profileFlag, cwd string, start time
 	workspace, ruleStatus, ruleMode := rules.ResolveMatch(ruleList, effDir, remote)
 	if ruleStatus != rules.StatusMatched {
 		if heldFor != "" {
-			return nil, true // it was sent with other settings, such as a token, and waits for those
+			// It was sent with other settings, such as a token, and waits for those. Unless the folder is ignored now.
+			return nil, ruleStatus != rules.StatusIgnore
 		}
 		debuglog.Logf("emit", "skipped: rules status=%s cwd=%s", ruleStatus, cwd)
 		logEmitError("not enrolled for workspace (rules returned no workspace for %s)", cwd)
