@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -99,6 +100,15 @@ func TestHeldEvents(t *testing.T) {
 	held("s-3", "question", 61_000, question)
 	if n := len(r.list("requests", `session="`+sess+`"`)); n != 1 {
 		t.Errorf("%d questions, want 1", n)
+	}
+
+	// The same with a question so long that the hub stored only its start.
+	long := map[string]any{"text": strings.Repeat("問", 1500)}
+	sess = r.event("s-8", demoAPI, "question", long)["session_id"].(string)
+	r.age(sess, time.Minute)
+	held("s-8", "question", 61_000, long)
+	if n := len(r.list("requests", `session="`+sess+`"`)); n != 1 {
+		t.Errorf("%d long questions, want 1", n)
 	}
 
 	// An answered question counts as newer too, though it is only a heartbeat.

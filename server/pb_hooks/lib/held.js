@@ -6,6 +6,7 @@ const MAX_MS = 7 * 24 * 3600 * 1000;
 // A request takes less than this, so the first attempt was stored within it.
 const SLACK_MS = 5 * 1000;
 
+// payload is as the hub stores it: of a long one, only the start.
 // Whether the hub already has this event (only its reply was lost) or a newer one of the session.
 function superseded(app, sess, evType, payload, heldMs) {
   const happened = Date.now() - Math.min(heldMs, MAX_MS);
@@ -24,7 +25,7 @@ function superseded(app, sess, evType, payload, heldMs) {
   if (newest.getDateTime("at").time().unixMilli() > happened + SLACK_MS) {
     return true;
   }
-  const what = (type, p) => JSON.stringify([type, String(p.text || ""), p.question_done === true, p.permission_done === true]);
+  const what = (type, p) => JSON.stringify([type, String(p.text || p.preview || ""), p.question_done === true, p.permission_done === true]);
   return what(newest.getString("type"), JSON.parse(newest.getString("payload") || "null") || {}) === what(evType, payload);
 }
 

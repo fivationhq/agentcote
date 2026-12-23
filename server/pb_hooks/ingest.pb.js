@@ -218,7 +218,7 @@ routerAdd("POST", "/api/cote/event", (e) => {
     if (sessMatches && sessMatches.length > 0) {
       sess = sessMatches[0];
       const heldMs = Number(body.held_ms) || 0;
-      if (heldMs > 0 && require(`${__hooks}/lib/held.js`).superseded(txApp, sess, evType, payloadObj, heldMs)) {
+      if (heldMs > 0 && require(`${__hooks}/lib/held.js`).superseded(txApp, sess, evType, trunc.value, heldMs)) {
         ignoredReason = "superseded";
         return;
       }
